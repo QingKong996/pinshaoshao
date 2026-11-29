@@ -49,6 +49,7 @@ type Config struct {
 	ReconciliationBatch    int
 	RefundInterval         time.Duration
 	RefundBatch            int
+	OpsToken               string
 }
 
 func ConfigFromEnv() Config {
@@ -79,17 +80,20 @@ func ConfigFromEnv() Config {
 		ReturnURLBase:   returnURLBase,
 		GatewayUsername: strings.TrimSpace(os.Getenv("MOCKPAY_AUTH_USERNAME")),
 		GatewayPassword: os.Getenv("MOCKPAY_AUTH_PASSWORD"),
+		OpsToken:        strings.TrimSpace(os.Getenv("PAYMENT_OPS_TOKEN")),
 	}
 }
 
 type Module struct {
 	paymentController *paymentcontroller.PaymentController
+	opsController     *paymentcontroller.OperationsController
 	webhookHandler    *paymentcontroller.WebhookHandler
 	paymentRepository *paymentrepository.PaymentRepository
 	paymentService    *paymentservice.PaymentService
 	reconcileWorker   *paymentservice.ReconciliationWorker
 	refundWorker      *paymentservice.RefundWorker
 	closeHandler      outbox.Handler
+	opsToken          string
 }
 
 type PaymentCloser interface {
@@ -139,8 +143,10 @@ func NewModule(
 		OrderExpirer:   orderService,
 	})
 	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
+	operationsService := paymentservice.NewOperationsService(paymentRepository)
 	return &Module{
 		paymentController: paymentcontroller.NewPaymentController(paymentService),
+		opsController:     paymentcontroller.NewOperationsController(operationsService),
 		webhookHandler: paymentcontroller.NewWebhookHandler(
 			paymentService,
 			config.WebhookSecret,
@@ -159,6 +165,7 @@ func NewModule(
 			config.RefundBatch,
 		),
 		closeHandler: &providerCloseHandler{gateway: gateway},
+		opsToken:     config.OpsToken,
 	}, nil
 }
 
@@ -196,6 +203,7 @@ func (c Config) withDefaults() Config {
 		c.GatewayBaseURL = defaultPublicBaseURL
 	}
 	c.WebhookSecret = strings.TrimSpace(c.WebhookSecret)
+	c.OpsToken = strings.TrimSpace(c.OpsToken)
 	c.NotifyURL = strings.TrimSpace(c.NotifyURL)
 	if c.NotifyURL == "" {
 		c.NotifyURL = defaultPublicBaseURL + "/api/v1/payment/webhook"
@@ -246,4 +254,11 @@ func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
 	protected.GET("/orders/:orderID/payment", m.paymentController.GetForOrder)
 
 	r.POST("/api/v1/payment/webhook", m.webhookHandler.Handle)
+
+	if m.opsToken != "" {
+		internal := r.Group("/internal/payments")
+		internal.Use(paymentcontroller.OpsAuthMiddleware(m.opsToken))
+		internal.POST("/:paymentNo/reconciliation-retry", m.opsController.RetryReconciliation)
+		internal.POST("/:paymentNo/refund-retry", m.opsController.RetryRefund)
+	}
 }
