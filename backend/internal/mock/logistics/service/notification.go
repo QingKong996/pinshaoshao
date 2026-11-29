@@ -1,37 +1,13 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"pinshaoshao/internal/mock/logistics/model"
+	"pinshaoshao/internal/mock/webhookdelivery"
 )
-
-const (
-	defaultNotificationBatchSize = 20
-	defaultDeliveryLease         = 30 * time.Second
-	defaultHTTPTimeout           = 5 * time.Second
-	maxResponseDrainLength       = 1000
-	maxErrorMessageLength        = 1000
-)
-
-var defaultRetryDelays = []time.Duration{
-	time.Second,
-	5 * time.Second,
-	30 * time.Second,
-	2 * time.Minute,
-	10 * time.Minute,
-	30 * time.Minute,
-}
 
 type NotificationRepository interface {
 	ClaimDue(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]*model.Notification, error)
@@ -58,70 +34,46 @@ type NotificationConfig struct {
 	RetryDelays []time.Duration
 	Lease       time.Duration
 	BatchSize   int
+	Clock       func() time.Time
 }
 
 type NotificationService struct {
-	repository  NotificationRepository
-	client      *http.Client
-	signer      WebhookSigner
-	policy      NotifyURLPolicy
-	retryDelays []time.Duration
-	lease       time.Duration
-	batchSize   int
-	now         func() time.Time
+	repository NotificationRepository
+	delivery   *webhookdelivery.Service
+	now        func() time.Time
 }
 
 func NewNotificationService(
 	repository NotificationRepository,
 	config NotificationConfig,
 ) *NotificationService {
-	if config.Client == nil {
-		config.Client = &http.Client{
-			Timeout: defaultHTTPTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
+	if config.Clock == nil {
+		config.Clock = time.Now
 	}
-	if len(config.RetryDelays) == 0 {
-		config.RetryDelays = defaultRetryDelays
+	service := &NotificationService{
+		repository: repository,
+		now:        config.Clock,
 	}
-	if config.Policy == nil {
-		config.Policy = denyAllNotifyURLs{}
-	}
-	if config.Lease <= 0 {
-		config.Lease = defaultDeliveryLease
-	}
-	if config.BatchSize <= 0 {
-		config.BatchSize = defaultNotificationBatchSize
-	}
-	return &NotificationService{
-		repository:  repository,
-		client:      config.Client,
-		signer:      config.Signer,
-		policy:      config.Policy,
-		retryDelays: config.RetryDelays,
-		lease:       config.Lease,
-		batchSize:   config.BatchSize,
-		now:         time.Now,
-	}
+	service.delivery = webhookdelivery.New(
+		logisticsDeliveryRepository{repository: repository},
+		webhookdelivery.Config{
+			Client:        config.Client,
+			Signer:        config.Signer,
+			Policy:        config.Policy,
+			RetryDelays:   config.RetryDelays,
+			Lease:         config.Lease,
+			BatchSize:     config.BatchSize,
+			Clock:         func() time.Time { return service.now() },
+			UserAgent:     "pinshaoshao-mocklogistics/1.0",
+			HeaderPrefix:  "X-MockLogistics",
+			FailureLogMsg: "mock logistics webhook delivery failed",
+		},
+	)
+	return service
 }
 
 func (s *NotificationService) DeliverDue(ctx context.Context, limit int) error {
-	if limit <= 0 {
-		limit = s.batchSize
-	}
-	notifications, err := s.repository.ClaimDue(ctx, s.now().UTC(), s.lease, limit)
-	if err != nil {
-		return err
-	}
-
-	for _, notification := range notifications {
-		if err := s.deliver(ctx, notification); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.delivery.DeliverDue(ctx, limit)
 }
 
 func (s *NotificationService) ListByShipmentNo(
@@ -139,111 +91,50 @@ func (s *NotificationService) Retry(
 	return s.repository.Retry(ctx, shipmentNo, notificationID, s.now().UTC())
 }
 
-func (s *NotificationService) deliver(ctx context.Context, notification *model.Notification) error {
-	now := s.now().UTC()
-	if !s.policy.Allows(notification.TargetURL) {
-		return s.finishFailure(
-			ctx,
-			notification,
-			now,
-			errors.New("notification target URL is not allowed"),
-		)
-	}
-	request, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodPost,
-		notification.TargetURL,
-		bytes.NewReader(notification.Payload),
-	)
-	if err != nil {
-		return s.finishFailure(ctx, notification, now, errors.New("webhook request is invalid"))
-	}
-
-	timestamp := strconv.FormatInt(now.Unix(), 10)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("User-Agent", "pinshaoshao-mocklogistics/1.0")
-	request.Header.Set("X-MockLogistics-Event-Id", notification.EventID)
-	request.Header.Set("X-MockLogistics-Event-Type", notification.EventType)
-	request.Header.Set("X-MockLogistics-Timestamp", timestamp)
-	request.Header.Set("X-MockLogistics-Signature", s.signer.Sign(now, notification.Payload))
-	request.Header.Set("X-MockLogistics-Delivery-Attempt", strconv.Itoa(notification.AttemptCount))
-
-	response, err := s.client.Do(request)
-	if err != nil {
-		return s.finishFailure(ctx, notification, now, errors.New("webhook request failed"))
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
-		if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseDrainLength)); err != nil {
-			return fmt.Errorf("drain notification response: %w", err)
-		}
-		if err := s.repository.MarkSucceeded(ctx, notification.ID, now); err != nil {
-			return err
-		}
-		return nil
-	}
-
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseDrainLength))
-	return s.finishFailure(
-		ctx,
-		notification,
-		now,
-		fmt.Errorf("webhook returned %d", response.StatusCode),
-	)
+type logisticsDeliveryRepository struct {
+	repository NotificationRepository
 }
 
-func (s *NotificationService) finishFailure(
+func (r logisticsDeliveryRepository) ClaimDue(
 	ctx context.Context,
-	notification *model.Notification,
 	now time.Time,
-	deliveryErr error,
-) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	nextAttemptAt := now.Add(s.retryDelay(notification.AttemptCount))
-	status, err := s.repository.MarkFailed(
-		ctx,
-		notification.ID,
-		now,
-		nextAttemptAt,
-		truncateError(deliveryErr.Error()),
-	)
+	lease time.Duration,
+	limit int,
+) ([]*webhookdelivery.Notification, error) {
+	notifications, err := r.repository.ClaimDue(ctx, now, lease, limit)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	slog.WarnContext(
-		ctx,
-		"mock logistics webhook delivery failed",
-		"event_id", notification.EventID,
-		"attempt", notification.AttemptCount,
-		"status", status,
-		"error", deliveryErr,
-	)
-	return nil
+	result := make([]*webhookdelivery.Notification, 0, len(notifications))
+	for _, notification := range notifications {
+		result = append(result, &webhookdelivery.Notification{
+			ID:           notification.ID,
+			EventID:      notification.EventID,
+			EventType:    notification.EventType,
+			TargetURL:    notification.TargetURL,
+			Payload:      notification.Payload,
+			AttemptCount: notification.AttemptCount,
+			MaxAttempts:  notification.MaxAttempts,
+		})
+	}
+	return result, nil
 }
 
-func (s *NotificationService) retryDelay(attempt int) time.Duration {
-	if attempt < 1 {
-		attempt = 1
-	}
-	index := attempt - 1
-	if index >= len(s.retryDelays) {
-		index = len(s.retryDelays) - 1
-	}
-	return s.retryDelays[index]
+func (r logisticsDeliveryRepository) MarkSucceeded(
+	ctx context.Context,
+	id int64,
+	now time.Time,
+) error {
+	return r.repository.MarkSucceeded(ctx, id, now)
 }
 
-func truncateError(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) <= maxErrorMessageLength {
-		return value
-	}
-	value = value[:maxErrorMessageLength]
-	for !utf8.ValidString(value) {
-		value = value[:len(value)-1]
-	}
-	return value
+func (r logisticsDeliveryRepository) MarkFailed(
+	ctx context.Context,
+	id int64,
+	now time.Time,
+	nextAttemptAt time.Time,
+	lastError string,
+) (string, error) {
+	status, err := r.repository.MarkFailed(ctx, id, now, nextAttemptAt, lastError)
+	return string(status), err
 }

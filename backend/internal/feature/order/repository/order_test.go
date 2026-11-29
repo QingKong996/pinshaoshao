@@ -11,13 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
+	"pinshaoshao/internal/feature/order/paymentport"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
-	orderservice "pinshaoshao/internal/feature/order/service"
 	productmodel "pinshaoshao/internal/feature/product/model"
+	"pinshaoshao/internal/outbox"
 )
 
 const testCheckoutKey = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
@@ -64,16 +66,45 @@ func testCheckoutKeyFor(index int) string {
 	return fmt.Sprintf("00000000-0000-4000-8000-%012d", index)
 }
 
-func newTestOrderService() *orderservice.OrderService {
+func newTestOrderService() *cancellation.Service {
 	inventoryRepository := inventoryrepository.NewInventoryRepository(testPool)
 	orderRepository := orderrepository.NewOrderRepository(testPool, inventoryRepository)
-	return orderservice.NewOrderService(
+	return cancellation.NewService(
 		orderRepository,
 		inventoryRepository,
-		nil,
-		nil,
+		noopPaymentCloser{},
+		noopPaymentProviderCloser{},
+		outbox.NewWriter(),
 		database.NewTransactor(testPool),
 	)
+}
+
+type noopPaymentCloser struct{}
+
+func (noopPaymentCloser) CloseForOrder(
+	context.Context,
+	database.DBTX,
+	int,
+	bool,
+) (*paymentport.CloseResult, error) {
+	return nil, nil
+}
+
+type noopPaymentProviderCloser struct{}
+
+func (noopPaymentProviderCloser) CloseProviderForUserOrder(
+	context.Context,
+	int,
+	int,
+) (paymentport.ProviderCloseOutcome, error) {
+	return paymentport.ProviderCloseNotNeeded, nil
+}
+
+func (noopPaymentProviderCloser) CloseProviderForOrder(
+	context.Context,
+	int,
+) (paymentport.ProviderCloseOutcome, error) {
+	return paymentport.ProviderCloseNotNeeded, nil
 }
 
 func TestOrderRepositoryCreateSplitsShopsAndFreezesStock(t *testing.T) {

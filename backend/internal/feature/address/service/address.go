@@ -3,16 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"pinshaoshao/internal/delivery"
 	"pinshaoshao/internal/feature/address/apperr"
 	"pinshaoshao/internal/feature/address/model"
-	"strings"
-	"unicode/utf8"
-)
-
-const (
-	maxReceiverNameLen  = 50
-	maxReceiverPhoneLen = 32
-	maxAddressLen       = 1000
 )
 
 type AddressInput struct {
@@ -99,24 +92,15 @@ func (s *AddressService) SetDefault(ctx context.Context, userID int, addressID i
 }
 
 func normalizeAddress(input AddressInput) (model.Address, error) {
-	receiverName := strings.TrimSpace(input.ReceiverName)
-	receiverPhone := strings.TrimSpace(input.ReceiverPhone)
-	shippingAddress := strings.TrimSpace(input.ShippingAddress)
-
-	if receiverName == "" || utf8.RuneCountInString(receiverName) > maxReceiverNameLen {
-		return model.Address{}, apperr.ErrInvalidAddress
-	}
-	if receiverPhone == "" || utf8.RuneCountInString(receiverPhone) > maxReceiverPhoneLen {
-		return model.Address{}, apperr.ErrInvalidAddress
-	}
-	if shippingAddress == "" || utf8.RuneCountInString(shippingAddress) > maxAddressLen {
+	info, err := delivery.New(input.ReceiverName, input.ReceiverPhone, input.ShippingAddress)
+	if err != nil {
 		return model.Address{}, apperr.ErrInvalidAddress
 	}
 
 	return model.Address{
-		ReceiverName:    receiverName,
-		ReceiverPhone:   receiverPhone,
-		ShippingAddress: shippingAddress,
+		ReceiverName:    info.ReceiverName,
+		ReceiverPhone:   info.ReceiverPhone,
+		ShippingAddress: info.ShippingAddress,
 		IsDefault:       input.IsDefault,
 	}, nil
 }

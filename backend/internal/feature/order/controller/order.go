@@ -24,16 +24,33 @@ type OrderService interface {
 	GetMerchant(ctx context.Context, shopID int, subOrderID int) (*model.MerchantOrderDetail, error)
 	GetMerchantReceiver(ctx context.Context, shopID int, subOrderID int) (*model.MerchantOrderReceiver, error)
 	Get(ctx context.Context, userID int, orderID int) (*model.Order, error)
+}
+
+type OrderCanceller interface {
 	Cancel(ctx context.Context, userID int, orderID int) (*model.Order, error)
+}
+
+type PaymentReconciler interface {
+	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
 }
 
 type OrderController struct {
 	orderService OrderService
+	canceller    OrderCanceller
+	reconciler   PaymentReconciler
 }
 
 // NewOrderController builds the order HTTP controller.
 func NewOrderController(orderService OrderService) *OrderController {
 	return &OrderController{orderService: orderService}
+}
+
+func (c *OrderController) SetCanceller(canceller OrderCanceller) {
+	c.canceller = canceller
+}
+
+func (c *OrderController) SetPaymentReconciler(reconciler PaymentReconciler) {
+	c.reconciler = reconciler
 }
 
 // Create places an order from selected cart items.
@@ -212,7 +229,46 @@ func (c *OrderController) Get(ctx *gin.Context) {
 		c.writeError(ctx, "get order", err)
 		return
 	}
+	order, err = c.reconcilePendingOrder(ctx, authctx.MustUserID(ctx), order)
+	if err != nil {
+		c.writeError(ctx, "get order", err)
+		return
+	}
 	ctx.JSON(http.StatusOK, newOrderResponse(order))
+}
+
+func (c *OrderController) reconcilePendingOrder(
+	ctx *gin.Context,
+	userID int,
+	order *model.Order,
+) (*model.Order, error) {
+	if c.reconciler == nil || order.Status != model.OrderStatusPendingPayment {
+		return order, nil
+	}
+	changed, err := c.reconciler.ReconcileOrder(
+		ctx.Request.Context(),
+		userID,
+		order.ID,
+	)
+	if err != nil {
+		slog.WarnContext(
+			ctx.Request.Context(),
+			"reconcile order payment",
+			"order_id",
+			order.ID,
+			"error",
+			err,
+		)
+		return order, nil
+	}
+	if !changed {
+		return order, nil
+	}
+	reloaded, err := c.orderService.Get(ctx.Request.Context(), userID, order.ID)
+	if err != nil {
+		return nil, err
+	}
+	return reloaded, nil
 }
 
 // Cancel cancels an unpaid order.
@@ -238,7 +294,7 @@ func (c *OrderController) Cancel(ctx *gin.Context) {
 		return
 	}
 
-	order, err := c.orderService.Cancel(ctx.Request.Context(), authctx.MustUserID(ctx), orderID)
+	order, err := c.canceller.Cancel(ctx.Request.Context(), authctx.MustUserID(ctx), orderID)
 	if err != nil {
 		c.writeError(ctx, "cancel order", err)
 		return

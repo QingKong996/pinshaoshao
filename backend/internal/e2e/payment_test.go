@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"pinshaoshao/internal/coordination/cancellation"
+	"pinshaoshao/internal/database"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
 	logisticsmodule "pinshaoshao/internal/feature/logistics"
 	ordermodule "pinshaoshao/internal/feature/order"
@@ -995,12 +997,10 @@ func startTestAppWithReconciliation(
 	orderModule := ordermodule.NewModule(
 		testPool,
 		inventoryModule.Reservation(),
-		outbox.NewWriter(),
 	)
 	paymentModule, err := paymentmodule.NewModule(
 		testPool,
 		orderModule.PaymentLifecycle(),
-		orderModule.OrderService(),
 		paymentmodule.Config{
 			GatewayBaseURL:         baseURL,
 			WebhookSecret:          testWebhookSecret,
@@ -1019,9 +1019,17 @@ func startTestAppWithReconciliation(
 	if err != nil {
 		t.Fatalf("create payment module: %v", err)
 	}
-	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
-	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	cancellationService := cancellation.NewService(
+		orderModule.OrderRepository(),
+		inventoryModule.Reservation(),
+		paymentModule.PaymentCloser(),
+		paymentModule.PaymentProviderCloser(),
+		outbox.NewWriter(),
+		database.NewTransactor(testPool),
+	)
+	orderModule.SetCancellation(cancellationService)
 	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
+	paymentModule.SetOrderLifecycle(cancellationService)
 	logisticsModule, err := logisticsmodule.NewModule(
 		testPool,
 		orderModule.ShippingLifecycle(),
@@ -1082,13 +1090,14 @@ func startTestAppWithReconciliation(
 		},
 	)
 	outboxWorker.Start(workerCtx)
-	orderModule.StartBackgroundWorkers(workerCtx)
+	cancellationWorker := cancellation.NewExpiryWorker(cancellationService, time.Minute, 100)
+	cancellationWorker.Start(workerCtx)
 	paymentModule.StartBackgroundWorkers(workerCtx)
 	mockPaymentModule.Start(workerCtx)
 	mockLogisticsModule.Start(workerCtx)
 	t.Cleanup(func() {
 		stopWorkers()
-		orderModule.StopBackgroundWorkers()
+		cancellationWorker.Stop()
 		paymentModule.StopBackgroundWorkers()
 		outboxWorker.Stop()
 		mockPaymentModule.Stop()

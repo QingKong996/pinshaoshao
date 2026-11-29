@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory/model"
 	"pinshaoshao/internal/feature/order/apperr"
@@ -25,14 +26,24 @@ const testCheckoutKey = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
 func newTestService(t *testing.T) (*service.OrderService, *mocks.MockOrderRepository) {
 	t.Helper()
 
-	orderService, repository, _, _, _ := newTestServiceWithDependencies(t)
-	return orderService, repository
+	repository := mocks.NewMockOrderRepository(gomock.NewController(t))
+	return service.NewOrderService(repository), repository
+}
+
+type testOrderService struct {
+	*service.OrderService
+	*cancellation.Service
+	providerCloser *fakePaymentProviderCloser
+}
+
+func (s *testOrderService) SetPaymentProviderCloser(closer *fakePaymentProviderCloser) {
+	*s.providerCloser = *closer
 }
 
 func newTestServiceWithDependencies(
 	t *testing.T,
 ) (
-	*service.OrderService,
+	*testOrderService,
 	*mocks.MockOrderRepository,
 	*fakeReservation,
 	*fakePaymentCloser,
@@ -43,15 +54,25 @@ func newTestServiceWithDependencies(
 	repository := mocks.NewMockOrderRepository(gomock.NewController(t))
 	reservation := &fakeReservation{}
 	paymentCloser := &fakePaymentCloser{}
+	providerCloser := &fakePaymentProviderCloser{
+		userOutcome:  paymentport.ProviderCloseUnconfirmed,
+		orderOutcome: paymentport.ProviderCloseUnconfirmed,
+	}
 	outboxWriter := &fakeOutboxWriter{}
-	orderService := service.NewOrderService(
+	orderService := service.NewOrderService(repository)
+	cancellationService := cancellation.NewService(
 		repository,
 		reservation,
 		paymentCloser,
+		providerCloser,
 		outboxWriter,
 		noopTransactor{},
 	)
-	return orderService, repository, reservation, paymentCloser, outboxWriter
+	return &testOrderService{
+		OrderService:   orderService,
+		Service:        cancellationService,
+		providerCloser: providerCloser,
+	}, repository, reservation, paymentCloser, outboxWriter
 }
 
 func TestOrderServiceCreateNormalizesInput(t *testing.T) {
@@ -363,53 +384,6 @@ func TestOrderServiceGetRejectsInvalidID(t *testing.T) {
 	}
 }
 
-func TestOrderServiceGetReconcilesPendingOrderAndReloads(t *testing.T) {
-	orderService, repository := newTestService(t)
-	getCalls := 0
-	repository.EXPECT().
-		Get(gomock.Any(), 7, 3).
-		Times(2).
-		DoAndReturn(func(context.Context, int, int) (*ordermodel.Order, error) {
-			getCalls++
-			status := ordermodel.OrderStatusPendingPayment
-			if getCalls == 2 {
-				status = ordermodel.OrderStatusPaid
-			}
-			return &ordermodel.Order{ID: 3, Status: status}, nil
-		})
-	reconciler := &fakePaymentReconciler{changed: true}
-	orderService.SetPaymentReconciler(reconciler)
-
-	order, err := orderService.Get(context.Background(), 7, 3)
-	if err != nil {
-		t.Fatalf("get order: %v", err)
-	}
-	if order.Status != ordermodel.OrderStatusPaid ||
-		reconciler.userID != 7 ||
-		reconciler.orderID != 3 ||
-		reconciler.calls != 1 {
-		t.Fatalf("order/reconciler = %+v/%+v", order, reconciler)
-	}
-}
-
-func TestOrderServiceGetKeepsOrderWhenReconciliationFails(t *testing.T) {
-	orderService, repository := newTestService(t)
-	repository.EXPECT().
-		Get(gomock.Any(), 7, 3).
-		Return(&ordermodel.Order{ID: 3, Status: ordermodel.OrderStatusPendingPayment}, nil)
-	orderService.SetPaymentReconciler(&fakePaymentReconciler{
-		err: errors.New("payment provider unavailable"),
-	})
-
-	order, err := orderService.Get(context.Background(), 7, 3)
-	if err != nil {
-		t.Fatalf("get order: %v", err)
-	}
-	if order.Status != ordermodel.OrderStatusPendingPayment {
-		t.Fatalf("order = %+v, want pending payment", order)
-	}
-}
-
 func TestOrderServiceListNormalizesPagination(t *testing.T) {
 	orderService, repository := newTestService(t)
 
@@ -600,6 +574,9 @@ func TestOrderServiceCancelStopsWhenStockReleaseFails(t *testing.T) {
 func TestOrderServiceCancelStopsWhenOutboxWriteFails(t *testing.T) {
 	orderService, repository, _, paymentCloser, outboxWriter :=
 		newTestServiceWithDependencies(t)
+	orderService.SetPaymentProviderCloser(&fakePaymentProviderCloser{
+		userOutcome: paymentport.ProviderCloseUnconfirmed,
+	})
 	providerTransactionID := "provider-1"
 	paymentCloser.result = &paymentport.CloseResult{
 		PaymentID:             9,
@@ -663,7 +640,7 @@ func TestOrderServiceCancelForPaymentDelegates(t *testing.T) {
 }
 
 func TestOrderServiceCancelRejectsInvalidOrderID(t *testing.T) {
-	orderService, _ := newTestService(t)
+	orderService, _, _, _, _ := newTestServiceWithDependencies(t)
 
 	_, err := orderService.Cancel(context.Background(), 7, 0)
 	if !errors.Is(err, apperr.ErrInvalidOrderID) {
@@ -702,8 +679,13 @@ func TestOrderServiceCancelClosesProviderFirstWithoutOutbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cancel order: %v", err)
 	}
-	if got != order || providerCloser.userCalls != 1 {
-		t.Fatalf("order/provider calls = %p/%d, want %p/1", got, providerCloser.userCalls, order)
+	if got != order || orderService.providerCloser.userCalls != 1 {
+		t.Fatalf(
+			"order/provider calls = %p/%d, want %p/1",
+			got,
+			orderService.providerCloser.userCalls,
+			order,
+		)
 	}
 	if len(reservation.released) != 1 || len(outboxWriter.events) != 0 {
 		t.Fatalf("released/outbox = %d/%d, want 1/0", len(reservation.released), len(outboxWriter.events))

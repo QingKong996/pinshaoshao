@@ -116,7 +116,6 @@ type PaymentReconciler interface {
 func NewModule(
 	pool *pgxpool.Pool,
 	orders paymentport.Lifecycle,
-	orderService paymentservice.OrderLifecycle,
 	config Config,
 	outboxWriter paymentrepository.PaymentOutboxWriter,
 ) (*Module, error) {
@@ -146,11 +145,9 @@ func NewModule(
 	refundRepository := paymentrepository.NewRefundRepository(pool)
 	paymentRepository := paymentrepository.NewPaymentRepository(pool, orders, refundRepository, outboxWriter)
 	paymentService := paymentservice.NewPaymentService(paymentRepository, paymentservice.Config{
-		NotifyURL:      config.NotifyURL,
-		ReturnURLBase:  config.ReturnURLBase,
-		Gateway:        gateway,
-		OrderCanceller: orderService,
-		OrderExpirer:   orderService,
+		NotifyURL:     config.NotifyURL,
+		ReturnURLBase: config.ReturnURLBase,
+		Gateway:       gateway,
 	})
 	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
 	operationsService := paymentservice.NewOperationsService(paymentRepository)
@@ -190,6 +187,10 @@ func (m *Module) PaymentProviderCloser() PaymentProviderCloser {
 
 func (m *Module) PaymentReconciler() PaymentReconciler {
 	return m.paymentService
+}
+
+func (m *Module) SetOrderLifecycle(lifecycle paymentservice.OrderLifecycle) {
+	m.paymentService.SetOrderLifecycle(lifecycle)
 }
 
 func (m *Module) StartBackgroundWorkers(ctx context.Context) {

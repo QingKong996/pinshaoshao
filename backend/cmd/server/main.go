@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"pinshaoshao/internal/coordination/cancellation"
+	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
 	cartmodule "pinshaoshao/internal/feature/cart"
 	feedmodule "pinshaoshao/internal/feature/feed"
@@ -24,6 +26,7 @@ import (
 	"pinshaoshao/internal/outbox"
 	"pinshaoshao/internal/ratelimit"
 	"pinshaoshao/internal/router"
+	"strconv"
 	"strings"
 	"time"
 
@@ -98,23 +101,32 @@ func main() {
 	}
 	defer pool.Close()
 
-	mockPayPool, err := openDatabasePool(ctx, "MOCKPAY_DATABASE_URL")
+	mocksEnabled, err := mockServicesEnabled()
 	if err != nil {
-		fatal("open mock payment database", "error", err)
+		fatal("load mock services flag", "error", err)
 	}
-	defer mockPayPool.Close()
 
-	mockLogisticsPool, err := openDatabasePool(ctx, "MOCKLOGISTICS_DATABASE_URL")
-	if err != nil {
-		fatal("open mock logistics database", "error", err)
+	databasePools := map[string]*pgxpool.Pool{
+		"DATABASE_URL": pool,
 	}
-	defer mockLogisticsPool.Close()
+	var mockPayPool, mockLogisticsPool *pgxpool.Pool
+	if mocksEnabled {
+		mockPayPool, err = openDatabasePool(ctx, "MOCKPAY_DATABASE_URL")
+		if err != nil {
+			fatal("open mock payment database", "error", err)
+		}
+		defer mockPayPool.Close()
+		databasePools["MOCKPAY_DATABASE_URL"] = mockPayPool
 
-	if err := validateDatabaseIsolation(ctx, map[string]*pgxpool.Pool{
-		"DATABASE_URL":               pool,
-		"MOCKPAY_DATABASE_URL":       mockPayPool,
-		"MOCKLOGISTICS_DATABASE_URL": mockLogisticsPool,
-	}); err != nil {
+		mockLogisticsPool, err = openDatabasePool(ctx, "MOCKLOGISTICS_DATABASE_URL")
+		if err != nil {
+			fatal("open mock logistics database", "error", err)
+		}
+		defer mockLogisticsPool.Close()
+		databasePools["MOCKLOGISTICS_DATABASE_URL"] = mockLogisticsPool
+	}
+
+	if err := validateDatabaseIsolation(ctx, databasePools); err != nil {
 		fatal("validate database isolation", "error", err)
 	}
 
@@ -143,7 +155,7 @@ func main() {
 	addressModule := addressmodule.NewModule(pool)
 	feedModule := feedmodule.NewModule(pool)
 	outboxWriter := outbox.NewWriter()
-	orderModule := ordermodule.NewModule(pool, inventoryModule.Reservation(), outboxWriter)
+	orderModule := ordermodule.NewModule(pool, inventoryModule.Reservation())
 	logisticsModule, err := logisticsmodule.NewModule(
 		pool,
 		orderModule.ShippingLifecycle(),
@@ -155,40 +167,53 @@ func main() {
 	paymentModule, err := paymentmodule.NewModule(
 		pool,
 		orderModule.PaymentLifecycle(),
-		orderModule.OrderService(),
 		paymentmodule.ConfigFromEnv(),
 		outboxWriter,
 	)
 	if err != nil {
 		fatal("create payment module", "error", err)
 	}
-	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
-	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	cancellationService := cancellation.NewService(
+		orderModule.OrderRepository(),
+		inventoryModule.Reservation(),
+		paymentModule.PaymentCloser(),
+		paymentModule.PaymentProviderCloser(),
+		outboxWriter,
+		database.NewTransactor(pool),
+	)
+	orderModule.SetCancellation(cancellationService)
 	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
-	mockPaymentModule, err := mockpaymentmodule.NewModule(
-		mockPayPool,
-		mockpaymentmodule.ConfigFromEnv(),
-	)
-	if err != nil {
-		fatal("create mock payment module", "error", err)
+	paymentModule.SetOrderLifecycle(cancellationService)
+	cancellationWorker := cancellation.NewExpiryWorker(cancellationService, time.Minute, 100)
+
+	var mockPaymentModule *mockpaymentmodule.Module
+	var mockLogisticsModule *mocklogisticsmodule.Module
+	if mocksEnabled {
+		mockPaymentModule, err = mockpaymentmodule.NewModule(
+			mockPayPool,
+			mockpaymentmodule.ConfigFromEnv(),
+		)
+		if err != nil {
+			fatal("create mock payment module", "error", err)
+		}
+		if err := mockPaymentModule.BootstrapAuth(ctx); err != nil {
+			fatal("bootstrap mock payment auth", "error", err)
+		}
+		mockLogisticsModule, err = mocklogisticsmodule.NewModule(
+			mockLogisticsPool,
+			mocklogisticsmodule.ConfigFromEnv(),
+		)
+		if err != nil {
+			fatal("create mock logistics module", "error", err)
+		}
+		if err := mockLogisticsModule.BootstrapAuth(ctx); err != nil {
+			fatal("bootstrap mock logistics auth", "error", err)
+		}
+		mockPaymentModule.Start(context.Background())
+		defer mockPaymentModule.Stop()
+		mockLogisticsModule.Start(context.Background())
+		defer mockLogisticsModule.Stop()
 	}
-	if err := mockPaymentModule.BootstrapAuth(ctx); err != nil {
-		fatal("bootstrap mock payment auth", "error", err)
-	}
-	mockLogisticsModule, err := mocklogisticsmodule.NewModule(
-		mockLogisticsPool,
-		mocklogisticsmodule.ConfigFromEnv(),
-	)
-	if err != nil {
-		fatal("create mock logistics module", "error", err)
-	}
-	if err := mockLogisticsModule.BootstrapAuth(ctx); err != nil {
-		fatal("bootstrap mock logistics auth", "error", err)
-	}
-	mockPaymentModule.Start(context.Background())
-	defer mockPaymentModule.Stop()
-	mockLogisticsModule.Start(context.Background())
-	defer mockLogisticsModule.Stop()
 
 	outboxWorker := outbox.NewWorker(
 		outbox.NewRepository(pool),
@@ -197,24 +222,22 @@ func main() {
 	)
 	outboxWorker.Start(context.Background())
 	defer outboxWorker.Stop()
-	orderModule.StartBackgroundWorkers(context.Background())
-	defer orderModule.StopBackgroundWorkers()
+	cancellationWorker.Start(context.Background())
+	defer cancellationWorker.Stop()
 	paymentModule.StartBackgroundWorkers(context.Background())
 	defer paymentModule.StopBackgroundWorkers()
 
-	router.Register(r, router.Modules{
-		User:          userModule,
-		Shop:          shopModule,
-		Product:       productModule,
-		Inventory:     inventoryModule,
-		Cart:          cartModule,
-		Address:       addressModule,
-		Feed:          feedModule,
-		Order:         orderModule,
-		Payment:       paymentModule,
-		Logistics:     logisticsModule,
-		MockPayment:   mockPaymentModule,
-		MockLogistics: mockLogisticsModule,
+	modules := router.Modules{
+		User:      userModule,
+		Shop:      shopModule,
+		Product:   productModule,
+		Inventory: inventoryModule,
+		Cart:      cartModule,
+		Address:   addressModule,
+		Feed:      feedModule,
+		Order:     orderModule,
+		Payment:   paymentModule,
+		Logistics: logisticsModule,
 		UserAuth: userModule.AuthMiddlewareWithGuards(
 			ratelimit.UserMiddleware(rateLimiter),
 			ratelimit.UnauthenticatedGuard(rateLimiter),
@@ -223,9 +246,14 @@ func main() {
 			ratelimit.ShopMiddleware(rateLimiter),
 			ratelimit.UnauthenticatedGuard(rateLimiter),
 		),
-		MockPaymentAuth:   mockPaymentModule.AuthMiddleware(),
-		MockLogisticsAuth: mockLogisticsModule.AuthMiddleware(),
-	})
+	}
+	if mocksEnabled {
+		modules.MockPayment = mockPaymentModule
+		modules.MockLogistics = mockLogisticsModule
+		modules.MockPaymentAuth = mockPaymentModule.AuthMiddleware()
+		modules.MockLogisticsAuth = mockLogisticsModule.AuthMiddleware()
+	}
+	router.Register(r, modules)
 
 	server := &http.Server{
 		Addr:              ":" + port,
@@ -290,6 +318,18 @@ func validateDatabaseIsolation(
 		environmentByDatabase[databaseName] = environment
 	}
 	return nil
+}
+
+func mockServicesEnabled() (bool, error) {
+	value := strings.TrimSpace(os.Getenv("MOCK_SERVICES_ENABLED"))
+	if value == "" {
+		return false, nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("MOCK_SERVICES_ENABLED must be a boolean: %w", err)
+	}
+	return enabled, nil
 }
 
 func fatal(msg string, args ...any) {

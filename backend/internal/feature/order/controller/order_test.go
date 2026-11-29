@@ -27,6 +27,21 @@ type stubUserAuthenticator struct {
 	user *usermodel.User
 }
 
+type paymentReconcilerStub struct {
+	changed bool
+	err     error
+	calls   int
+}
+
+func (s *paymentReconcilerStub) ReconcileOrder(
+	context.Context,
+	int,
+	int,
+) (bool, error) {
+	s.calls++
+	return s.changed, s.err
+}
+
 func (s stubUserAuthenticator) Authenticate(context.Context, string) (*usermodel.User, error) {
 	return s.user, nil
 }
@@ -35,7 +50,9 @@ func newTestOrderController(t *testing.T) (*controller.OrderController, *mocks.M
 	t.Helper()
 
 	orderService := mocks.NewMockOrderService(gomock.NewController(t))
-	return controller.NewOrderController(orderService), orderService
+	orderController := controller.NewOrderController(orderService)
+	orderController.SetCanceller(orderService)
+	return orderController, orderService
 }
 
 func newOrderRouter(t *testing.T, orderController *controller.OrderController, user *usermodel.User) *gin.Engine {
@@ -250,6 +267,30 @@ func TestOrderListAndGet(t *testing.T) {
 		orderController, _ := newTestOrderController(t)
 		rec := doRequest(newOrderRouter(t, orderController, user), http.MethodGet, "/orders/abc", "Bearer session-token", "")
 		requireOrderStatus(t, rec, http.StatusBadRequest)
+	})
+
+	t.Run("reconciles a pending payment", func(t *testing.T) {
+		orderController, orderService := newTestOrderController(t)
+		reconciler := &paymentReconcilerStub{changed: true}
+		orderController.SetPaymentReconciler(reconciler)
+		getCalls := 0
+		orderService.EXPECT().
+			Get(gomock.Any(), user.ID, 1).
+			Times(2).
+			DoAndReturn(func(context.Context, int, int) (*model.Order, error) {
+				getCalls++
+				status := model.OrderStatusPendingPayment
+				if getCalls == 2 {
+					status = model.OrderStatusPaid
+				}
+				return &model.Order{ID: 1, Status: status}, nil
+			})
+
+		rec := doRequest(newOrderRouter(t, orderController, user), http.MethodGet, "/orders/1", "Bearer session-token", "")
+		requireOrderStatus(t, rec, http.StatusOK)
+		if reconciler.calls != 1 {
+			t.Fatalf("reconcile calls = %d, want 1", reconciler.calls)
+		}
 	})
 }
 

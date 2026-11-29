@@ -30,18 +30,18 @@ export type MerchantSession = {
   username: string
 }
 
-export type UserAuthContextValue = {
-  session: UserSession | null
+export type SessionAuthContextValue<TRegister> = {
+  session: {
+    token: string
+    username: string
+  } | null
   signIn: (credentials: LoginRequest) => Promise<void>
-  signUp: (details: RegisterRequest) => Promise<void>
+  signUp: (details: TRegister) => Promise<void>
   signOut: () => Promise<void>
   expireSession: (token: string) => boolean
 }
 
-export type MerchantAuthContextValue = {
-  session: MerchantSession | null
-  signIn: (credentials: LoginRequest) => Promise<void>
-  signUp: (details: MerchantRegisterRequest) => Promise<void>
-  signOut: () => Promise<void>
-  expireSession: (token: string) => boolean
-}
+export type UserAuthContextValue = SessionAuthContextValue<RegisterRequest>
+
+export type MerchantAuthContextValue =
+  SessionAuthContextValue<MerchantRegisterRequest>

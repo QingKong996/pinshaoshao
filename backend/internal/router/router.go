@@ -79,6 +79,10 @@ func Register(r *gin.Engine, modules Modules) {
 	modules.Payment.Register(r, modules.UserAuth)
 	modules.Logistics.Register(r, modules.UserAuth)
 	modules.Logistics.RegisterMerchant(r, modules.ShopAuth)
-	modules.MockPayment.Register(r, modules.MockPaymentAuth)
-	modules.MockLogistics.Register(r, modules.MockLogisticsAuth)
+	if modules.MockPayment != nil {
+		modules.MockPayment.Register(r, modules.MockPaymentAuth)
+	}
+	if modules.MockLogistics != nil {
+		modules.MockLogistics.Register(r, modules.MockLogisticsAuth)
+	}
 }
