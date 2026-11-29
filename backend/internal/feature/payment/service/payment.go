@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"pinshaoshao/internal/database"
 	orderapperr "pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/payment/apperr"
@@ -30,20 +31,55 @@ const (
 	reconciliationSlowWait       = 30 * time.Minute
 	reconciliationAlertThreshold = 5
 	reconciliationMaxAge         = 7 * 24 * time.Hour
+	providerCreateRetryDelay     = 30 * time.Second
 )
 
 type PaymentRepository interface {
-	CreateForOrder(ctx context.Context, userID int, orderID int, paymentNo string) (*model.Payment, bool, error)
+	CreatePending(
+		ctx context.Context,
+		db database.DBTX,
+		paymentNo string,
+		orderID int,
+		amountCents int64,
+	) (*model.Payment, error)
+	GetByOrderForUpdate(ctx context.Context, db database.DBTX, orderID int) (*model.Payment, error)
+	GetByPaymentNo(
+		ctx context.Context,
+		db database.DBTX,
+		paymentNo string,
+		forUpdate bool,
+	) (*model.Payment, error)
 	GetForUser(ctx context.Context, userID int, paymentNo string) (*model.Payment, error)
 	GetForOrder(ctx context.Context, userID int, orderID int) (*model.Payment, error)
-	GetForPayment(ctx context.Context, userID int, paymentNo string) (*model.Payment, error)
-	MarkProviderCreateAttempted(ctx context.Context, userID int, paymentNo string) error
+	MarkProviderCreateAttempted(
+		ctx context.Context,
+		db database.DBTX,
+		paymentID int64,
+		nextReconciliationAt time.Time,
+	) error
 	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
 	EnqueueProviderClose(ctx context.Context, paymentNo string, providerTransactionID string) error
-	ApplyPaidCallback(ctx context.Context, callback model.PaidCallback) (*model.Payment, error)
+	SavePaid(ctx context.Context, db database.DBTX, payment *model.Payment) error
+	EnsureCancelledRefund(
+		ctx context.Context,
+		db database.DBTX,
+		payment *model.Payment,
+	) (*model.Refund, error)
+	EnqueueDuplicateRefund(
+		ctx context.Context,
+		db database.DBTX,
+		refund model.DuplicateRefund,
+	) error
+	AttachRefund(ctx context.Context, db database.DBTX, payment *model.Payment) error
 	PrepareLatePayment(ctx context.Context, paymentNo string, providerTransactionID string) error
 	GetProviderCloseTargetForUser(ctx context.Context, userID int, orderID int) (*model.ProviderCloseTarget, error)
 	GetProviderCloseTarget(ctx context.Context, orderID int) (*model.ProviderCloseTarget, error)
+	SaveClosed(
+		ctx context.Context,
+		db database.DBTX,
+		payment *model.Payment,
+		stopReconciliation bool,
+	) error
 	ClaimReconciliationForOrder(
 		ctx context.Context,
 		userID int,
@@ -88,13 +124,20 @@ type Config struct {
 	NotifyURL      string
 	ReturnURLBase  string
 	Gateway        PaymentGateway
+	Orders         paymentport.Lifecycle
 	OrderCanceller OrderCanceller
 	OrderExpirer   OrderExpirer
+}
+
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
 }
 
 type PaymentService struct {
 	repository     PaymentRepository
 	gateway        PaymentGateway
+	orders         paymentport.Lifecycle
+	transactor     Transactor
 	orderCanceller OrderCanceller
 	orderExpirer   OrderExpirer
 	notifyURL      string
@@ -106,10 +149,16 @@ type PaymentSession struct {
 	CheckoutURL string
 }
 
-func NewPaymentService(repository PaymentRepository, config Config) *PaymentService {
+func NewPaymentService(
+	repository PaymentRepository,
+	transactor Transactor,
+	config Config,
+) *PaymentService {
 	return &PaymentService{
 		repository:     repository,
 		gateway:        config.Gateway,
+		orders:         config.Orders,
+		transactor:     transactor,
 		orderCanceller: config.OrderCanceller,
 		orderExpirer:   config.OrderExpirer,
 		notifyURL:      config.NotifyURL,
@@ -130,8 +179,45 @@ func (s *PaymentService) Create(
 	if orderID <= 0 {
 		return nil, false, apperr.ErrInvalidOrderID
 	}
+	if s.orders == nil || s.transactor == nil {
+		return nil, false, apperr.ErrInternalServer
+	}
 
-	payment, created, err := s.repository.CreateForOrder(ctx, userID, orderID, uuid.NewString())
+	var (
+		payment *model.Payment
+		created bool
+	)
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		target, err := s.orders.LockForPayment(ctx, db, userID, orderID)
+		if err != nil {
+			return mapOrderError(err)
+		}
+		existing, err := s.repository.GetByOrderForUpdate(ctx, db, orderID)
+		if err == nil {
+			existing.OrderExpiresAt = target.ExpiresAt
+			payment = existing
+			return nil
+		}
+		if !errors.Is(err, apperr.ErrPaymentNotFound) {
+			return err
+		}
+		if target.Expired || target.Status != paymentport.OrderStatusPendingPayment {
+			return apperr.ErrOrderNotPayable
+		}
+		payment, err = s.repository.CreatePending(
+			ctx,
+			db,
+			uuid.NewString(),
+			orderID,
+			target.TotalAmountCents,
+		)
+		if err != nil {
+			return err
+		}
+		payment.OrderExpiresAt = target.ExpiresAt
+		created = true
+		return nil
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("service.CreatePayment: %w", err)
 	}
@@ -181,7 +267,7 @@ func (s *PaymentService) Pay(
 		return nil, err
 	}
 
-	payment, err := s.repository.GetForPayment(ctx, userID, normalized)
+	payment, err := s.lockPaymentForProvider(ctx, userID, normalized)
 	if err != nil {
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
@@ -191,9 +277,6 @@ func (s *PaymentService) Pay(
 
 	if time.Until(payment.OrderExpiresAt) < minProviderPaymentTTL {
 		return nil, fmt.Errorf("service.PayPayment: %w", apperr.ErrOrderNotPayable)
-	}
-	if err := s.repository.MarkProviderCreateAttempted(ctx, userID, normalized); err != nil {
-		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
 
 	providerExpiresIn := time.Until(payment.OrderExpiresAt)
@@ -240,14 +323,79 @@ func (s *PaymentService) Pay(
 		}
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
-	updated, err := s.repository.GetForPayment(ctx, userID, normalized)
+	updated, err := s.repository.GetForUser(ctx, userID, normalized)
 	if err != nil {
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
+	updated.OrderExpiresAt = payment.OrderExpiresAt
 	return &PaymentSession{
 		Payment:     updated,
 		CheckoutURL: result.CheckoutURL,
 	}, nil
+}
+
+func (s *PaymentService) lockPaymentForProvider(
+	ctx context.Context,
+	userID int,
+	paymentNo string,
+) (*model.Payment, error) {
+	if s.orders == nil || s.transactor == nil {
+		return nil, apperr.ErrInternalServer
+	}
+
+	var result *model.Payment
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		payment, err := s.repository.GetByPaymentNo(ctx, db, paymentNo, false)
+		if err != nil {
+			return err
+		}
+		target, err := s.orders.LockForPayment(ctx, db, userID, payment.OrderID)
+		if err != nil {
+			return mapOrderError(err)
+		}
+		payment, err = s.repository.GetByPaymentNo(ctx, db, paymentNo, true)
+		if err != nil {
+			return err
+		}
+
+		switch payment.Status {
+		case model.PaymentStatusSucceeded:
+			if err := s.repository.AttachRefund(ctx, db, payment); err != nil {
+				return err
+			}
+			result = payment
+			return nil
+		case model.PaymentStatusClosed:
+			return apperr.ErrPaymentClosed
+		}
+		switch target.Status {
+		case paymentport.OrderStatusPendingPayment:
+			if target.Expired {
+				return apperr.ErrOrderNotPayable
+			}
+			payment.OrderExpiresAt = target.ExpiresAt
+		case paymentport.OrderStatusPaid:
+			return apperr.ErrPaymentConflict
+		default:
+			return apperr.ErrOrderNotPayable
+		}
+		if payment.ProviderCreateAttemptedAt == nil {
+			if err := s.repository.MarkProviderCreateAttempted(
+				ctx,
+				db,
+				payment.ID,
+				time.Now().Add(providerCreateRetryDelay),
+			); err != nil {
+				return err
+			}
+		}
+		result = payment
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (s *PaymentService) Close(
@@ -283,6 +431,59 @@ func (s *PaymentService) Close(
 		return nil, fmt.Errorf("service.ClosePayment: %w", err)
 	}
 	return closed, nil
+}
+
+func (s *PaymentService) CloseForOrder(
+	ctx context.Context,
+	db database.DBTX,
+	orderID int,
+	providerConfirmed bool,
+) (*paymentport.CloseResult, error) {
+	payment, err := s.repository.GetByOrderForUpdate(ctx, db, orderID)
+	if errors.Is(err, apperr.ErrPaymentNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("service.ClosePaymentForOrder: %w", err)
+	}
+
+	result := &paymentport.CloseResult{
+		PaymentID:               payment.ID,
+		PaymentNo:               payment.PaymentNo,
+		ProviderTransactionID:   payment.ProviderTransactionID,
+		ProviderCreateAttempted: payment.ProviderCreateAttemptedAt != nil,
+	}
+	stopReconciliation := providerConfirmed ||
+		(payment.ProviderTransactionID == nil && payment.ProviderCreateAttemptedAt == nil)
+
+	switch payment.Status {
+	case model.PaymentStatusClosed:
+		if stopReconciliation {
+			if err := s.repository.SaveClosed(
+				ctx,
+				db,
+				payment,
+				true,
+			); err != nil {
+				return nil, fmt.Errorf("service.ClosePaymentForOrder: %w", err)
+			}
+		}
+		result.Closed = true
+		return result, nil
+	case model.PaymentStatusSucceeded:
+		result.AlreadySettled = true
+		return result, nil
+	}
+
+	if err := payment.MarkClosed(time.Now()); err != nil {
+		return nil, err
+	}
+	if err := s.repository.SaveClosed(ctx, db, payment, stopReconciliation); err != nil {
+		return nil, fmt.Errorf("service.ClosePaymentForOrder: %w", err)
+	}
+	result.Closed = true
+	result.Transitioned = true
+	return result, nil
 }
 
 func (s *PaymentService) CloseProviderForUserOrder(
@@ -813,7 +1014,7 @@ func (s *PaymentService) settlePaid(
 	ctx context.Context,
 	request model.PaidCallback,
 ) (*model.Payment, error) {
-	payment, err := s.repository.ApplyPaidCallback(ctx, request)
+	payment, err := s.settlePaidOnce(ctx, request)
 	if err != nil {
 		var expired *paymentport.OrderExpiredError
 		if !errors.As(err, &expired) {
@@ -832,12 +1033,85 @@ func (s *PaymentService) settlePaid(
 		if err := s.orderExpirer.ExpireForLatePayment(ctx, expired.OrderID); err != nil {
 			return nil, fmt.Errorf("expire order: %w", err)
 		}
-		payment, err = s.repository.ApplyPaidCallback(ctx, request)
+		payment, err = s.settlePaidOnce(ctx, request)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return payment, nil
+}
+
+func (s *PaymentService) settlePaidOnce(
+	ctx context.Context,
+	request model.PaidCallback,
+) (*model.Payment, error) {
+	if s.orders == nil || s.transactor == nil {
+		return nil, apperr.ErrInternalServer
+	}
+
+	var result *model.Payment
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		payment, err := s.repository.GetByPaymentNo(ctx, db, request.PaymentNo, false)
+		if err != nil {
+			return err
+		}
+		orderID := payment.OrderID
+		orderStatus, err := s.orders.SettlePayment(ctx, db, orderID, request.PaidAt)
+		if err != nil {
+			return mapOrderError(err)
+		}
+
+		payment, err = s.repository.GetByPaymentNo(ctx, db, request.PaymentNo, true)
+		if err != nil {
+			return err
+		}
+		if payment.OrderID != orderID {
+			return apperr.ErrPaymentConflict
+		}
+		if payment.AmountCents != request.AmountCents {
+			return apperr.ErrPaymentConflict
+		}
+		if payment.Status == model.PaymentStatusSucceeded {
+			if payment.ProviderTransactionID == nil {
+				return apperr.ErrPaymentConflict
+			}
+			if *payment.ProviderTransactionID != request.ProviderTransactionID {
+				if err := s.repository.EnqueueDuplicateRefund(
+					ctx,
+					db,
+					model.NewDuplicateRefund(payment, request.ProviderTransactionID),
+				); err != nil {
+					return err
+				}
+				result = payment
+				return nil
+			}
+		} else {
+			if err := payment.MarkSucceeded(
+				request.ProviderTransactionID,
+				request.PaidAt,
+			); err != nil {
+				return err
+			}
+			if err := s.repository.SavePaid(ctx, db, payment); err != nil {
+				return err
+			}
+		}
+
+		if orderStatus == paymentport.OrderStatusCancelled {
+			refund, err := s.repository.EnsureCancelledRefund(ctx, db, payment)
+			if err != nil {
+				return err
+			}
+			payment.Refund = refund
+		}
+		result = payment
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (s *PaymentService) returnURL(orderID int) string {
@@ -959,4 +1233,11 @@ func reconciliationBackoff(attempts int) time.Duration {
 func isMissingLocalRecordError(err error) bool {
 	return errors.Is(err, apperr.ErrPaymentNotFound) ||
 		errors.Is(err, apperr.ErrOrderNotFound)
+}
+
+func mapOrderError(err error) error {
+	if errors.Is(err, orderapperr.ErrOrderNotFound) {
+		return apperr.ErrOrderNotFound
+	}
+	return err
 }

@@ -46,7 +46,14 @@ func (s *OrderService) GetMerchantReceiver(
 	if err != nil {
 		return nil, fmt.Errorf("service.GetMerchantReceiver: %w", err)
 	}
-	return receiver, nil
+	switch receiver.Status {
+	case model.SubOrderStatusAwaitingShipment,
+		model.SubOrderStatusShipped,
+		model.SubOrderStatusCompleted:
+		return receiver, nil
+	default:
+		return nil, fmt.Errorf("service.GetMerchantReceiver: %w", apperr.ErrReceiverUnavailable)
+	}
 }
 
 func normalizeMerchantOrderListFilter(filter model.MerchantOrderListFilter) (model.MerchantOrderListFilter, error) {

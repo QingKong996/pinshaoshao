@@ -77,6 +77,38 @@ func TestCartItemAvailability(t *testing.T) {
 	}
 }
 
+func TestCatalogSKUAvailableForCart(t *testing.T) {
+	available := model.CatalogSKU{
+		ProductStatus:  "on_shelf",
+		ShopStatus:     "active",
+		Enabled:        true,
+		AvailableStock: 1,
+	}
+	tests := []struct {
+		name   string
+		mutate func(*model.CatalogSKU)
+		want   bool
+	}{
+		{name: "available", want: true},
+		{name: "off shelf", mutate: func(sku *model.CatalogSKU) { sku.ProductStatus = "off_shelf" }},
+		{name: "shop inactive", mutate: func(sku *model.CatalogSKU) { sku.ShopStatus = "banned" }},
+		{name: "sku disabled", mutate: func(sku *model.CatalogSKU) { sku.Enabled = false }},
+		{name: "out of stock", mutate: func(sku *model.CatalogSKU) { sku.AvailableStock = 0 }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sku := available
+			if tt.mutate != nil {
+				tt.mutate(&sku)
+			}
+			if got := sku.AvailableForCart(); got != tt.want {
+				t.Fatalf("available = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func intPtr(value int) *int {
 	return &value
 }

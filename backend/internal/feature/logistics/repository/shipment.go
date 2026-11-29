@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/logistics/apperr"
 	"pinshaoshao/internal/feature/logistics/model"
-	"pinshaoshao/internal/feature/order/shippingport"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,12 +24,11 @@ carrier, tracking_no, item_summary, receiver_name, receiver_phone,
 current_location, shipped_at, delivered_at, created_at, updated_at`
 
 type ShipmentRepository struct {
-	pool   *pgxpool.Pool
-	orders shippingport.Lifecycle
+	pool *pgxpool.Pool
 }
 
-func NewShipmentRepository(pool *pgxpool.Pool, orders shippingport.Lifecycle) *ShipmentRepository {
-	return &ShipmentRepository{pool: pool, orders: orders}
+func NewShipmentRepository(pool *pgxpool.Pool) *ShipmentRepository {
+	return &ShipmentRepository{pool: pool}
 }
 
 func (r *ShipmentRepository) GetBySubOrder(
@@ -39,18 +36,36 @@ func (r *ShipmentRepository) GetBySubOrder(
 	shopID int,
 	subOrderID int,
 ) (*model.Shipment, bool, error) {
+	return getBySubOrder(ctx, r.pool, shopID, subOrderID)
+}
+
+func (r *ShipmentRepository) GetBySubOrderTx(
+	ctx context.Context,
+	db database.DBTX,
+	shopID int,
+	subOrderID int,
+) (*model.Shipment, bool, error) {
+	return getBySubOrder(ctx, db, shopID, subOrderID)
+}
+
+func getBySubOrder(
+	ctx context.Context,
+	db database.DBTX,
+	shopID int,
+	subOrderID int,
+) (*model.Shipment, bool, error) {
 	const query = `SELECT ` + shipmentColumns + `
 FROM shipments
 WHERE shop_id = $1 AND sub_order_id = $2`
 
-	shipment, err := scanShipment(r.pool.QueryRow(ctx, query, shopID, subOrderID))
+	shipment, err := scanShipment(db.QueryRow(ctx, query, shopID, subOrderID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("repository.GetShipmentBySubOrder: %w", err)
 	}
-	events, err := loadEvents(ctx, r.pool, shipment.ID)
+	events, err := loadEvents(ctx, db, shipment.ID)
 	if err != nil {
 		return nil, false, fmt.Errorf("repository.GetShipmentBySubOrder: %w", err)
 	}
@@ -60,45 +75,10 @@ WHERE shop_id = $1 AND sub_order_id = $2`
 
 func (r *ShipmentRepository) Create(
 	ctx context.Context,
+	db database.DBTX,
 	shipment *model.Shipment,
-	target *shippingport.Target,
 ) (*model.Shipment, bool, error) {
-	var result *model.Shipment
-	created := false
-
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		lockedTarget, transitioned, err := r.orders.ShipSubOrder(
-			ctx,
-			tx,
-			target.ShopID,
-			target.SubOrderID,
-			shipment.ShippedAt,
-		)
-		if err != nil {
-			return mapOrderError(err)
-		}
-		shipment.UserID = lockedTarget.UserID
-		shipment.OrderID = lockedTarget.OrderID
-		if !transitioned {
-			existing, err := getShipmentBySubOrder(
-				ctx,
-				tx,
-				target.ShopID,
-				target.SubOrderID,
-			)
-			if err != nil {
-				return err
-			}
-			events, err := loadEvents(ctx, tx, existing.ID)
-			if err != nil {
-				return err
-			}
-			existing.Events = events
-			result = existing
-			return nil
-		}
-
-		const query = `INSERT INTO shipments
+	const query = `INSERT INTO shipments
     (shipment_no, sub_order_id, order_id, user_id, shop_id, provider,
      provider_shipment_no, tracking_no, carrier, status, item_summary,
      receiver_name, receiver_phone, receiver_address, origin_city,
@@ -108,55 +88,47 @@ VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::uuid, $8, $9,
 ON CONFLICT DO NOTHING
 RETURNING ` + shipmentColumns
 
-		inserted, err := scanShipment(tx.QueryRow(
-			ctx,
-			query,
-			shipment.ShipmentNo,
-			shipment.SubOrderID,
-			shipment.OrderID,
-			shipment.UserID,
-			shipment.ShopID,
-			shipment.Provider,
-			shipment.ProviderShipmentNo,
-			shipment.ProviderTrackingNo,
-			shipment.Carrier,
-			shipment.Status,
-			shipment.ItemSummary,
-			shipment.ReceiverName,
-			shipment.ReceiverPhone,
-			shipment.ReceiverAddress,
-			shipment.OriginCity,
-			shipment.DestinationCity,
-			shipment.CurrentLocation,
-			shipment.ShippedAt,
-			shipment.DeliveredAt,
-		))
-		if err == nil {
-			inserted.Events = make([]model.Event, 0)
-			result = inserted
-			created = true
-			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("insert shipment: %w", err)
-		}
-
-		existing, err := getShipmentBySubOrder(ctx, tx, target.ShopID, target.SubOrderID)
-		if err != nil {
-			return err
-		}
-		events, err := loadEvents(ctx, tx, existing.ID)
-		if err != nil {
-			return err
-		}
-		existing.Events = events
-		result = existing
-		return nil
-	})
-	if err != nil {
-		return nil, false, fmt.Errorf("repository.CreateShipment: %w", err)
+	inserted, err := scanShipment(db.QueryRow(
+		ctx,
+		query,
+		shipment.ShipmentNo,
+		shipment.SubOrderID,
+		shipment.OrderID,
+		shipment.UserID,
+		shipment.ShopID,
+		shipment.Provider,
+		shipment.ProviderShipmentNo,
+		shipment.ProviderTrackingNo,
+		shipment.Carrier,
+		shipment.Status,
+		shipment.ItemSummary,
+		shipment.ReceiverName,
+		shipment.ReceiverPhone,
+		shipment.ReceiverAddress,
+		shipment.OriginCity,
+		shipment.DestinationCity,
+		shipment.CurrentLocation,
+		shipment.ShippedAt,
+		shipment.DeliveredAt,
+	))
+	if err == nil {
+		inserted.Events = make([]model.Event, 0)
+		return inserted, true, nil
 	}
-	return result, created, nil
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, fmt.Errorf("insert shipment: %w", err)
+	}
+
+	existing, err := getShipmentBySubOrder(ctx, db, shipment.ShopID, shipment.SubOrderID)
+	if err != nil {
+		return nil, false, err
+	}
+	events, err := loadEvents(ctx, db, existing.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	existing.Events = events
+	return existing, false, nil
 }
 
 func (r *ShipmentRepository) GetForMerchant(
@@ -269,113 +241,91 @@ ORDER BY created_at, id`
 	return shipments, nil
 }
 
+func (r *ShipmentRepository) GetByShipmentNo(
+	ctx context.Context,
+	db database.DBTX,
+	shipmentNo string,
+) (*model.Shipment, error) {
+	shipment, err := getShipment(ctx, db, 0, 0, shipmentNo, false)
+	if err != nil {
+		return nil, err
+	}
+	events, err := loadEvents(ctx, db, shipment.ID)
+	if err != nil {
+		return nil, err
+	}
+	shipment.Events = events
+	return shipment, nil
+}
+
+func (r *ShipmentRepository) LockByShipmentNo(
+	ctx context.Context,
+	db database.DBTX,
+	shipmentNo string,
+) (*model.Shipment, error) {
+	return getShipment(ctx, db, 0, 0, shipmentNo, true)
+}
+
+func (r *ShipmentRepository) FindEventShipment(
+	ctx context.Context,
+	db database.DBTX,
+	eventID string,
+) (int64, bool, error) {
+	var shipmentID int64
+	err := db.QueryRow(
+		ctx,
+		`SELECT shipment_id FROM shipment_events WHERE event_id = $1::uuid`,
+		eventID,
+	).Scan(&shipmentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("find shipment event: %w", err)
+	}
+	return shipmentID, true, nil
+}
+
 func (r *ShipmentRepository) ApplyEvent(
 	ctx context.Context,
+	db database.DBTX,
+	shipment *model.Shipment,
 	callback model.Callback,
 ) (*model.Shipment, error) {
-	var result *model.Shipment
-
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		identity, err := getShipment(ctx, tx, 0, 0, callback.ShipmentNo, false)
-		if err != nil {
-			return err
-		}
-		if identity.ProviderShipmentNo != callback.ProviderShipmentNo {
-			return apperr.ErrShipmentConflict
-		}
-		if err := r.orders.LockOrder(ctx, tx, identity.OrderID); err != nil {
-			return err
-		}
-
-		shipment, err := getShipment(ctx, tx, 0, 0, callback.ShipmentNo, true)
-		if err != nil {
-			return err
-		}
-		if shipment.ProviderShipmentNo != callback.ProviderShipmentNo {
-			return apperr.ErrShipmentConflict
-		}
-
-		var existingShipmentID int64
-		err = tx.QueryRow(
-			ctx,
-			`SELECT shipment_id FROM shipment_events WHERE event_id = $1::uuid`,
-			callback.EventID,
-		).Scan(&existingShipmentID)
-		switch {
-		case err == nil && existingShipmentID != shipment.ID:
-			return apperr.ErrShipmentConflict
-		case err == nil:
-			events, loadErr := loadEvents(ctx, tx, shipment.ID)
-			if loadErr != nil {
-				return loadErr
-			}
-			shipment.Events = events
-			result = shipment
-			return nil
-		case !errors.Is(err, pgx.ErrNoRows):
-			return fmt.Errorf("check shipment event id: %w", err)
-		}
-
-		previousStatus := shipment.Status
-		if callback.Status.Rank() >= shipment.Status.Rank() {
-			shipment.Status = callback.Status
-			shipment.CurrentLocation = callback.Location
-		}
-		if callback.ProviderTrackingNo != "" {
-			shipment.ProviderTrackingNo = callback.ProviderTrackingNo
-		}
-		if callback.Status.IsDelivered() && shipment.DeliveredAt == nil {
-			deliveredAt := callback.OccurredAt
-			shipment.DeliveredAt = &deliveredAt
-		}
-		shipment.UpdatedAt = time.Now().UTC()
-
-		tag, err := tx.Exec(ctx, `UPDATE shipments
+	tag, err := db.Exec(ctx, `UPDATE shipments
 SET tracking_no = $2,
     status = $3::shipment_status,
     current_location = $4,
     delivered_at = $5,
     updated_at = $6
 WHERE id = $1`, shipment.ID, shipment.ProviderTrackingNo, shipment.Status,
-			shipment.CurrentLocation, shipment.DeliveredAt, shipment.UpdatedAt)
-		if err != nil {
-			return fmt.Errorf("update shipment from callback: %w", err)
-		}
-		if tag.RowsAffected() != 1 {
-			return apperr.ErrShipmentConflict
-		}
+		shipment.CurrentLocation, shipment.DeliveredAt, shipment.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("update shipment from callback: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return nil, apperr.ErrShipmentConflict
+	}
 
-		eventTag, err := tx.Exec(ctx, `INSERT INTO shipment_events
+	eventTag, err := db.Exec(ctx, `INSERT INTO shipment_events
     (shipment_id, event_id, sequence, status, event_type, description, location, occurred_at)
 VALUES ($1, $2::uuid, $3, $4::shipment_status, $5, $6, $7, $8)
 ON CONFLICT (shipment_id, sequence) DO NOTHING`, shipment.ID, callback.EventID, callback.Sequence,
-			callback.Status, callback.EventType, callback.Description,
-			callback.Location, callback.OccurredAt)
-		if err != nil {
-			return fmt.Errorf("insert shipment event: %w", err)
-		}
-		if eventTag.RowsAffected() != 1 {
-			return apperr.ErrShipmentConflict
-		}
-
-		if callback.Status.IsDelivered() || previousStatus.IsDelivered() {
-			if err := r.orders.CompleteSubOrder(ctx, tx, shipment.SubOrderID, callback.OccurredAt); err != nil {
-				return mapOrderError(err)
-			}
-		}
-
-		events, err := loadEvents(ctx, tx, shipment.ID)
-		if err != nil {
-			return err
-		}
-		shipment.Events = events
-		result = shipment
-		return nil
-	})
+		callback.Status, callback.EventType, callback.Description,
+		callback.Location, callback.OccurredAt)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ApplyShipmentEvent: %w", err)
+		return nil, fmt.Errorf("insert shipment event: %w", err)
 	}
-	return result, nil
+	if eventTag.RowsAffected() != 1 {
+		return nil, apperr.ErrShipmentConflict
+	}
+
+	events, err := loadEvents(ctx, db, shipment.ID)
+	if err != nil {
+		return nil, err
+	}
+	shipment.Events = events
+	return shipment, nil
 }
 
 func getShipment(
@@ -547,15 +497,4 @@ func scanSummary(row rowScanner) (*model.Summary, error) {
 	}
 	summary.Status = model.Status(status)
 	return &summary, nil
-}
-
-func mapOrderError(err error) error {
-	switch {
-	case errors.Is(err, shippingport.ErrSubOrderNotFound):
-		return apperr.ErrShipmentNotFound
-	case errors.Is(err, shippingport.ErrSubOrderNotShippable):
-		return apperr.ErrOrderNotShippable
-	default:
-		return err
-	}
 }

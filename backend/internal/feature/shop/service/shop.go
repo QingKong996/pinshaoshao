@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/shop/apperr"
 	"pinshaoshao/internal/feature/shop/model"
 	"pinshaoshao/internal/security"
@@ -30,19 +31,30 @@ type UpdateShopProfileInput struct {
 type ShopRepository interface {
 	GetShopByUsername(ctx context.Context, username string) (*model.Shop, error)
 	GetShopByID(ctx context.Context, id int) (*model.Shop, error)
-	CreateShopWithSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error
-	CreateSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error
+	CreateShop(ctx context.Context, db database.DBTX, shop *model.Shop) error
+	CreateSession(ctx context.Context, db database.DBTX, shop *model.Shop, tokenHash []byte) error
 	GetShopBySessionTokenHash(ctx context.Context, tokenHash []byte) (*model.Shop, error)
 	UpdateShopProfile(ctx context.Context, shop *model.Shop) (*model.Shop, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
 }
 
-type ShopService struct {
-	shopRepository ShopRepository
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
 }
 
-func NewShopService(shopRepository ShopRepository) *ShopService {
-	return &ShopService{shopRepository: shopRepository}
+type ShopService struct {
+	shopRepository ShopRepository
+	transactor     Transactor
+}
+
+func NewShopService(
+	shopRepository ShopRepository,
+	transactor Transactor,
+) *ShopService {
+	return &ShopService{
+		shopRepository: shopRepository,
+		transactor:     transactor,
+	}
 }
 
 func (s *ShopService) Login(ctx context.Context, input LoginInput) (string, error) {
@@ -72,7 +84,9 @@ func (s *ShopService) Login(ctx context.Context, input LoginInput) (string, erro
 		return "", fmt.Errorf("service.ShopLogin: generate session token: %w", err)
 	}
 
-	err = s.shopRepository.CreateSession(ctx, shop, tokenHash)
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		return s.shopRepository.CreateSession(ctx, db, shop, tokenHash)
+	})
 	if err != nil {
 		return "", fmt.Errorf("service.ShopLogin: create session: %w", err)
 	}
@@ -98,7 +112,13 @@ func (s *ShopService) Register(ctx context.Context, input RegisterShopInput) (st
 		return "", fmt.Errorf("service.ShopRegister: generate session token: %w", err)
 	}
 
-	if err := s.shopRepository.CreateShopWithSession(ctx, shop, tokenHash); err != nil {
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		if err := s.shopRepository.CreateShop(ctx, db, shop); err != nil {
+			return err
+		}
+		return s.shopRepository.CreateSession(ctx, db, shop, tokenHash)
+	})
+	if err != nil {
 		return "", fmt.Errorf("service.ShopRegister: create shop with session: %w", err)
 	}
 

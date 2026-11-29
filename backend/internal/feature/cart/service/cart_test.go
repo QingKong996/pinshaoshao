@@ -42,7 +42,26 @@ func TestCartServiceAdd(t *testing.T) {
 
 	t.Run("adds an item", func(t *testing.T) {
 		cartService, repository := newTestCartService(t)
-		repository.EXPECT().AddItem(ctx, 7, 3, 2).Return(item, nil)
+		catalogSKU := &model.CatalogSKU{
+			SKUID:          3,
+			ProductID:      8,
+			ProductName:    "T-shirt",
+			Specs:          map[string]string{"color": "black"},
+			PriceCents:     1999,
+			ProductStatus:  "on_shelf",
+			ShopStatus:     "active",
+			Enabled:        true,
+			AvailableStock: 10,
+		}
+		snapshot := model.CartItemSnapshot{
+			ProductID:      catalogSKU.ProductID,
+			SKUID:          catalogSKU.SKUID,
+			ProductName:    catalogSKU.ProductName,
+			Specs:          catalogSKU.Specs,
+			UnitPriceCents: catalogSKU.PriceCents,
+		}
+		repository.EXPECT().FindCatalogSKU(ctx, 3).Return(catalogSKU, nil)
+		repository.EXPECT().AddItem(ctx, 7, snapshot, 2).Return(item, nil)
 
 		got, err := cartService.Add(ctx, 7, 3, 2)
 		if err != nil {
@@ -67,10 +86,40 @@ func TestCartServiceAdd(t *testing.T) {
 		requireErrorIs(t, err, apperr.ErrInvalidCartQuantity)
 	})
 
+	t.Run("rejects an unavailable sku", func(t *testing.T) {
+		cartService, repository := newTestCartService(t)
+		repository.EXPECT().FindCatalogSKU(ctx, 3).Return(&model.CatalogSKU{
+			SKUID:          3,
+			ProductStatus:  "off_shelf",
+			ShopStatus:     "active",
+			Enabled:        true,
+			AvailableStock: 10,
+		}, nil)
+
+		_, err := cartService.Add(ctx, 7, 3, 1)
+		requireErrorIs(t, err, apperr.ErrProductUnavailable)
+	})
+
+	t.Run("rejects a missing sku", func(t *testing.T) {
+		cartService, repository := newTestCartService(t)
+		repository.EXPECT().FindCatalogSKU(ctx, 3).Return(nil, nil)
+
+		_, err := cartService.Add(ctx, 7, 3, 1)
+		requireErrorIs(t, err, apperr.ErrProductNotFound)
+	})
+
 	t.Run("preserves repository failures", func(t *testing.T) {
 		cartService, repository := newTestCartService(t)
 		dbErr := errors.New("database is down")
-		repository.EXPECT().AddItem(ctx, 7, 3, 1).Return(nil, dbErr)
+		repository.EXPECT().FindCatalogSKU(ctx, 3).Return(&model.CatalogSKU{
+			SKUID:          3,
+			ProductID:      8,
+			ProductStatus:  "on_shelf",
+			ShopStatus:     "active",
+			Enabled:        true,
+			AvailableStock: 10,
+		}, nil)
+		repository.EXPECT().AddItem(ctx, 7, gomock.Any(), 1).Return(nil, dbErr)
 
 		_, err := cartService.Add(ctx, 7, 3, 1)
 		requireErrorIs(t, err, dbErr)

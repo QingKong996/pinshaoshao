@@ -108,6 +108,7 @@ func TestOrderServiceGetMerchantRejectsInvalidID(t *testing.T) {
 func TestOrderServiceGetMerchantReceiver(t *testing.T) {
 	orderService, repository := newTestService(t)
 	receiver := &model.MerchantOrderReceiver{
+		Status:          model.SubOrderStatusAwaitingShipment,
 		ReceiverName:    "Alice",
 		ReceiverPhone:   "1234567890",
 		ShippingAddress: "Shanghai",

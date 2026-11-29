@@ -141,7 +141,8 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 
 	inventoryModule := inventorymodule.NewModule(nil)
-	orderModule := ordermodule.NewModule(nil, inventoryModule.Reservation())
+	cartModule := cartmodule.NewModule(nil)
+	orderModule := ordermodule.NewModule(nil, cartModule.Checkout(), inventoryModule.Reservation())
 	paymentModule, err := paymentmodule.NewModule(
 		nil,
 		orderModule.PaymentLifecycle(),
@@ -158,7 +159,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("create payment module: %v", err)
 	}
 	cancellationService := cancellation.NewService(
-		orderModule.OrderRepository(),
+		orderModule.CancellationStore(),
 		inventoryModule.Reservation(),
 		paymentModule.PaymentCloser(),
 		paymentModule.PaymentProviderCloser(),

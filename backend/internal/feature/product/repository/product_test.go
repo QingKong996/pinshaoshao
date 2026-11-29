@@ -242,8 +242,12 @@ func TestProductSummaryList(t *testing.T) {
 			PasswordHash: testShopPassword,
 			Email:        "shop02@example.com",
 		}
-		if err := shoprepository.NewShopRepository(testPool).CreateShopWithSession(ctx, otherShop, testTokenHash(otherShop.Username)); err != nil {
+		shopRepository := shoprepository.NewShopRepository(testPool)
+		if err := shopRepository.CreateShop(ctx, testPool, otherShop); err != nil {
 			t.Fatalf("create other shop: %v", err)
+		}
+		if err := shopRepository.CreateSession(ctx, testPool, otherShop, testTokenHash(otherShop.Username)); err != nil {
+			t.Fatalf("create other shop session: %v", err)
 		}
 		if err := productRepository.CreateProduct(ctx, &model.Product{
 			ShopID: otherShop.ID,

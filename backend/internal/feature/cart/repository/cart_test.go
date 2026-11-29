@@ -21,7 +21,7 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 		user := insertUser(t, "buyer01")
 		product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 10)
 
-		first, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 2)
+		first, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 2)
 		if err != nil {
 			t.Fatalf("add cart item: %v", err)
 		}
@@ -36,7 +36,7 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 			t.Fatalf("change price: %v", err)
 		}
 
-		second, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 3)
+		second, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 3)
 		if err != nil {
 			t.Fatalf("add cart item again: %v", err)
 		}
@@ -61,10 +61,10 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 		user := insertUser(t, "buyer01")
 		_, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, math.MaxInt32)
 
-		if _, err := cartRepository.AddItem(ctx, user.ID, sku.ID, math.MaxInt32); err != nil {
+		if _, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, math.MaxInt32); err != nil {
 			t.Fatalf("add cart item: %v", err)
 		}
-		_, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 1)
+		_, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 1)
 		requireErrorIs(t, err, apperr.ErrInvalidCartQuantity)
 
 		items, err := cartRepository.ListByUserID(ctx, user.ID)
@@ -76,69 +76,6 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects unavailable catalog items", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			setup func(*testing.T) int
-		}{
-			{
-				name: "missing sku",
-				setup: func(t *testing.T) int {
-					return 404
-				},
-			},
-			{
-				name: "off shelf",
-				setup: func(t *testing.T) int {
-					_, sku := insertCatalogSKU(t, productmodel.ProductStatusOffShelf, true, 10)
-					return sku.ID
-				},
-			},
-			{
-				name: "disabled sku",
-				setup: func(t *testing.T) int {
-					_, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, false, 10)
-					return sku.ID
-				},
-			},
-			{
-				name: "no stock",
-				setup: func(t *testing.T) int {
-					_, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 0)
-					return sku.ID
-				},
-			},
-			{
-				name: "banned shop",
-				setup: func(t *testing.T) int {
-					product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 10)
-					if _, err := testPool.Exec(
-						context.Background(),
-						`UPDATE shops SET status = 'banned' WHERE id = $1`,
-						product.ShopID,
-					); err != nil {
-						t.Fatalf("ban shop: %v", err)
-					}
-					return sku.ID
-				},
-			},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				resetDatabase(t)
-				user := insertUser(t, "buyer01")
-				skuID := tt.setup(t)
-
-				_, err := cartRepository.AddItem(ctx, user.ID, skuID, 1)
-				if tt.name == "missing sku" {
-					requireErrorIs(t, err, apperr.ErrProductNotFound)
-					return
-				}
-				requireErrorIs(t, err, apperr.ErrProductUnavailable)
-			})
-		}
-	})
 }
 
 func TestCartRepositoryAvailability(t *testing.T) {
@@ -149,7 +86,7 @@ func TestCartRepositoryAvailability(t *testing.T) {
 	user := insertUser(t, "buyer01")
 	product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 5)
 
-	if _, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 3); err != nil {
+	if _, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 3); err != nil {
 		t.Fatalf("add cart item: %v", err)
 	}
 	if _, err := testPool.Exec(ctx, `UPDATE products SET status = 'off_shelf' WHERE id = $1`, product.ID); err != nil {
@@ -182,7 +119,7 @@ func TestCartRepositoryMarksBannedShopItemsUnavailable(t *testing.T) {
 	resetDatabase(t)
 	user := insertUser(t, "buyer01")
 	product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 5)
-	if _, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 1); err != nil {
+	if _, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 1); err != nil {
 		t.Fatalf("add cart item: %v", err)
 	}
 	if _, err := testPool.Exec(
@@ -212,6 +149,7 @@ func TestCartRepositoryConcurrentAdd(t *testing.T) {
 	resetDatabase(t)
 	user := insertUser(t, "buyer01")
 	_, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 20)
+	snapshot := mustCartItemSnapshot(t, cartRepository, ctx, sku.ID)
 
 	const additions = 8
 	errs := make(chan error, additions)
@@ -220,7 +158,7 @@ func TestCartRepositoryConcurrentAdd(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 1)
+			_, err := cartRepository.AddItem(ctx, user.ID, snapshot, 1)
 			errs <- err
 		}()
 	}
@@ -253,7 +191,7 @@ func TestCartRepositoryUpdateAndDelete(t *testing.T) {
 	user := insertUser(t, "buyer01")
 	otherUser := insertUser(t, "buyer02")
 	_, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 10)
-	item, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 1)
+	item, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 1)
 	if err != nil {
 		t.Fatalf("add cart item: %v", err)
 	}
@@ -286,7 +224,7 @@ func TestCartRepositoryUsesCurrentProductStatus(t *testing.T) {
 	resetDatabase(t)
 	user := insertUser(t, "buyer01")
 	product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 10)
-	if _, err := cartRepository.AddItem(ctx, user.ID, sku.ID, 1); err != nil {
+	if _, err := addCartItem(t, cartRepository, ctx, user.ID, sku.ID, 1); err != nil {
 		t.Fatalf("add cart item: %v", err)
 	}
 

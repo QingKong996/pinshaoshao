@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/address/apperr"
 	"pinshaoshao/internal/feature/address/model"
 	"pinshaoshao/internal/feature/address/service"
@@ -13,37 +14,145 @@ import (
 
 type fakeAddressRepository struct {
 	listFn       func(context.Context, int) ([]model.Address, error)
-	createFn     func(context.Context, int, model.Address) (*model.Address, error)
-	updateFn     func(context.Context, int, int, model.Address) (*model.Address, error)
-	deleteFn     func(context.Context, int, int) error
-	setDefaultFn func(context.Context, int, int) (*model.Address, error)
+	hasFn        func(context.Context, database.DBTX, int) (bool, error)
+	createFn     func(context.Context, database.DBTX, int, model.Address) (*model.Address, error)
+	getFn        func(context.Context, database.DBTX, int, int, bool) (*model.Address, error)
+	updateFn     func(context.Context, database.DBTX, int, int, model.Address) (*model.Address, error)
+	deleteFn     func(context.Context, database.DBTX, int, int) error
+	latestFn     func(context.Context, database.DBTX, int) (*model.Address, error)
+	setDefaultFn func(context.Context, database.DBTX, int, int) (*model.Address, error)
 }
 
-func (f fakeAddressRepository) ListByUserID(ctx context.Context, userID int) ([]model.Address, error) {
+func (f fakeAddressRepository) ListByUserID(
+	ctx context.Context,
+	userID int,
+) ([]model.Address, error) {
+	if f.listFn == nil {
+		return nil, nil
+	}
 	return f.listFn(ctx, userID)
 }
 
-func (f fakeAddressRepository) Create(ctx context.Context, userID int, address model.Address) (*model.Address, error) {
-	return f.createFn(ctx, userID, address)
+func (f fakeAddressRepository) LockUser(context.Context, database.DBTX, int) error {
+	return nil
 }
 
-func (f fakeAddressRepository) Update(ctx context.Context, userID int, addressID int, address model.Address) (*model.Address, error) {
-	return f.updateFn(ctx, userID, addressID, address)
+func (f fakeAddressRepository) HasAddresses(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) (bool, error) {
+	if f.hasFn == nil {
+		return false, nil
+	}
+	return f.hasFn(ctx, db, userID)
 }
 
-func (f fakeAddressRepository) Delete(ctx context.Context, userID int, addressID int) error {
-	return f.deleteFn(ctx, userID, addressID)
+func (f fakeAddressRepository) Create(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	address model.Address,
+) (*model.Address, error) {
+	if f.createFn == nil {
+		return nil, nil
+	}
+	return f.createFn(ctx, db, userID, address)
 }
 
-func (f fakeAddressRepository) SetDefault(ctx context.Context, userID int, addressID int) (*model.Address, error) {
-	return f.setDefaultFn(ctx, userID, addressID)
+func (f fakeAddressRepository) GetByID(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+	forUpdate bool,
+) (*model.Address, error) {
+	if f.getFn == nil {
+		return &model.Address{ID: addressID, UserID: userID}, nil
+	}
+	return f.getFn(ctx, db, userID, addressID, forUpdate)
+}
+
+func (f fakeAddressRepository) ClearDefault(context.Context, database.DBTX, int) error {
+	return nil
+}
+
+func (f fakeAddressRepository) ClearOtherDefaults(
+	context.Context,
+	database.DBTX,
+	int,
+	int,
+) error {
+	return nil
+}
+
+func (f fakeAddressRepository) Update(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+	address model.Address,
+) (*model.Address, error) {
+	if f.updateFn == nil {
+		return nil, nil
+	}
+	return f.updateFn(ctx, db, userID, addressID, address)
+}
+
+func (f fakeAddressRepository) Delete(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+) error {
+	if f.deleteFn == nil {
+		return nil
+	}
+	return f.deleteFn(ctx, db, userID, addressID)
+}
+
+func (f fakeAddressRepository) Latest(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) (*model.Address, error) {
+	if f.latestFn == nil {
+		return nil, nil
+	}
+	return f.latestFn(ctx, db, userID)
+}
+
+func (f fakeAddressRepository) SetDefault(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+) (*model.Address, error) {
+	if f.setDefaultFn == nil {
+		return nil, nil
+	}
+	return f.setDefaultFn(ctx, db, userID, addressID)
+}
+
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(
+	ctx context.Context,
+	fn func(context.Context, database.DBTX) error,
+) error {
+	return fn(ctx, nil)
 }
 
 func TestAddressServiceCreateNormalizesInput(t *testing.T) {
 	ctx := context.Background()
 	want := &model.Address{ID: 1, ReceiverName: "Alice"}
 	addressService := service.NewAddressService(fakeAddressRepository{
-		createFn: func(_ context.Context, userID int, address model.Address) (*model.Address, error) {
+		createFn: func(
+			_ context.Context,
+			_ database.DBTX,
+			userID int,
+			address model.Address,
+		) (*model.Address, error) {
 			if userID != 7 {
 				t.Fatalf("user id = %d, want 7", userID)
 			}
@@ -55,7 +164,7 @@ func TestAddressServiceCreateNormalizesInput(t *testing.T) {
 			}
 			return want, nil
 		},
-	})
+	}, noopTransactor{})
 
 	got, err := addressService.Create(ctx, 7, service.AddressInput{
 		ReceiverName:    " Alice ",
@@ -72,7 +181,7 @@ func TestAddressServiceCreateNormalizesInput(t *testing.T) {
 }
 
 func TestAddressServiceRejectsInvalidInput(t *testing.T) {
-	addressService := service.NewAddressService(fakeAddressRepository{})
+	addressService := service.NewAddressService(fakeAddressRepository{}, noopTransactor{})
 
 	tests := []struct {
 		name  string
@@ -103,7 +212,7 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 			listFn: func(context.Context, int) ([]model.Address, error) {
 				return []model.Address{*address}, nil
 			},
-		})
+		}, noopTransactor{})
 
 		got, err := addressService.List(ctx, 7)
 		if err != nil {
@@ -116,13 +225,19 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 
 	t.Run("updates an owned address", func(t *testing.T) {
 		addressService := service.NewAddressService(fakeAddressRepository{
-			updateFn: func(_ context.Context, userID int, addressID int, input model.Address) (*model.Address, error) {
+			updateFn: func(
+				_ context.Context,
+				_ database.DBTX,
+				userID int,
+				addressID int,
+				input model.Address,
+			) (*model.Address, error) {
 				if userID != 7 || addressID != 3 || input.ReceiverName != "Alice" {
 					t.Fatalf("update args = %d/%d/%+v", userID, addressID, input)
 				}
 				return address, nil
 			},
-		})
+		}, noopTransactor{})
 
 		got, err := addressService.Update(ctx, 7, 3, service.AddressInput{
 			ReceiverName:    "Alice",
@@ -139,13 +254,18 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 
 	t.Run("deletes an address", func(t *testing.T) {
 		addressService := service.NewAddressService(fakeAddressRepository{
-			deleteFn: func(_ context.Context, userID int, addressID int) error {
+			deleteFn: func(
+				_ context.Context,
+				_ database.DBTX,
+				userID int,
+				addressID int,
+			) error {
 				if userID != 7 || addressID != 3 {
 					t.Fatalf("delete args = %d/%d", userID, addressID)
 				}
 				return nil
 			},
-		})
+		}, noopTransactor{})
 
 		if err := addressService.Delete(ctx, 7, 3); err != nil {
 			t.Fatalf("delete address: %v", err)
@@ -154,10 +274,10 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 
 	t.Run("sets the default address", func(t *testing.T) {
 		addressService := service.NewAddressService(fakeAddressRepository{
-			setDefaultFn: func(context.Context, int, int) (*model.Address, error) {
+			setDefaultFn: func(context.Context, database.DBTX, int, int) (*model.Address, error) {
 				return address, nil
 			},
-		})
+		}, noopTransactor{})
 
 		got, err := addressService.SetDefault(ctx, 7, 3)
 		if err != nil {
@@ -169,7 +289,7 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 	})
 
 	t.Run("rejects invalid ids", func(t *testing.T) {
-		addressService := service.NewAddressService(fakeAddressRepository{})
+		addressService := service.NewAddressService(fakeAddressRepository{}, noopTransactor{})
 
 		_, err := addressService.Update(ctx, 7, 0, service.AddressInput{})
 		requireAddressErrorIs(t, err, apperr.ErrInvalidAddressID)
@@ -185,7 +305,7 @@ func TestAddressServiceRepositoryOperations(t *testing.T) {
 			listFn: func(context.Context, int) ([]model.Address, error) {
 				return nil, dbErr
 			},
-		})
+		}, noopTransactor{})
 
 		_, err := addressService.List(ctx, 7)
 		requireAddressErrorIs(t, err, dbErr)

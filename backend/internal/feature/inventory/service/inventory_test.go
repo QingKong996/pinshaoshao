@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/inventory/mocks"
 	"pinshaoshao/internal/feature/inventory/model"
@@ -17,7 +18,16 @@ func newTestInventoryService(t *testing.T) (*service.InventoryService, *mocks.Mo
 	t.Helper()
 
 	repository := mocks.NewMockInventoryRepository(gomock.NewController(t))
-	return service.NewInventoryService(repository), repository
+	return service.NewInventoryService(repository, noopTransactor{}), repository
+}
+
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(
+	ctx context.Context,
+	fn func(context.Context, database.DBTX) error,
+) error {
+	return fn(ctx, nil)
 }
 
 func TestListInventory(t *testing.T) {
@@ -57,10 +67,17 @@ func TestUpdateInventory(t *testing.T) {
 
 	t.Run("updates the total stock", func(t *testing.T) {
 		inventoryService, repository := newTestInventoryService(t)
+		lockedItem := &model.InventoryItem{SKUID: 5, TotalStock: 10, FrozenStock: 2, Version: 3}
 		item := &model.InventoryItem{SKUID: 5, TotalStock: 12, FrozenStock: 2, Version: 4}
 
 		repository.EXPECT().
-			UpdateInventoryTotalStock(ctx, 1, 5, 12, int64(3)).
+			LockInventoryItem(ctx, nil, 1, 5).
+			Return(lockedItem, nil)
+		repository.EXPECT().
+			UpdateInventoryTotalStock(ctx, nil, 5, 12).
+			Return(nil)
+		repository.EXPECT().
+			GetInventoryItem(ctx, nil, 1, 5).
 			Return(item, nil)
 
 		got, err := inventoryService.Update(ctx, 1, 5, service.UpdateInventoryInput{TotalStock: 12, Version: 3})

@@ -28,17 +28,11 @@ SELECT id, 1 FROM sku RETURNING sku_id`
 	if err := testPool.QueryRow(ctx, insertSKU, product.ID).Scan(&secondSKUID); err != nil {
 		t.Fatalf("create second SKU: %v", err)
 	}
-	firstItem := addCartItem(t, user.ID, firstSKU.ID, math.MaxInt32)
-	secondItem := addCartItem(t, user.ID, secondSKUID, 1)
 	repository := newTestOrderRepository()
-	order, err := repository.Create(ctx, user.ID, testOrderInput(
-		[]int{firstItem.ID, secondItem.ID},
-		[]int{math.MaxInt32, 1},
-		testRequestHash("a"),
-	))
-	if err != nil {
-		t.Fatalf("create large order: %v", err)
-	}
+	order := createTestOrder(t, user.ID, "", []testOrderLine{
+		{SKUID: firstSKU.ID, Quantity: math.MaxInt32},
+		{SKUID: secondSKUID, Quantity: 1},
+	})
 
 	const wantItemCount int64 = math.MaxInt32 + 1
 	buyer, err := repository.List(ctx, user.ID, model.OrderListFilter{Page: 1, PageSize: 10})
@@ -72,24 +66,15 @@ func TestOrderRepositoryListMerchantFiltersByShopAndStatus(t *testing.T) {
 	secondShop, _, secondSKU := insertCatalogSKU(t, "shop02", "Second shop", productmodel.ProductStatusOnShelf, true, 2999, 10)
 	repository := newTestOrderRepository()
 
-	firstInput := testDirectOrderInput(firstSKU.ID, 1, testRequestHash("a"))
-	firstInput.CheckoutKey = testCheckoutKeyFor(1)
-	first, err := repository.CreateDirect(ctx, user.ID, firstInput)
-	if err != nil {
-		t.Fatalf("create first order: %v", err)
-	}
-	secondInput := testDirectOrderInput(firstSKU.ID, 2, testRequestHash("b"))
-	secondInput.CheckoutKey = testCheckoutKeyFor(2)
-	second, err := repository.CreateDirect(ctx, user.ID, secondInput)
-	if err != nil {
-		t.Fatalf("create second order: %v", err)
-	}
-	otherInput := testDirectOrderInput(secondSKU.ID, 1, testRequestHash("c"))
-	otherInput.CheckoutKey = testCheckoutKeyFor(3)
-	other, err := repository.CreateDirect(ctx, user.ID, otherInput)
-	if err != nil {
-		t.Fatalf("create other shop order: %v", err)
-	}
+	first := createTestOrder(t, user.ID, testCheckoutKeyFor(1), []testOrderLine{
+		{SKUID: firstSKU.ID, Quantity: 1},
+	})
+	second := createTestOrder(t, user.ID, testCheckoutKeyFor(2), []testOrderLine{
+		{SKUID: firstSKU.ID, Quantity: 2},
+	})
+	other := createTestOrder(t, user.ID, testCheckoutKeyFor(3), []testOrderLine{
+		{SKUID: secondSKU.ID, Quantity: 1},
+	})
 
 	firstSubOrderID := first.SubOrders[0].ID
 	if _, err := testPool.Exec(ctx, `UPDATE sub_orders SET status = 'awaiting_shipment' WHERE id = $1`, firstSubOrderID); err != nil {
@@ -139,12 +124,16 @@ func TestOrderRepositoryListMerchantFiltersByShopAndStatus(t *testing.T) {
 	); !errors.Is(err, apperr.ErrOrderNotFound) {
 		t.Fatalf("other shop receiver error = %v, want %v", err, apperr.ErrOrderNotFound)
 	}
-	if _, err := repository.GetMerchantReceiver(
+	pendingReceiver, err := repository.GetMerchantReceiver(
 		ctx,
 		firstShop.ID,
 		second.SubOrders[0].ID,
-	); !errors.Is(err, apperr.ErrReceiverUnavailable) {
-		t.Fatalf("pending receiver error = %v, want %v", err, apperr.ErrReceiverUnavailable)
+	)
+	if err != nil {
+		t.Fatalf("get pending receiver: %v", err)
+	}
+	if pendingReceiver.Status != model.SubOrderStatusPendingPayment {
+		t.Fatalf("pending receiver = %+v, want pending status", pendingReceiver)
 	}
 
 	firstPage, err := repository.ListMerchant(ctx, firstShop.ID, model.MerchantOrderListFilter{Page: 1, PageSize: 1})
@@ -182,11 +171,9 @@ func TestOrderRepositoryGetMerchantIsScopedToShop(t *testing.T) {
 	secondShop, _, _ := insertCatalogSKU(t, "shop02", "Second shop", productmodel.ProductStatusOnShelf, true, 2999, 10)
 	repository := newTestOrderRepository()
 
-	input := testDirectOrderInput(firstSKU.ID, 2, testRequestHash("a"))
-	created, err := repository.CreateDirect(ctx, user.ID, input)
-	if err != nil {
-		t.Fatalf("create order: %v", err)
-	}
+	created := createTestOrder(t, user.ID, "", []testOrderLine{
+		{SKUID: firstSKU.ID, Quantity: 2},
+	})
 	subOrderID := created.SubOrders[0].ID
 
 	detail, err := repository.GetMerchant(ctx, firstShop.ID, subOrderID)

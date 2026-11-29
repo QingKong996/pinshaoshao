@@ -23,7 +23,7 @@ func TestUserRepositoryCreateUser(t *testing.T) {
 			PasswordHash: testUserPassword,
 			Email:        testUserEmail,
 		}
-		if err := userRepository.CreateUserWithSession(ctx, user, testTokenHash(user.Username)); err != nil {
+		if err := userRepository.CreateUser(ctx, testPool, user); err != nil {
 			t.Fatalf("create user: %v", err)
 		}
 		if user.ID == 0 {
@@ -58,7 +58,7 @@ func TestUserRepositoryCreateUser(t *testing.T) {
 			Username:     testUserUsername,
 			PasswordHash: testUserPassword,
 		}
-		if err := userRepository.CreateUserWithSession(ctx, user, testTokenHash(user.Username)); err != nil {
+		if err := userRepository.CreateUser(ctx, testPool, user); err != nil {
 			t.Fatalf("create user: %v", err)
 		}
 
@@ -75,11 +75,11 @@ func TestUserRepositoryCreateUser(t *testing.T) {
 		resetDatabase(t)
 		insertUser(t)
 
-		err := userRepository.CreateUserWithSession(ctx, &model.User{
+		err := userRepository.CreateUser(ctx, testPool, &model.User{
 			Username:     testUserUsername,
 			PasswordHash: testUserPassword,
 			Email:        "another@example.com",
-		}, testTokenHash("duplicate-username"))
+		})
 		requireErrorIs(t, err, apperr.ErrUsernameTaken)
 	})
 
@@ -87,11 +87,11 @@ func TestUserRepositoryCreateUser(t *testing.T) {
 		resetDatabase(t)
 		insertUser(t)
 
-		err := userRepository.CreateUserWithSession(ctx, &model.User{
+		err := userRepository.CreateUser(ctx, testPool, &model.User{
 			Username:     "alice02",
 			PasswordHash: testUserPassword,
 			Email:        testUserEmail,
-		}, testTokenHash("duplicate-email"))
+		})
 		requireErrorIs(t, err, apperr.ErrEmailTaken)
 	})
 
@@ -99,54 +99,6 @@ func TestUserRepositoryCreateUser(t *testing.T) {
 		resetDatabase(t)
 
 		_, err := userRepository.GetUserByUsername(ctx, testUserUsername)
-		requireErrorIs(t, err, apperr.ErrUserNotFound)
-	})
-}
-
-func TestUserRepositoryCreateUserWithSession(t *testing.T) {
-	ctx := context.Background()
-	userRepository := userrepository.NewUserRepository(testPool)
-
-	t.Run("creates the user and its session", func(t *testing.T) {
-		resetDatabase(t)
-
-		user := &model.User{
-			Username:     testUserUsername,
-			PasswordHash: testUserPassword,
-			Email:        testUserEmail,
-		}
-		tokenHash := []byte("user-with-session-token")
-		if err := userRepository.CreateUserWithSession(ctx, user, tokenHash); err != nil {
-			t.Fatalf("create user with session: %v", err)
-		}
-
-		got, err := userRepository.GetUserBySessionTokenHash(ctx, tokenHash)
-		if err != nil {
-			t.Fatalf("get user by session: %v", err)
-		}
-		if got.ID != user.ID {
-			t.Fatalf("user ID = %d, want %d", got.ID, user.ID)
-		}
-	})
-
-	t.Run("rolls back the user when the session cannot be created", func(t *testing.T) {
-		resetDatabase(t)
-		otherUser := insertUser(t)
-		tokenHash := []byte("duplicate-session-token")
-		if err := userRepository.CreateSession(ctx, otherUser, tokenHash); err != nil {
-			t.Fatalf("create session: %v", err)
-		}
-
-		user := &model.User{
-			Username:     "alice02",
-			PasswordHash: testUserPassword,
-			Email:        "alice02@example.com",
-		}
-		if err := userRepository.CreateUserWithSession(ctx, user, tokenHash); err == nil {
-			t.Fatal("create user with session: expected an error")
-		}
-
-		_, err := userRepository.GetUserByUsername(ctx, "alice02")
 		requireErrorIs(t, err, apperr.ErrUserNotFound)
 	})
 }
@@ -160,7 +112,7 @@ func TestUserRepositorySessions(t *testing.T) {
 		user := insertUser(t)
 		tokenHash := []byte("user-session-token")
 
-		if err := userRepository.CreateSession(ctx, user, tokenHash); err != nil {
+		if err := userRepository.CreateSession(ctx, testPool, user, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 
@@ -185,7 +137,7 @@ func TestUserRepositorySessions(t *testing.T) {
 		user := insertUser(t)
 		tokenHash := []byte("expired-session-token")
 
-		if err := userRepository.CreateSession(ctx, user, tokenHash); err != nil {
+		if err := userRepository.CreateSession(ctx, testPool, user, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 		if _, err := testPool.Exec(ctx, `UPDATE sessions SET expires_at = now() - INTERVAL '1 hour'`); err != nil {
@@ -201,7 +153,7 @@ func TestUserRepositorySessions(t *testing.T) {
 		user := insertUser(t)
 		tokenHash := []byte("deleted-session-token")
 
-		if err := userRepository.CreateSession(ctx, user, tokenHash); err != nil {
+		if err := userRepository.CreateSession(ctx, testPool, user, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 		if err := userRepository.DeleteSessionByTokenHash(ctx, tokenHash); err != nil {

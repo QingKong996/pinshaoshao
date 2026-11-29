@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	cartmodel "pinshaoshao/internal/feature/cart/model"
 	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	productmodel "pinshaoshao/internal/feature/product/model"
@@ -103,12 +104,21 @@ func insertUser(t *testing.T, username string) *usermodel.User {
 		Username:     username,
 		PasswordHash: "test-password-hash",
 	}
-	if err := userrepository.NewUserRepository(testPool).CreateUserWithSession(
+	userRepo := userrepository.NewUserRepository(testPool)
+	if err := userRepo.CreateUser(
 		context.Background(),
+		testPool,
+		user,
+	); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := userRepo.CreateSession(
+		context.Background(),
+		testPool,
 		user,
 		[]byte("test-session-"+username),
 	); err != nil {
-		t.Fatalf("create user: %v", err)
+		t.Fatalf("create user session: %v", err)
 	}
 	return user
 }
@@ -122,8 +132,12 @@ func insertCatalogSKU(t *testing.T, status productmodel.ProductStatus, enabled b
 		PasswordHash: "test-password-hash",
 		Email:        "shop01@example.com",
 	}
-	if err := shoprepository.NewShopRepository(testPool).CreateShopWithSession(ctx, shop, []byte("test-shop-session")); err != nil {
+	shopRepo := shoprepository.NewShopRepository(testPool)
+	if err := shopRepo.CreateShop(ctx, testPool, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
+	}
+	if err := shopRepo.CreateSession(ctx, testPool, shop, []byte("test-shop-session")); err != nil {
+		t.Fatalf("create shop session: %v", err)
 	}
 
 	productRepository := productrepository.NewProductRepository(testPool)
@@ -159,4 +173,42 @@ func insertCatalogSKU(t *testing.T, status productmodel.ProductStatus, enabled b
 
 func newTestCartRepository() *cartrepository.CartRepository {
 	return cartrepository.NewCartRepository(testPool)
+}
+
+func addCartItem(
+	t *testing.T,
+	repository *cartrepository.CartRepository,
+	ctx context.Context,
+	userID int,
+	skuID int,
+	quantity int,
+) (*cartmodel.CartItem, error) {
+	t.Helper()
+
+	item := mustCartItemSnapshot(t, repository, ctx, skuID)
+	return repository.AddItem(ctx, userID, item, quantity)
+}
+
+func mustCartItemSnapshot(
+	t *testing.T,
+	repository *cartrepository.CartRepository,
+	ctx context.Context,
+	skuID int,
+) cartmodel.CartItemSnapshot {
+	t.Helper()
+
+	sku, err := repository.FindCatalogSKU(ctx, skuID)
+	if err != nil {
+		t.Fatalf("find catalog sku: %v", err)
+	}
+	if sku == nil || !sku.AvailableForCart() {
+		t.Fatalf("catalog sku %d is unavailable", skuID)
+	}
+	return cartmodel.CartItemSnapshot{
+		ProductID:      sku.ProductID,
+		SKUID:          sku.SKUID,
+		ProductName:    sku.ProductName,
+		Specs:          sku.Specs,
+		UnitPriceCents: sku.PriceCents,
+	}
 }

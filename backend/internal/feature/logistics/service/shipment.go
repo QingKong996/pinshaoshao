@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/logistics/apperr"
 	"pinshaoshao/internal/feature/logistics/model"
 	"pinshaoshao/internal/feature/order/shippingport"
@@ -28,16 +29,30 @@ var shipmentNamespace = uuid.MustParse("6f1b9b76-6f19-4f2b-9816-94c1e7d0063d")
 
 type ShipmentRepository interface {
 	GetBySubOrder(ctx context.Context, shopID int, subOrderID int) (*model.Shipment, bool, error)
+	GetBySubOrderTx(
+		ctx context.Context,
+		db database.DBTX,
+		shopID int,
+		subOrderID int,
+	) (*model.Shipment, bool, error)
 	Create(
 		ctx context.Context,
+		db database.DBTX,
 		shipment *model.Shipment,
-		target *shippingport.Target,
 	) (*model.Shipment, bool, error)
 	GetForMerchant(ctx context.Context, shopID int, shipmentNo string) (*model.Shipment, error)
 	ListForMerchant(ctx context.Context, shopID int, filter model.ListFilter) (*model.ListResult, error)
 	GetForBuyer(ctx context.Context, userID int, shipmentNo string) (*model.Shipment, error)
 	ListForBuyerOrder(ctx context.Context, userID int, orderID int) ([]model.Summary, error)
-	ApplyEvent(ctx context.Context, callback model.Callback) (*model.Shipment, error)
+	GetByShipmentNo(ctx context.Context, db database.DBTX, shipmentNo string) (*model.Shipment, error)
+	LockByShipmentNo(ctx context.Context, db database.DBTX, shipmentNo string) (*model.Shipment, error)
+	FindEventShipment(ctx context.Context, db database.DBTX, eventID string) (int64, bool, error)
+	ApplyEvent(
+		ctx context.Context,
+		db database.DBTX,
+		shipment *model.Shipment,
+		callback model.Callback,
+	) (*model.Shipment, error)
 }
 
 type ShippingGateway interface {
@@ -49,9 +64,14 @@ type Config struct {
 	Gateway   ShippingGateway
 }
 
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
+}
+
 type ShipmentService struct {
 	repository ShipmentRepository
 	orders     shippingport.Lifecycle
+	transactor Transactor
 	gateway    ShippingGateway
 	notifyURL  string
 }
@@ -59,11 +79,13 @@ type ShipmentService struct {
 func NewShipmentService(
 	repository ShipmentRepository,
 	orders shippingport.Lifecycle,
+	transactor Transactor,
 	config Config,
 ) *ShipmentService {
 	return &ShipmentService{
 		repository: repository,
 		orders:     orders,
+		transactor: transactor,
 		gateway:    config.Gateway,
 		notifyURL:  strings.TrimSpace(config.NotifyURL),
 	}
@@ -145,7 +167,42 @@ func (s *ShipmentService) Ship(
 		ShippedAt:          shippedAt,
 	}
 
-	stored, created, err := s.repository.Create(ctx, shipment, target)
+	var (
+		stored  *model.Shipment
+		created bool
+	)
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		lockedTarget, transitioned, err := s.orders.ShipSubOrder(
+			ctx,
+			db,
+			target.ShopID,
+			target.SubOrderID,
+			shipment.ShippedAt,
+		)
+		if err != nil {
+			return mapOrderError(err)
+		}
+		shipment.UserID = lockedTarget.UserID
+		shipment.OrderID = lockedTarget.OrderID
+		if !transitioned {
+			existing, found, err := s.repository.GetBySubOrderTx(
+				ctx,
+				db,
+				target.ShopID,
+				target.SubOrderID,
+			)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return apperr.ErrShipmentConflict
+			}
+			stored = existing
+			return nil
+		}
+		stored, created, err = s.repository.Create(ctx, db, shipment)
+		return err
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("service.Ship: %w", err)
 	}
@@ -260,11 +317,65 @@ func (s *ShipmentService) HandleCallback(
 	callback.Location = strings.TrimSpace(callback.Location)
 	callback.OccurredAt = callback.OccurredAt.UTC()
 
-	shipment, err := s.repository.ApplyEvent(ctx, callback)
+	var result *model.Shipment
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		identity, err := s.repository.GetByShipmentNo(ctx, db, callback.ShipmentNo)
+		if err != nil {
+			return err
+		}
+		if identity.ProviderShipmentNo != callback.ProviderShipmentNo {
+			return apperr.ErrShipmentConflict
+		}
+		if err := s.orders.LockOrder(ctx, db, identity.OrderID); err != nil {
+			return mapOrderError(err)
+		}
+
+		shipment, err := s.repository.LockByShipmentNo(ctx, db, callback.ShipmentNo)
+		if err != nil {
+			return err
+		}
+		if shipment.ProviderShipmentNo != callback.ProviderShipmentNo {
+			return apperr.ErrShipmentConflict
+		}
+
+		existingShipmentID, found, err := s.repository.FindEventShipment(
+			ctx,
+			db,
+			callback.EventID,
+		)
+		if err != nil {
+			return err
+		}
+		if found {
+			if existingShipmentID != shipment.ID {
+				return apperr.ErrShipmentConflict
+			}
+			result, err = s.repository.GetByShipmentNo(ctx, db, callback.ShipmentNo)
+			return err
+		}
+
+		previouslyDelivered := shipment.Status.IsDelivered()
+		shipment.ApplyCallback(callback, time.Now())
+		result, err = s.repository.ApplyEvent(ctx, db, shipment, callback)
+		if err != nil {
+			return err
+		}
+		if callback.Status.IsDelivered() || previouslyDelivered {
+			if err := s.orders.CompleteSubOrder(
+				ctx,
+				db,
+				shipment.SubOrderID,
+				callback.OccurredAt,
+			); err != nil {
+				return mapOrderError(err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("service.HandleCallback: %w", err)
 	}
-	return shipment, nil
+	return result, nil
 }
 
 func normalizeShipmentNo(value string) (string, error) {

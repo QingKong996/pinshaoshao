@@ -34,7 +34,18 @@ type ProductReader interface {
 type ProductSKURepository interface {
 	CreateProductSKU(ctx context.Context, db database.DBTX, sku *model.ProductSKU) error
 	ListProductSKUsByProductID(ctx context.Context, productID int) ([]model.ProductSKU, error)
-	UpdateProductSKU(ctx context.Context, productID int, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error)
+	ListProductSKUs(
+		ctx context.Context,
+		db database.DBTX,
+		productID int,
+	) ([]model.ProductSKU, error)
+	UpdateProductSKU(
+		ctx context.Context,
+		db database.DBTX,
+		productID int,
+		skuID int,
+		update *model.ProductSKUUpdate,
+	) (*model.ProductSKU, error)
 	LockProduct(ctx context.Context, db database.DBTX, productID int) error
 	DeleteProductSKU(ctx context.Context, db database.DBTX, productID int, skuID int) error
 }
@@ -84,6 +95,16 @@ func (s *ProductSKUService) Create(ctx context.Context, shopID int, productID in
 	}
 
 	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		if err := s.skuRepository.LockProduct(ctx, db, productID); err != nil {
+			return err
+		}
+		existing, err := s.skuRepository.ListProductSKUs(ctx, db, productID)
+		if err != nil {
+			return err
+		}
+		if err := model.ValidateSKUSpecKeys(existing, sku.Specs, 0); err != nil {
+			return err
+		}
 		if err := s.skuRepository.CreateProductSKU(ctx, db, sku); err != nil {
 			return err
 		}
@@ -127,7 +148,39 @@ func (s *ProductSKUService) Update(ctx context.Context, shopID int, productID in
 		normalized.Specs = specs
 	}
 
-	sku, err := s.skuRepository.UpdateProductSKU(ctx, productID, skuID, &normalized)
+	var sku *model.ProductSKU
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		if err := s.skuRepository.LockProduct(ctx, db, productID); err != nil {
+			return err
+		}
+		existing, err := s.skuRepository.ListProductSKUs(ctx, db, productID)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, item := range existing {
+			if item.ID == skuID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return apperr.ErrProductSKUNotFound
+		}
+		if normalized.Specs != nil {
+			if err := model.ValidateSKUSpecKeys(existing, normalized.Specs, skuID); err != nil {
+				return err
+			}
+		}
+		sku, err = s.skuRepository.UpdateProductSKU(
+			ctx,
+			db,
+			productID,
+			skuID,
+			&normalized,
+		)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("service.UpdateProductSKU: %w", err)
 	}

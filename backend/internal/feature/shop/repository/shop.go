@@ -70,27 +70,6 @@ WHERE ss.token_hash = $1 AND ss.expires_at > now()`
 	return shop, nil
 }
 
-// CreateShopWithSession creates the shop and its first session atomically.
-func (r *ShopRepository) CreateShopWithSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := createShop(ctx, tx, shop); err != nil {
-			return err
-		}
-		return createShopSession(ctx, tx, shop, tokenHash)
-	})
-	if err != nil {
-		return fmt.Errorf("repository.CreateShopWithSession: %w", err)
-	}
-	return nil
-}
-
-func (r *ShopRepository) CreateSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error {
-	if err := createShopSession(ctx, r.pool, shop, tokenHash); err != nil {
-		return fmt.Errorf("repository.CreateSession: %w", err)
-	}
-	return nil
-}
-
 // UpdateShopProfile updates the editable profile fields and returns the stored shop.
 func (r *ShopRepository) UpdateShopProfile(ctx context.Context, shop *model.Shop) (*model.Shop, error) {
 	const query = `UPDATE shops SET name = $1, description = $2, updated_at = now() WHERE id = $3 RETURNING ` + shopColumns
@@ -105,7 +84,11 @@ func (r *ShopRepository) UpdateShopProfile(ctx context.Context, shop *model.Shop
 	return updated, nil
 }
 
-func createShop(ctx context.Context, db database.DBTX, shop *model.Shop) error {
+func (r *ShopRepository) CreateShop(
+	ctx context.Context,
+	db database.DBTX,
+	shop *model.Shop,
+) error {
 	const query = `INSERT INTO shops (username, name, password_hash, email) VALUES ($1, $2, $3, $4) RETURNING id`
 
 	err := db.QueryRow(ctx, query, shop.Username, shop.Name, shop.PasswordHash, shop.Email).Scan(&shop.ID)
@@ -119,16 +102,24 @@ func createShop(ctx context.Context, db database.DBTX, shop *model.Shop) error {
 				return apperr.ErrShopEmailTaken
 			}
 		}
-		return err
+		return fmt.Errorf("repository.CreateShop: %w", err)
 	}
 	return nil
 }
 
-func createShopSession(ctx context.Context, db database.DBTX, shop *model.Shop, tokenHash []byte) error {
+func (r *ShopRepository) CreateSession(
+	ctx context.Context,
+	db database.DBTX,
+	shop *model.Shop,
+	tokenHash []byte,
+) error {
 	const query = `INSERT INTO shop_sessions (token_hash, shop_id) VALUES ($1, $2)`
 
 	_, err := db.Exec(ctx, query, hex.EncodeToString(tokenHash), shop.ID)
-	return err
+	if err != nil {
+		return fmt.Errorf("repository.CreateSession: %w", err)
+	}
+	return nil
 }
 
 func (r *ShopRepository) DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error {

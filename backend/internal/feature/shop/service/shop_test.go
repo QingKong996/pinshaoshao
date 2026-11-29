@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/shop/apperr"
 	"pinshaoshao/internal/feature/shop/mocks"
 	"pinshaoshao/internal/feature/shop/model"
@@ -26,7 +27,16 @@ func newTestShopService(t *testing.T) (*shopservice.ShopService, *mocks.MockShop
 	t.Helper()
 
 	shopRepository := mocks.NewMockShopRepository(gomock.NewController(t))
-	return shopservice.NewShopService(shopRepository), shopRepository
+	return shopservice.NewShopService(shopRepository, noopTransactor{}), shopRepository
+}
+
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(
+	ctx context.Context,
+	fn func(context.Context, database.DBTX) error,
+) error {
+	return fn(ctx, nil)
 }
 
 func TestShopAuthenticate(t *testing.T) {
@@ -141,8 +151,8 @@ func TestShopLogin(t *testing.T) {
 
 		var sessionTokenHash []byte
 		shopRepository.EXPECT().
-			CreateSession(ctx, shop, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ *model.Shop, tokenHash []byte) error {
+			CreateSession(ctx, nil, shop, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ database.DBTX, _ *model.Shop, tokenHash []byte) error {
 				sessionTokenHash = tokenHash
 				return nil
 			})
@@ -223,11 +233,16 @@ func TestShopRegister(t *testing.T) {
 		var sessionTokenHash []byte
 
 		shopRepository.EXPECT().
-			CreateShopWithSession(ctx, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, shop *model.Shop, tokenHash []byte) error {
+			CreateShop(ctx, nil, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ database.DBTX, shop *model.Shop) error {
 				storedShop = shop
-				sessionTokenHash = tokenHash
 				shop.ID = 1
+				return nil
+			})
+		shopRepository.EXPECT().
+			CreateSession(ctx, nil, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ database.DBTX, _ *model.Shop, tokenHash []byte) error {
+				sessionTokenHash = tokenHash
 				return nil
 			})
 
@@ -265,7 +280,7 @@ func TestShopRegister(t *testing.T) {
 		shopService, shopRepository := newTestShopService(t)
 
 		shopRepository.EXPECT().
-			CreateShopWithSession(ctx, gomock.Any(), gomock.Any()).
+			CreateShop(ctx, nil, gomock.Any()).
 			Return(fmt.Errorf("shop repository: %w", apperr.ErrShopUsernameTaken))
 
 		_, err := shopService.Register(ctx, shopservice.RegisterShopInput{
@@ -281,7 +296,7 @@ func TestShopRegister(t *testing.T) {
 		shopService, shopRepository := newTestShopService(t)
 
 		shopRepository.EXPECT().
-			CreateShopWithSession(ctx, gomock.Any(), gomock.Any()).
+			CreateShop(ctx, nil, gomock.Any()).
 			Return(fmt.Errorf("shop repository: %w", apperr.ErrShopEmailTaken))
 
 		_, err := shopService.Register(ctx, shopservice.RegisterShopInput{

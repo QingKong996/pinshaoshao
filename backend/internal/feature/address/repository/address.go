@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/address/apperr"
 	"pinshaoshao/internal/feature/address/model"
 
@@ -22,7 +24,10 @@ func NewAddressRepository(pool *pgxpool.Pool) *AddressRepository {
 	return &AddressRepository{pool: pool}
 }
 
-func (r *AddressRepository) ListByUserID(ctx context.Context, userID int) ([]model.Address, error) {
+func (r *AddressRepository) ListByUserID(
+	ctx context.Context,
+	userID int,
+) ([]model.Address, error) {
 	const query = `SELECT ` + addressColumns + `
 FROM user_addresses
 WHERE user_id = $1
@@ -48,96 +53,120 @@ ORDER BY is_default DESC, updated_at DESC, id DESC`
 	return addresses, nil
 }
 
-func (r *AddressRepository) Create(ctx context.Context, userID int, address model.Address) (*model.Address, error) {
-	var created *model.Address
+func (r *AddressRepository) LockUser(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) error {
+	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, userID); err != nil {
+		return fmt.Errorf("repository.LockUser: %w", err)
+	}
+	return nil
+}
 
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := lockUserAddresses(ctx, tx, userID); err != nil {
-			return err
-		}
+func (r *AddressRepository) HasAddresses(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) (bool, error) {
+	var exists bool
+	if err := db.QueryRow(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM user_addresses WHERE user_id = $1)`,
+		userID,
+	).Scan(&exists); err != nil {
+		return false, fmt.Errorf("repository.HasAddresses: %w", err)
+	}
+	return exists, nil
+}
 
-		var hasAddress bool
-		if err := tx.QueryRow(
-			ctx,
-			`SELECT EXISTS (SELECT 1 FROM user_addresses WHERE user_id = $1)`,
-			userID,
-		).Scan(&hasAddress); err != nil {
-			return err
-		}
-
-		isDefault := address.IsDefault || !hasAddress
-		if isDefault {
-			if _, err := tx.Exec(
-				ctx,
-				`UPDATE user_addresses
-SET is_default = false, updated_at = now()
-WHERE user_id = $1 AND is_default`,
-				userID,
-			); err != nil {
-				return err
-			}
-		}
-
-		const query = `INSERT INTO user_addresses (
+func (r *AddressRepository) Create(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	address model.Address,
+) (*model.Address, error) {
+	const query = `INSERT INTO user_addresses (
     user_id, receiver_name, receiver_phone, shipping_address, is_default
 ) VALUES ($1, $2, $3, $4, $5)
 RETURNING ` + addressColumns
 
-		var err error
-		created, err = scanAddress(tx.QueryRow(
-			ctx,
-			query,
-			userID,
-			address.ReceiverName,
-			address.ReceiverPhone,
-			address.ShippingAddress,
-			isDefault,
-		))
-		return err
-	})
+	created, err := scanAddress(db.QueryRow(
+		ctx,
+		query,
+		userID,
+		address.ReceiverName,
+		address.ReceiverPhone,
+		address.ShippingAddress,
+		address.IsDefault,
+	))
 	if err != nil {
 		return nil, fmt.Errorf("repository.Create: %w", err)
 	}
 	return created, nil
 }
 
-func (r *AddressRepository) Update(ctx context.Context, userID int, addressID int, address model.Address) (*model.Address, error) {
-	var updated *model.Address
+func (r *AddressRepository) GetByID(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+	forUpdate bool,
+) (*model.Address, error) {
+	query := `SELECT ` + addressColumns + `
+FROM user_addresses
+WHERE id = $1 AND user_id = $2`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
 
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := lockUserAddresses(ctx, tx, userID); err != nil {
-			return err
-		}
+	address, err := scanAddress(db.QueryRow(ctx, query, addressID, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository.GetByID: %w", err)
+	}
+	return address, nil
+}
 
-		var exists bool
-		if err := tx.QueryRow(
-			ctx,
-			`SELECT EXISTS (
-    SELECT 1 FROM user_addresses WHERE id = $1 AND user_id = $2
-)`,
-			addressID,
-			userID,
-		).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return apperr.ErrAddressNotFound
-		}
-
-		if address.IsDefault {
-			if _, err := tx.Exec(
-				ctx,
-				`UPDATE user_addresses
+func (r *AddressRepository) ClearDefault(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) error {
+	const query = `UPDATE user_addresses
 SET is_default = false, updated_at = now()
-WHERE user_id = $1 AND id <> $2 AND is_default`,
-				userID,
-				addressID,
-			); err != nil {
-				return err
-			}
-		}
+WHERE user_id = $1 AND is_default`
+	if _, err := db.Exec(ctx, query, userID); err != nil {
+		return fmt.Errorf("repository.ClearDefault: %w", err)
+	}
+	return nil
+}
 
-		const query = `UPDATE user_addresses
+func (r *AddressRepository) ClearOtherDefaults(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+) error {
+	const query = `UPDATE user_addresses
+SET is_default = false, updated_at = now()
+WHERE user_id = $1 AND id <> $2 AND is_default`
+	if _, err := db.Exec(ctx, query, userID, addressID); err != nil {
+		return fmt.Errorf("repository.ClearOtherDefaults: %w", err)
+	}
+	return nil
+}
+
+func (r *AddressRepository) Update(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+	address model.Address,
+) (*model.Address, error) {
+	const query = `UPDATE user_addresses
 SET receiver_name = $3,
     receiver_phone = $4,
     shipping_address = $5,
@@ -146,143 +175,86 @@ SET receiver_name = $3,
 WHERE id = $1 AND user_id = $2
 RETURNING ` + addressColumns
 
-		var err error
-		updated, err = scanAddress(tx.QueryRow(
-			ctx,
-			query,
-			addressID,
-			userID,
-			address.ReceiverName,
-			address.ReceiverPhone,
-			address.ShippingAddress,
-			address.IsDefault,
-		))
-		return err
-	})
+	updated, err := scanAddress(db.QueryRow(
+		ctx,
+		query,
+		addressID,
+		userID,
+		address.ReceiverName,
+		address.ReceiverPhone,
+		address.ShippingAddress,
+		address.IsDefault,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("repository.Update: %w", apperr.ErrAddressNotFound)
+	}
 	if err != nil {
-		if errors.Is(err, apperr.ErrAddressNotFound) {
-			return nil, fmt.Errorf("repository.Update: %w", apperr.ErrAddressNotFound)
-		}
 		return nil, fmt.Errorf("repository.Update: %w", err)
 	}
 	return updated, nil
 }
 
-func (r *AddressRepository) Delete(ctx context.Context, userID int, addressID int) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := lockUserAddresses(ctx, tx, userID); err != nil {
-			return err
-		}
-
-		var wasDefault bool
-		err := tx.QueryRow(
-			ctx,
-			`SELECT is_default
-FROM user_addresses
-WHERE id = $1 AND user_id = $2
-FOR UPDATE`,
-			addressID,
-			userID,
-		).Scan(&wasDefault)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.ErrAddressNotFound
-		}
-		if err != nil {
-			return err
-		}
-
-		if _, err := tx.Exec(
-			ctx,
-			`DELETE FROM user_addresses WHERE id = $1 AND user_id = $2`,
-			addressID,
-			userID,
-		); err != nil {
-			return err
-		}
-
-		if !wasDefault {
-			return nil
-		}
-
-		_, err = tx.Exec(
-			ctx,
-			`UPDATE user_addresses
-SET is_default = true, updated_at = now()
-WHERE id = (
-    SELECT id
-    FROM user_addresses
-    WHERE user_id = $1
-    ORDER BY created_at DESC, id DESC
-    LIMIT 1
-)`,
-			userID,
-		)
-		return err
-	})
+func (r *AddressRepository) Delete(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+) error {
+	tag, err := db.Exec(
+		ctx,
+		`DELETE FROM user_addresses WHERE id = $1 AND user_id = $2`,
+		addressID,
+		userID,
+	)
 	if err != nil {
-		if errors.Is(err, apperr.ErrAddressNotFound) {
-			return fmt.Errorf("repository.Delete: %w", apperr.ErrAddressNotFound)
-		}
 		return fmt.Errorf("repository.Delete: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("repository.Delete: %w", apperr.ErrAddressNotFound)
 	}
 	return nil
 }
 
-func (r *AddressRepository) SetDefault(ctx context.Context, userID int, addressID int) (*model.Address, error) {
-	var address *model.Address
+func (r *AddressRepository) Latest(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+) (*model.Address, error) {
+	const query = `SELECT ` + addressColumns + `
+FROM user_addresses
+WHERE user_id = $1
+ORDER BY created_at DESC, id DESC
+LIMIT 1`
 
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := lockUserAddresses(ctx, tx, userID); err != nil {
-			return err
-		}
-
-		var exists bool
-		if err := tx.QueryRow(
-			ctx,
-			`SELECT EXISTS (
-    SELECT 1 FROM user_addresses WHERE id = $1 AND user_id = $2
-)`,
-			addressID,
-			userID,
-		).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return apperr.ErrAddressNotFound
-		}
-
-		if _, err := tx.Exec(
-			ctx,
-			`UPDATE user_addresses
-SET is_default = false, updated_at = now()
-WHERE user_id = $1 AND is_default AND id <> $2`,
-			userID,
-			addressID,
-		); err != nil {
-			return err
-		}
-
-		const query = `UPDATE user_addresses
-SET is_default = true, updated_at = now()
-WHERE id = $1 AND user_id = $2
-RETURNING ` + addressColumns
-
-		var err error
-		address, err = scanAddress(tx.QueryRow(ctx, query, addressID, userID))
-		return err
-	})
+	address, err := scanAddress(db.QueryRow(ctx, query, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		if errors.Is(err, apperr.ErrAddressNotFound) {
-			return nil, fmt.Errorf("repository.SetDefault: %w", apperr.ErrAddressNotFound)
-		}
-		return nil, fmt.Errorf("repository.SetDefault: %w", err)
+		return nil, fmt.Errorf("repository.Latest: %w", err)
 	}
 	return address, nil
 }
 
-func lockUserAddresses(ctx context.Context, tx pgx.Tx, userID int) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, userID)
-	return err
+func (r *AddressRepository) SetDefault(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	addressID int,
+) (*model.Address, error) {
+	const query = `UPDATE user_addresses
+SET is_default = true, updated_at = now()
+WHERE id = $1 AND user_id = $2
+RETURNING ` + addressColumns
+
+	address, err := scanAddress(db.QueryRow(ctx, query, addressID, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("repository.SetDefault: %w", apperr.ErrAddressNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("repository.SetDefault: %w", err)
+	}
+	return address, nil
 }
 
 func scanAddress(row pgx.Row) (*model.Address, error) {

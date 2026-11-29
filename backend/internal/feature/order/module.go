@@ -1,8 +1,14 @@
 package order
 
 import (
+	"context"
+	"time"
+
+	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/feature/cart/checkoutport"
 	inventoryfeature "pinshaoshao/internal/feature/inventory"
 	ordercontroller "pinshaoshao/internal/feature/order/controller"
+	ordermodel "pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	orderservice "pinshaoshao/internal/feature/order/service"
@@ -12,9 +18,32 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type CancellationStore interface {
+	LockForCancel(
+		ctx context.Context,
+		db database.DBTX,
+		userID int,
+		orderID int,
+	) (*ordermodel.CancelTarget, error)
+	LockDueForCancel(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+		dueBefore time.Time,
+	) (*ordermodel.CancelTarget, error)
+	MarkCancelled(ctx context.Context, db database.DBTX, orderID int) error
+	Load(
+		ctx context.Context,
+		db database.DBTX,
+		userID int,
+		orderID int,
+	) (*ordermodel.Order, error)
+	ListDueOrderIDs(ctx context.Context, dueBefore time.Time, limit int) ([]int, error)
+}
+
 type Module struct {
 	controller        *ordercontroller.OrderController
-	orderRepository   *orderrepository.OrderRepository
+	cancellationStore CancellationStore
 	paymentLifecycle  paymentport.Lifecycle
 	shippingLifecycle shippingport.Lifecycle
 	canceller         ordercontroller.OrderCanceller
@@ -23,15 +52,21 @@ type Module struct {
 // NewModule wires the order feature and its stock reservation dependency.
 func NewModule(
 	pool *pgxpool.Pool,
+	checkout checkoutport.Checkout,
 	reservation inventoryfeature.Reservation,
 ) *Module {
-	orderRepository := orderrepository.NewOrderRepository(pool, reservation)
-	orderService := orderservice.NewOrderService(orderRepository)
+	orderRepository := orderrepository.NewOrderRepository(pool)
+	orderService := orderservice.NewOrderService(
+		orderRepository,
+		checkout,
+		reservation,
+		database.NewTransactor(pool),
+	)
 	return &Module{
 		controller:        ordercontroller.NewOrderController(orderService),
-		orderRepository:   orderRepository,
-		paymentLifecycle:  orderrepository.NewPaymentLifecycle(),
-		shippingLifecycle: orderrepository.NewShippingLifecycle(pool, reservation),
+		cancellationStore: orderRepository,
+		paymentLifecycle:  orderService,
+		shippingLifecycle: orderService,
 	}
 }
 
@@ -44,9 +79,9 @@ func (m *Module) SetPaymentReconciler(reconciler ordercontroller.PaymentReconcil
 	m.controller.SetPaymentReconciler(reconciler)
 }
 
-// OrderRepository returns the order store used by the cancellation coordinator.
-func (m *Module) OrderRepository() *orderrepository.OrderRepository {
-	return m.orderRepository
+// CancellationStore returns the order-owned persistence needed by cancellation.
+func (m *Module) CancellationStore() CancellationStore {
+	return m.cancellationStore
 }
 
 // PaymentLifecycle returns the order state operations used by the payment feature.

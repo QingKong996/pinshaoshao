@@ -33,6 +33,33 @@ type CartItem struct {
 	AvailableStock *int
 }
 
+type CatalogSKU struct {
+	SKUID          int
+	ProductID      int
+	ProductName    string
+	Specs          map[string]string
+	PriceCents     int64
+	ProductStatus  string
+	ShopStatus     string
+	Enabled        bool
+	AvailableStock int
+}
+
+func (s CatalogSKU) AvailableForCart() bool {
+	return s.ProductStatus == "on_shelf" &&
+		s.ShopStatus == "active" &&
+		s.Enabled &&
+		s.AvailableStock > 0
+}
+
+type CartItemSnapshot struct {
+	ProductID      int
+	SKUID          int
+	ProductName    string
+	Specs          map[string]string
+	UnitPriceCents int64
+}
+
 func (i CartItem) Availability() CartItemAvailability {
 	switch {
 	case i.ProductStatus == nil:

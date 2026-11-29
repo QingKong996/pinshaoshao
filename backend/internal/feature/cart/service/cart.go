@@ -9,7 +9,13 @@ import (
 
 type CartRepository interface {
 	ListByUserID(ctx context.Context, userID int) ([]model.CartItem, error)
-	AddItem(ctx context.Context, userID int, skuID int, quantity int) (*model.CartItem, error)
+	FindCatalogSKU(ctx context.Context, skuID int) (*model.CatalogSKU, error)
+	AddItem(
+		ctx context.Context,
+		userID int,
+		item model.CartItemSnapshot,
+		quantity int,
+	) (*model.CartItem, error)
 	UpdateQuantity(ctx context.Context, userID int, itemID int, quantity int) (*model.CartItem, error)
 	DeleteItem(ctx context.Context, userID int, itemID int) error
 }
@@ -38,7 +44,24 @@ func (s *CartService) Add(ctx context.Context, userID int, skuID int, quantity i
 		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrInvalidCartQuantity)
 	}
 
-	item, err := s.cartRepository.AddItem(ctx, userID, skuID, quantity)
+	catalogSKU, err := s.cartRepository.FindCatalogSKU(ctx, skuID)
+	if err != nil {
+		return nil, fmt.Errorf("service.AddCartItem: %w", err)
+	}
+	if catalogSKU == nil {
+		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrProductNotFound)
+	}
+	if !catalogSKU.AvailableForCart() {
+		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrProductUnavailable)
+	}
+
+	item, err := s.cartRepository.AddItem(ctx, userID, model.CartItemSnapshot{
+		ProductID:      catalogSKU.ProductID,
+		SKUID:          catalogSKU.SKUID,
+		ProductName:    catalogSKU.ProductName,
+		Specs:          catalogSKU.Specs,
+		UnitPriceCents: catalogSKU.PriceCents,
+	}, quantity)
 	if err != nil {
 		return nil, fmt.Errorf("service.AddCartItem: %w", err)
 	}

@@ -13,14 +13,20 @@ import (
 	ordermodel "pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/outbox"
+	"time"
 )
 
 type OrderStore interface {
 	LockForCancel(ctx context.Context, db database.DBTX, userID int, orderID int) (*ordermodel.CancelTarget, error)
-	LockDueForCancel(ctx context.Context, db database.DBTX, orderID int) (*ordermodel.CancelTarget, error)
+	LockDueForCancel(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+		dueBefore time.Time,
+	) (*ordermodel.CancelTarget, error)
 	MarkCancelled(ctx context.Context, db database.DBTX, orderID int) error
 	Load(ctx context.Context, db database.DBTX, userID int, orderID int) (*ordermodel.Order, error)
-	ListDueOrderIDs(ctx context.Context, limit int) ([]int, error)
+	ListDueOrderIDs(ctx context.Context, dueBefore time.Time, limit int) ([]int, error)
 }
 
 type PaymentCloser interface {
@@ -168,6 +174,7 @@ func (s *Service) Expire(ctx context.Context, orderID int) error {
 	}
 
 	for attempt := 0; attempt < 2; attempt++ {
+		dueBefore := time.Now().Add(-ordermodel.PendingPaymentTTL)
 		outcome, err := s.providerCloser.CloseProviderForOrder(ctx, orderID)
 		if err != nil {
 			return fmt.Errorf(
@@ -181,7 +188,7 @@ func (s *Service) Expire(ctx context.Context, orderID int) error {
 		}
 
 		err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-			target, err := s.orderStore.LockDueForCancel(ctx, db, orderID)
+			target, err := s.orderStore.LockDueForCancel(ctx, db, orderID, dueBefore)
 			if err != nil {
 				return err
 			}
@@ -204,7 +211,12 @@ func (s *Service) ExpireForLatePayment(ctx context.Context, orderID int) error {
 		return orderapperr.ErrInvalidOrderID
 	}
 	return s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		target, err := s.orderStore.LockDueForCancel(ctx, db, orderID)
+		target, err := s.orderStore.LockDueForCancel(
+			ctx,
+			db,
+			orderID,
+			time.Now().Add(-ordermodel.PendingPaymentTTL),
+		)
 		if err != nil {
 			return err
 		}
@@ -217,7 +229,11 @@ func (s *Service) ExpireForLatePayment(ctx context.Context, orderID int) error {
 }
 
 func (s *Service) DueOrderIDs(ctx context.Context, limit int) ([]int, error) {
-	return s.orderStore.ListDueOrderIDs(ctx, limit)
+	return s.orderStore.ListDueOrderIDs(
+		ctx,
+		time.Now().Add(-ordermodel.PendingPaymentTTL),
+		limit,
+	)
 }
 
 func (s *Service) cancelTarget(
