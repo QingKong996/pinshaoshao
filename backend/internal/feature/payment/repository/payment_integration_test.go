@@ -131,6 +131,75 @@ func TestPaymentRepositoryCreateAndSettle(t *testing.T) {
 	requireOrderStatus(t, orderID, "paid", "awaiting_shipment")
 }
 
+func TestPaymentRepositoryClaimsReconciliationWithLease(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	orderID := insertOrder(t, userID, 3998)
+	repository := newPaymentRepository()
+
+	payment, _, err := repository.CreateForOrder(ctx, userID, orderID, uuid.NewString())
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	providerNo := uuid.NewString()
+	if err := repository.SetProviderTransaction(ctx, payment.PaymentNo, providerNo); err != nil {
+		t.Fatalf("set provider transaction: %v", err)
+	}
+
+	target, err := repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("claim reconciliation: %v", err)
+	}
+	if target == nil ||
+		target.PaymentNo != payment.PaymentNo ||
+		target.ProviderTransactionID != providerNo ||
+		target.OrderID != orderID ||
+		target.UserID != userID ||
+		target.Attempts != 1 {
+		t.Fatalf("target = %+v", target)
+	}
+
+	leased, err := repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("claim leased reconciliation: %v", err)
+	}
+	if leased != nil {
+		t.Fatalf("leased target = %+v, want nil", leased)
+	}
+
+	if _, err := testPool.Exec(
+		ctx,
+		`UPDATE payments SET reconciliation_next_at = now() - interval '1 second'
+WHERE payment_no = $1::uuid`,
+		payment.PaymentNo,
+	); err != nil {
+		t.Fatalf("make reconciliation due: %v", err)
+	}
+	target, err = repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("claim due reconciliation: %v", err)
+	}
+	if target == nil || target.Attempts != 2 {
+		t.Fatalf("due target = %+v, want attempt 2", target)
+	}
+}
+
 func TestPaymentRepositoryCreateForOrderRejectsUnpayableOrder(t *testing.T) {
 	resetPaymentDatabase(t)
 	ctx := context.Background()
@@ -260,7 +329,6 @@ func TestPaymentRepositoryRefundsPaymentForCancelledOrder(t *testing.T) {
 	}
 	requireOrderStatus(t, orderID, "cancelled", "cancelled")
 	requireRefundStatus(t, payment.PaymentNo, model.RefundStatusPending)
-	requireRefundOutboxEvent(t, payment.PaymentNo)
 
 	replayed, err := repository.ApplyPaidCallback(ctx, callback)
 	if err != nil {
@@ -269,7 +337,6 @@ func TestPaymentRepositoryRefundsPaymentForCancelledOrder(t *testing.T) {
 	if replayed.Refund == nil || replayed.Refund.RefundNo != paid.Refund.RefundNo {
 		t.Fatalf("replayed refund = %+v, want %q", replayed.Refund, paid.Refund.RefundNo)
 	}
-	requireRefundOutboxEvent(t, payment.PaymentNo)
 
 	stored, err := repository.GetForUser(ctx, userID, payment.PaymentNo)
 	if err != nil {
@@ -344,6 +411,145 @@ func TestPaymentRepositoryRejectsExpiredPendingOrderSettlement(t *testing.T) {
 	}
 }
 
+func TestPaymentRepositorySettlesPaymentPaidBeforeTTLAfterClockPassesTTL(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	orderID := insertOrder(t, userID, 3998)
+	repository := newPaymentRepository()
+
+	payment, _, err := repository.CreateForOrder(ctx, userID, orderID, uuid.NewString())
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	var createdAt time.Time
+	if err := testPool.QueryRow(
+		ctx,
+		`UPDATE orders SET created_at = now() - interval '31 minutes' WHERE id = $1 RETURNING created_at`,
+		orderID,
+	).Scan(&createdAt); err != nil {
+		t.Fatalf("backdate order: %v", err)
+	}
+
+	paidAt := createdAt.Add(29*time.Minute + 50*time.Second).UTC()
+	paid, err := repository.ApplyPaidCallback(ctx, model.PaidCallback{
+		EventID:               uuid.NewString(),
+		EventType:             "payment.paid",
+		ProviderTransactionID: uuid.NewString(),
+		PaymentNo:             payment.PaymentNo,
+		AmountCents:           3998,
+		Currency:              model.CurrencyCNY,
+		PaidAt:                paidAt,
+	})
+	if err != nil {
+		t.Fatalf("apply timely payment after TTL clock: %v", err)
+	}
+	if paid.Status != model.PaymentStatusSucceeded || paid.Refund != nil {
+		t.Fatalf("paid = %+v, want succeeded without refund", paid)
+	}
+	requireOrderStatus(t, orderID, "paid", "awaiting_shipment")
+}
+
+func TestPaymentRepositoryClaimsCreateAttemptedWithoutProviderTransaction(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	orderID := insertOrder(t, userID, 3998)
+	repository := newPaymentRepository()
+
+	payment, _, err := repository.CreateForOrder(ctx, userID, orderID, uuid.NewString())
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	if err := repository.MarkProviderCreateAttempted(ctx, userID, payment.PaymentNo); err != nil {
+		t.Fatalf("mark provider create attempted: %v", err)
+	}
+	if _, err := testPool.Exec(
+		ctx,
+		`UPDATE payments SET reconciliation_next_at = now() - interval '1 second' WHERE payment_no = $1::uuid`,
+		payment.PaymentNo,
+	); err != nil {
+		t.Fatalf("make reconciliation due: %v", err)
+	}
+
+	target, err := repository.ClaimReconciliationForOrder(ctx, userID, orderID, time.Minute)
+	if err != nil {
+		t.Fatalf("claim reconciliation: %v", err)
+	}
+	if target == nil ||
+		target.PaymentNo != payment.PaymentNo ||
+		target.ProviderTransactionID != "" ||
+		target.ProviderCreateAttemptedAt == nil ||
+		target.OrderStatus != "pending_payment" {
+		t.Fatalf("target = %+v, want create-attempted payment without provider tx", target)
+	}
+}
+
+func TestRefundRepositoryClaimRescheduleAndRetryFailed(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	orderID := insertOrder(t, userID, 3998)
+	repository := newPaymentRepository()
+	refundRepo := paymentrepository.NewRefundRepository(testPool)
+
+	payment, _, err := repository.CreateForOrder(ctx, userID, orderID, uuid.NewString())
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE orders SET status = 'cancelled' WHERE id = $1`, orderID); err != nil {
+		t.Fatalf("cancel order: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE sub_orders SET status = 'cancelled' WHERE order_id = $1`, orderID); err != nil {
+		t.Fatalf("cancel sub-order: %v", err)
+	}
+	paid, err := repository.ApplyPaidCallback(ctx, model.PaidCallback{
+		EventID:               uuid.NewString(),
+		EventType:             "payment.paid",
+		ProviderTransactionID: uuid.NewString(),
+		PaymentNo:             payment.PaymentNo,
+		AmountCents:           3998,
+		Currency:              model.CurrencyCNY,
+		PaidAt:                time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("apply callback: %v", err)
+	}
+
+	claimed, err := refundRepo.ClaimDue(ctx, time.Minute)
+	if err != nil {
+		t.Fatalf("claim due refund: %v", err)
+	}
+	if claimed == nil || claimed.RefundNo != paid.Refund.RefundNo || claimed.Attempts != 1 {
+		t.Fatalf("claimed = %+v", claimed)
+	}
+
+	if err := refundRepo.Reschedule(ctx, claimed.RefundNo, time.Now().Add(-time.Second), "temporary error"); err != nil {
+		t.Fatalf("reschedule refund: %v", err)
+	}
+	claimedAgain, err := refundRepo.ClaimDue(ctx, time.Minute)
+	if err != nil {
+		t.Fatalf("claim rescheduled refund: %v", err)
+	}
+	if claimedAgain == nil || claimedAgain.Attempts != 2 {
+		t.Fatalf("claimedAgain = %+v, want attempt 2", claimedAgain)
+	}
+
+	if err := refundRepo.MarkFailed(ctx, claimed.RefundNo, "conflict"); err != nil {
+		t.Fatalf("mark refund failed: %v", err)
+	}
+	if err := refundRepo.RetryFailed(ctx, claimed.RefundNo); err != nil {
+		t.Fatalf("retry failed refund: %v", err)
+	}
+	revived, err := refundRepo.ClaimDue(ctx, time.Minute)
+	if err != nil {
+		t.Fatalf("claim revived refund: %v", err)
+	}
+	if revived == nil || revived.RefundNo != claimed.RefundNo || revived.Attempts != 1 {
+		t.Fatalf("revived = %+v, want reset attempt 1", revived)
+	}
+}
+
 func TestPaymentRepositoryRecordsLatePaymentAfterLocalClose(t *testing.T) {
 	resetPaymentDatabase(t)
 	ctx := context.Background()
@@ -355,7 +561,7 @@ func TestPaymentRepositoryRecordsLatePaymentAfterLocalClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create payment: %v", err)
 	}
-	closed, err := repository.CloseForOrder(ctx, testPool, orderID)
+	closed, err := repository.CloseForOrder(ctx, testPool, orderID, false)
 	if err != nil {
 		t.Fatalf("close payment: %v", err)
 	}
@@ -413,24 +619,25 @@ func TestPaymentRepositoryCloseForOrderClosesPendingPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create payment: %v", err)
 	}
-	closed, err := repository.CloseForOrder(ctx, testPool, orderID)
+	closed, err := repository.CloseForOrder(ctx, testPool, orderID, true)
 	if err != nil {
 		t.Fatalf("close payment: %v", err)
 	}
 	if closed == nil ||
 		!closed.Closed ||
+		!closed.Transitioned ||
 		closed.PaymentID != payment.ID ||
 		closed.PaymentNo != payment.PaymentNo {
 		t.Fatalf("close result = %+v, want closed payment %+v", closed, payment)
 	}
 	requireOrderStatus(t, orderID, "pending_payment", "pending_payment")
 
-	again, err := repository.CloseForOrder(ctx, testPool, orderID)
+	again, err := repository.CloseForOrder(ctx, testPool, orderID, true)
 	if err != nil {
 		t.Fatalf("close payment again: %v", err)
 	}
-	if again == nil || !again.Closed {
-		t.Fatalf("second close result = %+v, want closed", again)
+	if again == nil || !again.Closed || again.Transitioned {
+		t.Fatalf("second close result = %+v, want closed without transition", again)
 	}
 }
 
@@ -458,7 +665,7 @@ func TestPaymentRepositoryCloseForOrderReportsSettledPayment(t *testing.T) {
 		t.Fatalf("apply callback: %v", err)
 	}
 
-	closed, err := repository.CloseForOrder(ctx, testPool, orderID)
+	closed, err := repository.CloseForOrder(ctx, testPool, orderID, false)
 	if err != nil {
 		t.Fatalf("close payment: %v", err)
 	}
@@ -474,7 +681,7 @@ func TestPaymentRepositoryCloseForOrderReturnsNilWhenPaymentDoesNotExist(t *test
 	userID := insertUser(t, "buyer01")
 	orderID := insertOrder(t, userID, 3998)
 
-	result, err := newPaymentRepository().CloseForOrder(ctx, testPool, orderID)
+	result, err := newPaymentRepository().CloseForOrder(ctx, testPool, orderID, false)
 	if err != nil {
 		t.Fatalf("close payment without payment: %v", err)
 	}
@@ -498,8 +705,8 @@ func TestPaymentRepositoryRejectsOtherUser(t *testing.T) {
 
 func newPaymentRepository() *paymentrepository.PaymentRepository {
 	orderLifecycle := orderrepository.NewPaymentLifecycle()
-	refundRepository := paymentrepository.NewRefundRepository(testPool, outbox.NewWriter())
-	return paymentrepository.NewPaymentRepository(testPool, orderLifecycle, refundRepository)
+	refundRepository := paymentrepository.NewRefundRepository(testPool)
+	return paymentrepository.NewPaymentRepository(testPool, orderLifecycle, refundRepository, outbox.NewWriter())
 }
 
 func insertUser(t *testing.T, username string) int {
@@ -672,24 +879,6 @@ WHERE p.payment_no = $1::uuid`,
 	}
 	if model.RefundStatus(status) != want {
 		t.Fatalf("refund status = %q, want %q", status, want)
-	}
-}
-
-func requireRefundOutboxEvent(t *testing.T, paymentNo string) {
-	t.Helper()
-
-	var count int
-	if err := testPool.QueryRow(
-		context.Background(),
-		`SELECT COUNT(*)::int FROM outbox_events
-WHERE event_key = $1 AND topic = $2`,
-		"payment.refund:"+paymentNo,
-		outbox.TopicPaymentRefundProvider,
-	).Scan(&count); err != nil {
-		t.Fatalf("read refund outbox event: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("refund outbox events = %d, want 1", count)
 	}
 }
 

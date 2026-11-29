@@ -268,6 +268,9 @@ func (c *OrderController) writeError(ctx *gin.Context, operation string, err err
 		ctx.JSON(http.StatusConflict, httpx.ErrorResponse{Error: apperr.ErrReceiverUnavailable.Error()})
 	case errors.Is(err, apperr.ErrOrderAmountInvalid):
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrOrderAmountInvalid.Error()})
+	case errors.Is(err, apperr.ErrPaymentProviderUnavailable):
+		slog.ErrorContext(ctx.Request.Context(), operation, "error", err)
+		ctx.JSON(http.StatusBadGateway, httpx.ErrorResponse{Error: apperr.ErrPaymentProviderUnavailable.Error()})
 	default:
 		slog.ErrorContext(ctx.Request.Context(), operation, "error", err)
 		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: apperr.ErrInternalServer.Error()})

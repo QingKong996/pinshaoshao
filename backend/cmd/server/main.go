@@ -163,6 +163,8 @@ func main() {
 		fatal("create payment module", "error", err)
 	}
 	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
+	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	mockPaymentModule, err := mockpaymentmodule.NewModule(
 		mockPayPool,
 		mockpaymentmodule.ConfigFromEnv(),
@@ -197,6 +199,8 @@ func main() {
 	defer outboxWorker.Stop()
 	orderModule.StartBackgroundWorkers(context.Background())
 	defer orderModule.StopBackgroundWorkers()
+	paymentModule.StartBackgroundWorkers(context.Background())
+	defer paymentModule.StopBackgroundWorkers()
 
 	router.Register(r, router.Modules{
 		User:          userModule,

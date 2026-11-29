@@ -55,6 +55,14 @@ func (m *Module) SetPaymentCloser(closer orderservice.PaymentCloser) {
 	m.orderService.SetPaymentCloser(closer)
 }
 
+func (m *Module) SetPaymentProviderCloser(closer orderservice.PaymentProviderCloser) {
+	m.orderService.SetPaymentProviderCloser(closer)
+}
+
+func (m *Module) SetPaymentReconciler(reconciler orderservice.PaymentReconciler) {
+	m.orderService.SetPaymentReconciler(reconciler)
+}
+
 func (m *Module) StartBackgroundWorkers(ctx context.Context) {
 	m.expiryWorker.Start(ctx)
 }

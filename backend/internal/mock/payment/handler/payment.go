@@ -22,6 +22,7 @@ const checkoutPathPrefix = "/mockpay/checkout/"
 type PaymentService interface {
 	Create(ctx context.Context, input service.CreatePaymentInput) (*model.Payment, bool, error)
 	Get(ctx context.Context, paymentNo string) (*model.Payment, error)
+	GetByMerchantOrderNo(ctx context.Context, merchantOrderNo string) (*model.Payment, error)
 	Close(ctx context.Context, paymentNo string) (*model.Payment, error)
 }
 
@@ -69,6 +70,15 @@ func (h *PaymentHandler) Get(ctx *gin.Context) {
 	payment, err := h.service.Get(ctx.Request.Context(), ctx.Param("paymentNo"))
 	if err != nil {
 		writeMockPaymentError(ctx, "get mock payment", err)
+		return
+	}
+	ctx.JSON(http.StatusOK, h.toPaymentResponse(payment))
+}
+
+func (h *PaymentHandler) GetByMerchantOrderNo(ctx *gin.Context) {
+	payment, err := h.service.GetByMerchantOrderNo(ctx.Request.Context(), ctx.Param("merchantOrderNo"))
+	if err != nil {
+		writeMockPaymentError(ctx, "get mock payment by merchant order", err)
 		return
 	}
 	ctx.JSON(http.StatusOK, h.toPaymentResponse(payment))

@@ -191,6 +191,10 @@ func (r *expiredPaymentRepository) Get(context.Context, string) (*model.Payment,
 	return r.payment, nil
 }
 
+func (r *expiredPaymentRepository) GetByMerchantOrderNo(context.Context, string) (*model.Payment, error) {
+	return r.payment, nil
+}
+
 func (r *expiredPaymentRepository) Pay(context.Context, string, time.Time) (*model.Payment, error) {
 	panic("unexpected Pay call")
 }

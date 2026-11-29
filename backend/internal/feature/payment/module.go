@@ -22,8 +22,12 @@ import (
 )
 
 const (
-	defaultPublicBaseURL    = "http://localhost:8080"
-	defaultWebhookTolerance = 5 * time.Minute
+	defaultPublicBaseURL          = "http://localhost:8080"
+	defaultWebhookTolerance       = 5 * time.Minute
+	defaultReconciliationInterval = time.Minute
+	defaultReconciliationBatch    = 100
+	defaultRefundInterval         = 2 * time.Second
+	defaultRefundBatch            = 50
 )
 
 var (
@@ -33,14 +37,18 @@ var (
 )
 
 type Config struct {
-	GatewayBaseURL   string
-	WebhookSecret    string
-	NotifyURL        string
-	ReturnURLBase    string
-	WebhookTolerance time.Duration
-	HTTPClient       *http.Client
-	GatewayUsername  string
-	GatewayPassword  string
+	GatewayBaseURL         string
+	WebhookSecret          string
+	NotifyURL              string
+	ReturnURLBase          string
+	WebhookTolerance       time.Duration
+	HTTPClient             *http.Client
+	GatewayUsername        string
+	GatewayPassword        string
+	ReconciliationInterval time.Duration
+	ReconciliationBatch    int
+	RefundInterval         time.Duration
+	RefundBatch            int
 }
 
 func ConfigFromEnv() Config {
@@ -78,12 +86,23 @@ type Module struct {
 	paymentController *paymentcontroller.PaymentController
 	webhookHandler    *paymentcontroller.WebhookHandler
 	paymentRepository *paymentrepository.PaymentRepository
+	paymentService    *paymentservice.PaymentService
+	reconcileWorker   *paymentservice.ReconciliationWorker
+	refundWorker      *paymentservice.RefundWorker
 	closeHandler      outbox.Handler
-	refundHandler     outbox.Handler
 }
 
 type PaymentCloser interface {
-	CloseForOrder(ctx context.Context, db database.DBTX, orderID int) (*paymentport.CloseResult, error)
+	CloseForOrder(ctx context.Context, db database.DBTX, orderID int, providerConfirmed bool) (*paymentport.CloseResult, error)
+}
+
+type PaymentProviderCloser interface {
+	CloseProviderForUserOrder(ctx context.Context, userID int, orderID int) (paymentport.ProviderCloseOutcome, error)
+	CloseProviderForOrder(ctx context.Context, orderID int) (paymentport.ProviderCloseOutcome, error)
+}
+
+type PaymentReconciler interface {
+	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
 }
 
 func NewModule(
@@ -91,7 +110,7 @@ func NewModule(
 	orders paymentport.Lifecycle,
 	orderService paymentservice.OrderLifecycle,
 	config Config,
-	outboxWriter paymentrepository.RefundOutboxWriter,
+	outboxWriter paymentrepository.PaymentOutboxWriter,
 ) (*Module, error) {
 	config = config.withDefaults()
 	if strings.TrimSpace(config.WebhookSecret) == "" {
@@ -110,8 +129,8 @@ func NewModule(
 		return nil, err
 	}
 
-	refundRepository := paymentrepository.NewRefundRepository(pool, outboxWriter)
-	paymentRepository := paymentrepository.NewPaymentRepository(pool, orders, refundRepository)
+	refundRepository := paymentrepository.NewRefundRepository(pool)
+	paymentRepository := paymentrepository.NewPaymentRepository(pool, orders, refundRepository, outboxWriter)
 	paymentService := paymentservice.NewPaymentService(paymentRepository, paymentservice.Config{
 		NotifyURL:      config.NotifyURL,
 		ReturnURLBase:  config.ReturnURLBase,
@@ -119,6 +138,7 @@ func NewModule(
 		OrderCanceller: orderService,
 		OrderExpirer:   orderService,
 	})
+	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
 	return &Module{
 		paymentController: paymentcontroller.NewPaymentController(paymentService),
 		webhookHandler: paymentcontroller.NewWebhookHandler(
@@ -127,11 +147,18 @@ func NewModule(
 			config.WebhookTolerance,
 		),
 		paymentRepository: paymentRepository,
-		closeHandler:      &providerCloseHandler{gateway: gateway},
-		refundHandler: &providerRefundHandler{
-			store:   refundRepository,
-			gateway: gateway,
-		},
+		paymentService:    paymentService,
+		reconcileWorker: paymentservice.NewReconciliationWorker(
+			paymentService,
+			config.ReconciliationInterval,
+			config.ReconciliationBatch,
+		),
+		refundWorker: paymentservice.NewRefundWorker(
+			refundProcessor,
+			config.RefundInterval,
+			config.RefundBatch,
+		),
+		closeHandler: &providerCloseHandler{gateway: gateway},
 	}, nil
 }
 
@@ -139,10 +166,27 @@ func (m *Module) PaymentCloser() PaymentCloser {
 	return m.paymentRepository
 }
 
+func (m *Module) PaymentProviderCloser() PaymentProviderCloser {
+	return m.paymentService
+}
+
+func (m *Module) PaymentReconciler() PaymentReconciler {
+	return m.paymentService
+}
+
+func (m *Module) StartBackgroundWorkers(ctx context.Context) {
+	m.reconcileWorker.Start(ctx)
+	m.refundWorker.Start(ctx)
+}
+
+func (m *Module) StopBackgroundWorkers() {
+	m.reconcileWorker.Stop()
+	m.refundWorker.Stop()
+}
+
 func (m *Module) OutboxHandlers() map[string]outbox.Handler {
 	return map[string]outbox.Handler{
-		outbox.TopicPaymentCloseProvider:  m.closeHandler,
-		outbox.TopicPaymentRefundProvider: m.refundHandler,
+		outbox.TopicPaymentCloseProvider: m.closeHandler,
 	}
 }
 
@@ -159,6 +203,18 @@ func (c Config) withDefaults() Config {
 	c.ReturnURLBase = strings.TrimRight(strings.TrimSpace(c.ReturnURLBase), "/")
 	if c.WebhookTolerance <= 0 {
 		c.WebhookTolerance = defaultWebhookTolerance
+	}
+	if c.ReconciliationInterval <= 0 {
+		c.ReconciliationInterval = defaultReconciliationInterval
+	}
+	if c.ReconciliationBatch <= 0 {
+		c.ReconciliationBatch = defaultReconciliationBatch
+	}
+	if c.RefundInterval <= 0 {
+		c.RefundInterval = defaultRefundInterval
+	}
+	if c.RefundBatch <= 0 {
+		c.RefundBatch = defaultRefundBatch
 	}
 	return c
 }

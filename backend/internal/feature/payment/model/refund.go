@@ -25,6 +25,8 @@ type Refund struct {
 	RefundedAt            *time.Time
 	FailedAt              *time.Time
 	LastError             *string
+	Attempts              int
+	NextAttemptAt         time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

@@ -264,6 +264,7 @@ func TestOrderCancelMapsErrors(t *testing.T) {
 	}{
 		{"not found", apperr.ErrOrderNotFound, http.StatusNotFound, apperr.ErrOrderNotFound},
 		{"cannot cancel", apperr.ErrOrderCannotCancel, http.StatusConflict, apperr.ErrOrderCannotCancel},
+		{"provider unavailable", apperr.ErrPaymentProviderUnavailable, http.StatusBadGateway, apperr.ErrPaymentProviderUnavailable},
 		{"service failure", errors.New("database is down"), http.StatusInternalServerError, apperr.ErrInternalServer},
 	}
 

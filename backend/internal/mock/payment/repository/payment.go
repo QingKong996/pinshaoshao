@@ -249,6 +249,10 @@ FOR UPDATE SKIP LOCKED`
 	return closed, nil
 }
 
+func (r *PaymentRepository) GetByMerchantOrderNo(ctx context.Context, merchantOrderNo string) (*model.Payment, error) {
+	return r.getByMerchantOrderNo(ctx, merchantOrderNo)
+}
+
 func (r *PaymentRepository) getByMerchantOrderNo(ctx context.Context, merchantOrderNo string) (*model.Payment, error) {
 	const query = `SELECT ` + paymentColumns + ` FROM mock_payment_orders WHERE merchant_order_no = $1`
 

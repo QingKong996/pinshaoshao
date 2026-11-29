@@ -76,6 +76,10 @@ func TestProviderCloseHandlerClassifiesGatewayErrors(t *testing.T) {
 			permanent: true,
 		},
 		{
+			name: "provider payment not found treated as closed",
+			err:  apperr.ErrPaymentProviderNotFound,
+		},
+		{
 			name: "provider unavailable",
 			err:  apperr.ErrPaymentProviderUnavailable,
 		},
@@ -91,6 +95,12 @@ func TestProviderCloseHandlerClassifiesGatewayErrors(t *testing.T) {
 			}
 
 			got := handler.Handle(context.Background(), outbox.Event{Payload: payload})
+			if errors.Is(tt.err, apperr.ErrPaymentProviderNotFound) {
+				if got != nil {
+					t.Fatalf("error = %v, want nil", got)
+				}
+				return
+			}
 			if !errors.Is(got, tt.err) {
 				t.Fatalf("error = %v, want %v", got, tt.err)
 			}

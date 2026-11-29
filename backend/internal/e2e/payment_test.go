@@ -304,6 +304,151 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	}
 }
 
+func TestOrderLoadReconcilesPaidPaymentWithoutWebhook(t *testing.T) {
+	resetDatabase(t)
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKU(t)
+	app := startTestApp(t, buyerID)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         1,
+		"receiver_name":    "Reconcile Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shenzhen",
+	}, http.StatusCreated, &order)
+
+	var payment paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
+		"order_id": order.ID,
+	}, http.StatusCreated, &payment)
+	var session paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/api/v1/payments/"+payment.PaymentNo+"/pay",
+		nil,
+		http.StatusOK,
+		&session,
+	)
+	if session.ProviderTransactionID == nil {
+		t.Fatalf("payment session has no provider transaction: %+v", session)
+	}
+	providerNo := *session.ProviderTransactionID
+
+	markMockPaymentPaid(t, providerNo)
+	makePaymentReconciliationDue(t, payment.PaymentNo)
+
+	var reconciled orderdto.OrderResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/orders/%d", order.ID),
+		nil,
+		http.StatusOK,
+		&reconciled,
+	)
+	if reconciled.Status != "paid" ||
+		reconciled.PaidAt == nil ||
+		len(reconciled.SubOrders) != 1 ||
+		reconciled.SubOrders[0].Status != "awaiting_shipment" {
+		t.Fatalf("reconciled order = %+v", reconciled)
+	}
+
+	var settled paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/orders/%d/payment", order.ID),
+		nil,
+		http.StatusOK,
+		&settled,
+	)
+	if settled.Status != "succeeded" ||
+		settled.ProviderTransactionID == nil ||
+		*settled.ProviderTransactionID != providerNo {
+		t.Fatalf("settled payment = %+v", settled)
+	}
+
+	var notificationCount int
+	if err := testMockPayPool.QueryRow(
+		context.Background(),
+		`SELECT COUNT(*)::int
+FROM mock_payment_notifications n
+JOIN mock_payment_orders p ON p.id = n.payment_id
+WHERE p.payment_no = $1::uuid`,
+		providerNo,
+	).Scan(&notificationCount); err != nil {
+		t.Fatalf("count mock payment notifications: %v", err)
+	}
+	if notificationCount != 0 {
+		t.Fatalf("mock payment notifications = %d, want 0", notificationCount)
+	}
+}
+
+func TestBackgroundReconciliationSettlesPaidPayment(t *testing.T) {
+	resetDatabase(t)
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKU(t)
+	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         1,
+		"receiver_name":    "Worker Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shenzhen",
+	}, http.StatusCreated, &order)
+
+	var payment paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
+		"order_id": order.ID,
+	}, http.StatusCreated, &payment)
+	var session paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/api/v1/payments/"+payment.PaymentNo+"/pay",
+		nil,
+		http.StatusOK,
+		&session,
+	)
+	if session.ProviderTransactionID == nil {
+		t.Fatalf("payment session has no provider transaction: %+v", session)
+	}
+
+	markMockPaymentPaid(t, *session.ProviderTransactionID)
+	waitFor(t, 10*time.Second, 25*time.Millisecond, func() bool {
+		makePaymentReconciliationDue(t, payment.PaymentNo)
+
+		var status string
+		if err := testPool.QueryRow(
+			context.Background(),
+			`SELECT status::text FROM orders WHERE id = $1`,
+			order.ID,
+		).Scan(&status); err != nil {
+			t.Fatalf("read reconciled order status: %v", err)
+		}
+		return status == "paid"
+	})
+
+	var paymentStatus string
+	if err := testPool.QueryRow(
+		context.Background(),
+		`SELECT status::text FROM payments WHERE payment_no = $1::uuid`,
+		payment.PaymentNo,
+	).Scan(&paymentStatus); err != nil {
+		t.Fatalf("read reconciled payment status: %v", err)
+	}
+	if paymentStatus != "succeeded" {
+		t.Fatalf("payment status = %q, want succeeded", paymentStatus)
+	}
+}
+
 func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	resetDatabase(t)
 	buyerID := insertBuyer(t)
@@ -368,8 +513,6 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	if closed.Status != "closed" {
 		t.Fatalf("closed payment = %+v", closed)
 	}
-
-	requireOutboxPublished(t, "payment.close:"+payment.PaymentNo)
 
 	var providerPayment mockpaymentdto.PaymentResponse
 	app.doJSON(
@@ -620,6 +763,207 @@ func TestLatePaymentRefundsCancelledOrder(t *testing.T) {
 	requireFrozenStock(t, skuID, 0)
 }
 
+func TestTimelyPaymentSettledAfterOrderTTLClockIsNotRefunded(t *testing.T) {
+	resetDatabase(t)
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKU(t)
+	app := startTestApp(t, buyerID)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         2,
+		"receiver_name":    "Boundary Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shenzhen",
+	}, http.StatusCreated, &order)
+
+	var payment paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
+		"order_id": order.ID,
+	}, http.StatusCreated, &payment)
+	var session paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/api/v1/payments/"+payment.PaymentNo+"/pay",
+		nil,
+		http.StatusOK,
+		&session,
+	)
+	providerNo := *session.ProviderTransactionID
+
+	var createdAt time.Time
+	if err := testPool.QueryRow(
+		context.Background(),
+		`UPDATE orders SET created_at = now() - interval '31 minutes' WHERE id = $1 RETURNING created_at`,
+		order.ID,
+	).Scan(&createdAt); err != nil {
+		t.Fatalf("backdate order: %v", err)
+	}
+	paidAt := createdAt.Add(29*time.Minute + 50*time.Second).UTC()
+	if _, err := testMockPayPool.Exec(
+		context.Background(),
+		`UPDATE mock_payment_orders
+SET status = 'paid', paid_at = $2, updated_at = $2
+WHERE payment_no = $1::uuid AND status = 'pending'`,
+		providerNo,
+		paidAt,
+	); err != nil {
+		t.Fatalf("mark mock payment paid before deadline: %v", err)
+	}
+	makePaymentReconciliationDue(t, payment.PaymentNo)
+
+	var settledOrder orderdto.OrderResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/orders/%d", order.ID),
+		nil,
+		http.StatusOK,
+		&settledOrder,
+	)
+	if settledOrder.Status != "paid" ||
+		len(settledOrder.SubOrders) != 1 ||
+		settledOrder.SubOrders[0].Status != "awaiting_shipment" {
+		t.Fatalf("order = %+v, want paid", settledOrder)
+	}
+	requireFrozenStock(t, skuID, 2)
+
+	var settledPayment paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		"/api/v1/payments/"+payment.PaymentNo,
+		nil,
+		http.StatusOK,
+		&settledPayment,
+	)
+	if settledPayment.Status != "succeeded" || settledPayment.Refund != nil {
+		t.Fatalf("payment = %+v, want succeeded without refund", settledPayment)
+	}
+}
+
+func TestCancelOrderSettlesInsteadOfCancellingWhenProviderAlreadyPaid(t *testing.T) {
+	resetDatabase(t)
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKU(t)
+	app := startTestApp(t, buyerID)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         2,
+		"receiver_name":    "Race Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shenzhen",
+	}, http.StatusCreated, &order)
+
+	var payment paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
+		"order_id": order.ID,
+	}, http.StatusCreated, &payment)
+	var session paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/api/v1/payments/"+payment.PaymentNo+"/pay",
+		nil,
+		http.StatusOK,
+		&session,
+	)
+	markMockPaymentPaid(t, *session.ProviderTransactionID)
+
+	app.doJSON(
+		t,
+		http.MethodPost,
+		fmt.Sprintf("/api/v1/orders/%d/cancel", order.ID),
+		nil,
+		http.StatusConflict,
+		nil,
+	)
+
+	var paidOrder orderdto.OrderResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/orders/%d", order.ID),
+		nil,
+		http.StatusOK,
+		&paidOrder,
+	)
+	if paidOrder.Status != "paid" {
+		t.Fatalf("order = %+v, want paid", paidOrder)
+	}
+	requireFrozenStock(t, skuID, 2)
+}
+
+func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *testing.T) {
+	resetDatabase(t)
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKU(t)
+	app := startTestApp(t, buyerID)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         1,
+		"receiver_name":    "Closed Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shenzhen",
+	}, http.StatusCreated, &order)
+
+	var payment paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
+		"order_id": order.ID,
+	}, http.StatusCreated, &payment)
+	var session paymentdto.OrderPaymentResponse
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/api/v1/payments/"+payment.PaymentNo+"/pay",
+		nil,
+		http.StatusOK,
+		&session,
+	)
+	providerNo := *session.ProviderTransactionID
+
+	// Simulate crash before provider_transaction_id was stored locally, while MockPay was closed.
+	if _, err := testPool.Exec(
+		context.Background(),
+		`UPDATE payments SET provider_transaction_id = NULL WHERE payment_no = $1::uuid`,
+		payment.PaymentNo,
+	); err != nil {
+		t.Fatalf("clear provider transaction: %v", err)
+	}
+	app.doJSON(
+		t,
+		http.MethodPost,
+		"/mockpay/api/v1/payments/"+providerNo+"/close",
+		nil,
+		http.StatusOK,
+		nil,
+	)
+	makePaymentReconciliationDue(t, payment.PaymentNo)
+
+	var cancelledOrder orderdto.OrderResponse
+	app.doJSON(
+		t,
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/orders/%d", order.ID),
+		nil,
+		http.StatusOK,
+		&cancelledOrder,
+	)
+	if cancelledOrder.Status != "cancelled" {
+		t.Fatalf("order = %+v, want cancelled after provider closed", cancelledOrder)
+	}
+	requireFrozenStock(t, skuID, 0)
+}
+
 type testApp struct {
 	serverURL          string
 	mockPayToken       string
@@ -628,6 +972,15 @@ type testApp struct {
 }
 
 func startTestApp(t *testing.T, userID int) *testApp {
+	t.Helper()
+	return startTestAppWithReconciliation(t, userID, time.Hour)
+}
+
+func startTestAppWithReconciliation(
+	t *testing.T,
+	userID int,
+	reconciliationInterval time.Duration,
+) *testApp {
 	t.Helper()
 
 	server := httptest.NewUnstartedServer(nil)
@@ -645,13 +998,17 @@ func startTestApp(t *testing.T, userID int) *testApp {
 		orderModule.PaymentLifecycle(),
 		orderModule.OrderService(),
 		paymentmodule.Config{
-			GatewayBaseURL:  baseURL,
-			WebhookSecret:   testWebhookSecret,
-			NotifyURL:       baseURL + "/api/v1/payment/webhook",
-			ReturnURLBase:   "http://127.0.0.1:4173",
-			HTTPClient:      &http.Client{Timeout: 5 * time.Second},
-			GatewayUsername: testMockUsername,
-			GatewayPassword: testMockPassword,
+			GatewayBaseURL:         baseURL,
+			WebhookSecret:          testWebhookSecret,
+			NotifyURL:              baseURL + "/api/v1/payment/webhook",
+			ReturnURLBase:          "http://127.0.0.1:4173",
+			HTTPClient:             &http.Client{Timeout: 5 * time.Second},
+			GatewayUsername:        testMockUsername,
+			GatewayPassword:        testMockPassword,
+			ReconciliationInterval: reconciliationInterval,
+			ReconciliationBatch:    10,
+			RefundInterval:         25 * time.Millisecond,
+			RefundBatch:            10,
 		},
 		outbox.NewWriter(),
 	)
@@ -659,6 +1016,8 @@ func startTestApp(t *testing.T, userID int) *testApp {
 		t.Fatalf("create payment module: %v", err)
 	}
 	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
+	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	logisticsModule, err := logisticsmodule.NewModule(
 		testPool,
 		orderModule.ShippingLifecycle(),
@@ -720,11 +1079,13 @@ func startTestApp(t *testing.T, userID int) *testApp {
 	)
 	outboxWorker.Start(workerCtx)
 	orderModule.StartBackgroundWorkers(workerCtx)
+	paymentModule.StartBackgroundWorkers(workerCtx)
 	mockPaymentModule.Start(workerCtx)
 	mockLogisticsModule.Start(workerCtx)
 	t.Cleanup(func() {
 		stopWorkers()
 		orderModule.StopBackgroundWorkers()
+		paymentModule.StopBackgroundWorkers()
 		outboxWorker.Stop()
 		mockPaymentModule.Stop()
 		mockLogisticsModule.Stop()
@@ -902,6 +1263,38 @@ func waitFor(t *testing.T, timeout time.Duration, interval time.Duration, check 
 		time.Sleep(interval)
 	}
 	t.Fatal("condition was not met before timeout")
+}
+
+func markMockPaymentPaid(t *testing.T, providerPaymentNo string) {
+	t.Helper()
+
+	tag, err := testMockPayPool.Exec(
+		context.Background(),
+		`UPDATE mock_payment_orders
+SET status = 'paid', paid_at = now(), updated_at = now()
+WHERE payment_no = $1::uuid AND status = 'pending'`,
+		providerPaymentNo,
+	)
+	if err != nil {
+		t.Fatalf("mark mock payment paid: %v", err)
+	}
+	if tag.RowsAffected() != 1 {
+		t.Fatalf("marked mock payments = %d, want 1", tag.RowsAffected())
+	}
+}
+
+func makePaymentReconciliationDue(t *testing.T, paymentNo string) {
+	t.Helper()
+
+	if _, err := testPool.Exec(
+		context.Background(),
+		`UPDATE payments
+SET reconciliation_next_at = now() - interval '1 second'
+WHERE payment_no = $1::uuid`,
+		paymentNo,
+	); err != nil {
+		t.Fatalf("make payment reconciliation due: %v", err)
+	}
 }
 
 func insertBuyer(t *testing.T) int {

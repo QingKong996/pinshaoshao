@@ -154,6 +154,7 @@ func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
 	api := r.Group("/mockpay/api/v1/payments")
 	api.Use(authMiddleware)
 	api.POST("", m.paymentHandler.Create)
+	api.GET("/by-merchant-order/:merchantOrderNo", m.paymentHandler.GetByMerchantOrderNo)
 	api.GET("/:paymentNo", m.paymentHandler.Get)
 	api.POST("/:paymentNo/close", m.paymentHandler.Close)
 	api.POST("/:paymentNo/refunds", m.refundHandler.Refund)
