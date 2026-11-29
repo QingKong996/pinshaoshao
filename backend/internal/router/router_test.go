@@ -159,11 +159,10 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("create payment module: %v", err)
 	}
 	cancellationService := cancellation.NewService(
-		orderModule.CancellationStore(),
-		inventoryModule.Reservation(),
+		orderModule.CancellationOrderPort(),
+		inventoryModule.CancellationReservation(),
 		paymentModule.PaymentCloser(),
 		paymentModule.PaymentProviderCloser(),
-		outbox.NewWriter(),
 		database.NewTransactor(nil),
 	)
 	orderModule.SetCancellation(cancellationService)

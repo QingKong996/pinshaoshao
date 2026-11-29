@@ -7,13 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/delivery"
 	"pinshaoshao/internal/feature/cart/checkoutport"
 	"pinshaoshao/internal/feature/inventory"
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
-	inventorymodel "pinshaoshao/internal/feature/inventory/model"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	"sort"
@@ -122,14 +121,19 @@ type CreateDirectOrderInput struct {
 }
 
 type OrderService struct {
-	orderRepository OrderRepository
-	checkout        checkoutport.Checkout
-	reservation     inventory.Reservation
-	transactor      Transactor
+	orderRepository   OrderRepository
+	checkout          checkoutport.Checkout
+	reservation       inventory.Reservation
+	transactor        Transactor
+	paymentReconciler PaymentReconciler
 }
 
 type Transactor interface {
 	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
+}
+
+type PaymentReconciler interface {
+	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
 }
 
 func NewOrderService(
@@ -144,6 +148,10 @@ func NewOrderService(
 		reservation:     reservation,
 		transactor:      transactor,
 	}
+}
+
+func (s *OrderService) SetPaymentReconciler(reconciler PaymentReconciler) {
+	s.paymentReconciler = reconciler
 }
 
 func (s *OrderService) Create(ctx context.Context, userID int, input CreateOrderInput) (*model.Order, error) {
@@ -339,9 +347,9 @@ func (s *OrderService) freeze(
 	db database.DBTX,
 	quantities map[int]int,
 ) error {
-	items := make([]inventorymodel.ReservationItem, 0, len(quantities))
+	items := make([]inventory.ReservationItem, 0, len(quantities))
 	for skuID, quantity := range quantities {
-		items = append(items, inventorymodel.ReservationItem{
+		items = append(items, inventory.ReservationItem{
 			SKUID:    skuID,
 			Quantity: quantity,
 		})
@@ -351,9 +359,9 @@ func (s *OrderService) freeze(
 	})
 	if err := s.reservation.Freeze(ctx, db, items); err != nil {
 		switch {
-		case errors.Is(err, inventoryapperr.ErrInsufficientStock):
+		case errors.Is(err, inventory.ErrInsufficientStock):
 			return apperr.ErrInsufficientStock
-		case errors.Is(err, inventoryapperr.ErrInventoryItemNotFound):
+		case errors.Is(err, inventory.ErrInventoryItemNotFound):
 			return apperr.ErrProductUnavailable
 		default:
 			return err
@@ -384,7 +392,22 @@ func (s *OrderService) Get(ctx context.Context, userID int, orderID int) (*model
 	if err != nil {
 		return nil, fmt.Errorf("service.GetOrder: %w", err)
 	}
-	return order, nil
+	if order.Status != model.OrderStatusPendingPayment || s.paymentReconciler == nil {
+		return order, nil
+	}
+	changed, err := s.paymentReconciler.ReconcileOrder(ctx, userID, orderID)
+	if err != nil {
+		slog.WarnContext(ctx, "reconcile order payment", "order_id", orderID, "error", err)
+		return order, nil
+	}
+	if !changed {
+		return order, nil
+	}
+	reloaded, err := s.orderRepository.Get(ctx, userID, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("service.GetOrder: %w", err)
+	}
+	return reloaded, nil
 }
 
 func normalizeOrderListFilter(filter model.OrderListFilter) (model.OrderListFilter, error) {

@@ -2,6 +2,7 @@ package paymentport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -25,25 +26,7 @@ type Order struct {
 	Expired          bool
 }
 
-type ProviderCloseOutcome int
-
-const (
-	ProviderCloseNotNeeded ProviderCloseOutcome = iota
-	ProviderCloseConfirmed
-	ProviderCloseAlreadyPaid
-	ProviderCloseUnconfirmed
-	ProviderPaymentPendingSettlement
-)
-
-type CloseResult struct {
-	PaymentID               int64
-	PaymentNo               string
-	ProviderTransactionID   *string
-	ProviderCreateAttempted bool
-	Closed                  bool
-	Transitioned            bool
-	AlreadySettled          bool
-}
+var ErrOrderNotFound = errors.New("order not found")
 
 type OrderExpiredError struct {
 	OrderID int

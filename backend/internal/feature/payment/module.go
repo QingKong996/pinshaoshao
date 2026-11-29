@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/order/paymentport"
 	paymentcontroller "pinshaoshao/internal/feature/payment/controller"
@@ -100,15 +101,6 @@ type Module struct {
 	opsToken               string
 }
 
-type PaymentCloser interface {
-	CloseForOrder(ctx context.Context, db database.DBTX, orderID int, providerConfirmed bool) (*paymentport.CloseResult, error)
-}
-
-type PaymentProviderCloser interface {
-	CloseProviderForUserOrder(ctx context.Context, userID int, orderID int) (paymentport.ProviderCloseOutcome, error)
-	CloseProviderForOrder(ctx context.Context, orderID int) (paymentport.ProviderCloseOutcome, error)
-}
-
 type PaymentReconciler interface {
 	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
 }
@@ -182,11 +174,11 @@ func NewModule(
 	}, nil
 }
 
-func (m *Module) PaymentCloser() PaymentCloser {
+func (m *Module) PaymentCloser() cancelport.PaymentCloser {
 	return m.paymentService
 }
 
-func (m *Module) PaymentProviderCloser() PaymentProviderCloser {
+func (m *Module) PaymentProviderCloser() cancelport.PaymentProviderCloser {
 	return m.paymentService
 }
 

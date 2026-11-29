@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
@@ -28,6 +29,7 @@ import (
 	"pinshaoshao/internal/router"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -40,6 +42,7 @@ const (
 	serverReadTimeout       = 15 * time.Second
 	serverWriteTimeout      = 30 * time.Second
 	serverIdleTimeout       = 60 * time.Second
+	serverShutdownTimeout   = 10 * time.Second
 )
 
 // @title                      pinshaoshao API
@@ -58,6 +61,12 @@ func main() {
 		5*time.Second,
 	)
 	defer cancel()
+	appCtx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fatal("load .env file", "error", err)
@@ -178,11 +187,10 @@ func main() {
 		fatal("create payment module", "error", err)
 	}
 	cancellationService := cancellation.NewService(
-		orderModule.CancellationStore(),
-		inventoryModule.Reservation(),
+		orderModule.CancellationOrderPort(),
+		inventoryModule.CancellationReservation(),
 		paymentModule.PaymentCloser(),
 		paymentModule.PaymentProviderCloser(),
-		outboxWriter,
 		database.NewTransactor(pool),
 	)
 	orderModule.SetCancellation(cancellationService)
@@ -213,9 +221,9 @@ func main() {
 		if err := mockLogisticsModule.BootstrapAuth(ctx); err != nil {
 			fatal("bootstrap mock logistics auth", "error", err)
 		}
-		mockPaymentModule.Start(context.Background())
+		mockPaymentModule.Start(appCtx)
 		defer mockPaymentModule.Stop()
-		mockLogisticsModule.Start(context.Background())
+		mockLogisticsModule.Start(appCtx)
 		defer mockLogisticsModule.Stop()
 	}
 
@@ -224,11 +232,11 @@ func main() {
 		paymentModule.OutboxHandlers(),
 		outbox.WorkerConfig{},
 	)
-	outboxWorker.Start(context.Background())
+	outboxWorker.Start(appCtx)
 	defer outboxWorker.Stop()
-	cancellationWorker.Start(context.Background())
+	cancellationWorker.Start(appCtx)
 	defer cancellationWorker.Stop()
-	paymentModule.StartBackgroundWorkers(context.Background())
+	paymentModule.StartBackgroundWorkers(appCtx)
 	defer paymentModule.StopBackgroundWorkers()
 
 	modules := router.Modules{
@@ -267,8 +275,32 @@ func main() {
 		WriteTimeout:      serverWriteTimeout,
 		IdleTimeout:       serverIdleTimeout,
 	}
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fatal("run server", "error", err)
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fatal("run server", "error", err)
+		}
+	case <-appCtx.Done():
+		shutdownCtx, shutdownCancel := context.WithTimeout(
+			context.Background(),
+			serverShutdownTimeout,
+		)
+		defer shutdownCancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			slog.Error("shutdown server", "error", err)
+			if closeErr := server.Close(); closeErr != nil &&
+				!errors.Is(closeErr, http.ErrServerClosed) {
+				slog.Error("close server", "error", closeErr)
+			}
+		}
+		if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("run server", "error", err)
+		}
 	}
 }
 

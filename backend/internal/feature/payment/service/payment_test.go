@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
-	orderapperr "pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
@@ -41,6 +41,7 @@ type repositoryStub struct {
 	markProviderCreateAttempt  func(context.Context, database.DBTX, int64, time.Time) error
 	setProviderTransaction     func(context.Context, string, string) error
 	enqueueProviderClose       func(context.Context, string, string) error
+	enqueueProviderCloseTx     func(context.Context, database.DBTX, int64, string, string) error
 	savePaid                   func(context.Context, database.DBTX, *model.Payment) error
 	ensureCancelledRefund      func(context.Context, database.DBTX, *model.Payment) (*model.Refund, error)
 	enqueueDuplicateRefund     func(context.Context, database.DBTX, model.DuplicateRefund) error
@@ -145,6 +146,25 @@ func (s *repositoryStub) EnqueueProviderClose(
 		return nil
 	}
 	return s.enqueueProviderClose(ctx, paymentNo, providerTransactionID)
+}
+
+func (s *repositoryStub) EnqueueProviderCloseTx(
+	ctx context.Context,
+	db database.DBTX,
+	paymentID int64,
+	paymentNo string,
+	providerTransactionID string,
+) error {
+	if s.enqueueProviderCloseTx == nil {
+		return nil
+	}
+	return s.enqueueProviderCloseTx(
+		ctx,
+		db,
+		paymentID,
+		paymentNo,
+		providerTransactionID,
+	)
 }
 
 func (s *repositoryStub) SavePaid(
@@ -885,7 +905,7 @@ func TestPaymentServiceCloseMapsOrderCancellationConflict(t *testing.T) {
 		noopTransactor{},
 		service.Config{
 			OrderCanceller: orderCancellerStub{cancel: func(context.Context, int, int) error {
-				return orderapperr.ErrOrderCannotCancel
+				return cancelport.ErrOrderCannotCancel
 			}},
 		},
 	)
@@ -896,7 +916,7 @@ func TestPaymentServiceCloseMapsOrderCancellationConflict(t *testing.T) {
 	}
 }
 
-func TestPaymentServiceCloseForOrder(t *testing.T) {
+func TestPaymentServiceCloseForCancellation(t *testing.T) {
 	providerNo := testProviderNo
 	payment := &model.Payment{
 		ID:                    1,
@@ -906,6 +926,7 @@ func TestPaymentServiceCloseForOrder(t *testing.T) {
 		ProviderTransactionID: &providerNo,
 	}
 	saveCalls := 0
+	enqueueCalls := 0
 	repository := &repositoryStub{
 		getByOrderForUpdate: func(context.Context, database.DBTX, int) (*model.Payment, error) {
 			return payment, nil
@@ -922,6 +943,25 @@ func TestPaymentServiceCloseForOrder(t *testing.T) {
 			}
 			return nil
 		},
+		enqueueProviderCloseTx: func(
+			_ context.Context,
+			_ database.DBTX,
+			paymentID int64,
+			paymentNo string,
+			providerTransactionID string,
+		) error {
+			enqueueCalls++
+			if paymentID != 1 || paymentNo != testPaymentNo ||
+				providerTransactionID != providerNo {
+				t.Fatalf(
+					"close event = %d/%s/%s",
+					paymentID,
+					paymentNo,
+					providerTransactionID,
+				)
+			}
+			return nil
+		},
 	}
 	paymentService := service.NewPaymentService(
 		repository,
@@ -929,16 +969,26 @@ func TestPaymentServiceCloseForOrder(t *testing.T) {
 		service.Config{},
 	)
 
-	result, err := paymentService.CloseForOrder(context.Background(), nil, 7, false)
+	result, err := paymentService.CloseForCancellation(
+		context.Background(),
+		nil,
+		7,
+		cancelport.CloseModeNormal,
+	)
 	if err != nil {
 		t.Fatalf("close payment for order: %v", err)
 	}
 	if result == nil ||
-		!result.Closed ||
 		!result.Transitioned ||
-		result.PaymentNo != testPaymentNo ||
-		saveCalls != 1 {
-		t.Fatalf("result/save calls = %+v/%d", result, saveCalls)
+		!result.ProviderCloseRequired ||
+		saveCalls != 1 ||
+		enqueueCalls != 1 {
+		t.Fatalf(
+			"result/save/enqueue calls = %+v/%d/%d",
+			result,
+			saveCalls,
+			enqueueCalls,
+		)
 	}
 }
 
@@ -1141,7 +1191,7 @@ func TestPaymentServiceCloseProviderSettlesPaidConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("close provider: %v", err)
 	}
-	if outcome != paymentport.ProviderCloseAlreadyPaid {
+	if outcome != cancelport.ProviderCloseAlreadyPaid {
 		t.Fatalf("outcome = %v, want AlreadyPaid", outcome)
 	}
 }

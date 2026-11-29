@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory"
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/model"
 	"strings"
@@ -167,7 +166,7 @@ func (s *ProductService) Delete(ctx context.Context, shopID int, productID int) 
 			return err
 		}
 		if err := s.inventory.DeleteEmptyForProduct(ctx, db, productID); err != nil {
-			if errors.Is(err, inventoryapperr.ErrInventoryNotEmpty) {
+			if errors.Is(err, inventory.ErrInventoryNotEmpty) {
 				return apperr.ErrProductHasInventory
 			}
 			return err
