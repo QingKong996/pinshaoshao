@@ -9,98 +9,83 @@ import (
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/order/apperr"
 	ordermodel "pinshaoshao/internal/feature/order/model"
-	"pinshaoshao/internal/feature/order/paymentport"
 
 	"github.com/jackc/pgx/v5"
 )
 
-type PaymentLifecycle struct{}
-
-func NewPaymentLifecycle() *PaymentLifecycle {
-	return &PaymentLifecycle{}
-}
-
-func (l *PaymentLifecycle) LockForPayment(
+func (r *OrderRepository) LockPaymentTarget(
 	ctx context.Context,
 	db database.DBTX,
 	userID int,
 	orderID int,
-) (*paymentport.Order, error) {
-	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at,
-       created_at <= now() - make_interval(secs => $3) AS expired
+) (*ordermodel.PaymentTarget, error) {
+	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at
 FROM orders
 WHERE id = $1 AND user_id = $2
 FOR UPDATE`
+	return scanPaymentTarget(db.QueryRow(ctx, query, orderID, userID))
+}
 
-	var result paymentport.Order
+func (r *OrderRepository) LockSettlementTarget(
+	ctx context.Context,
+	db database.DBTX,
+	orderID int,
+) (*ordermodel.PaymentTarget, error) {
+	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at
+FROM orders
+WHERE id = $1
+FOR UPDATE`
+	return scanPaymentTarget(db.QueryRow(ctx, query, orderID))
+}
+
+func scanPaymentTarget(row pgx.Row) (*ordermodel.PaymentTarget, error) {
+	var target ordermodel.PaymentTarget
 	var status string
-	var createdAt time.Time
-	if err := db.QueryRow(ctx, query, orderID, userID, ordermodel.PendingPaymentTTL.Seconds()).Scan(
-		&result.ID,
-		&result.UserID,
+	if err := row.Scan(
+		&target.OrderID,
+		&target.UserID,
 		&status,
-		&result.TotalAmountCents,
-		&createdAt,
-		&result.Expired,
+		&target.TotalAmountCents,
+		&target.CreatedAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperr.ErrOrderNotFound
 		}
-		return nil, fmt.Errorf("lock order for payment: %w", err)
+		return nil, fmt.Errorf("load payment target: %w", err)
 	}
-	result.Status = paymentport.OrderStatus(status)
-	result.ExpiresAt = createdAt.Add(ordermodel.PendingPaymentTTL)
-	return &result, nil
+	target.Status = ordermodel.OrderStatus(status)
+	return &target, nil
 }
 
-func (l *PaymentLifecycle) SettlePayment(
+func (r *OrderRepository) MarkPaid(
 	ctx context.Context,
 	db database.DBTX,
 	orderID int,
 	paidAt time.Time,
-) (paymentport.OrderStatus, error) {
-	const lockQuery = `SELECT status::text,
-       $2 > created_at + make_interval(secs => $3) AS expired
-FROM orders
-WHERE id = $1
-FOR UPDATE`
-
-	paidAt = paidAt.UTC()
-	var status string
-	var expired bool
-	if err := db.QueryRow(
-		ctx,
-		lockQuery,
-		orderID,
-		paidAt,
-		ordermodel.PendingPaymentTTL.Seconds(),
-	).Scan(&status, &expired); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", apperr.ErrOrderNotFound
-		}
-		return "", fmt.Errorf("lock order for settlement: %w", err)
-	}
-	current := paymentport.OrderStatus(status)
-	if current != paymentport.OrderStatusPendingPayment {
-		return current, nil
-	}
-	if expired {
-		return "", &paymentport.OrderExpiredError{OrderID: orderID}
-	}
-
-	if _, err := db.Exec(ctx, `
+) error {
+	tag, err := db.Exec(ctx, `
 UPDATE orders
 SET status = 'paid', paid_at = $2, updated_at = now()
-WHERE id = $1`, orderID, paidAt); err != nil {
-		return "", fmt.Errorf("mark order paid: %w", err)
+WHERE id = $1 AND status = 'pending_payment'`, orderID, paidAt.UTC())
+	if err != nil {
+		return fmt.Errorf("mark order paid: %w", err)
 	}
+	if tag.RowsAffected() != 1 {
+		return apperr.ErrOrderStateInvalid
+	}
+	return nil
+}
+
+func (r *OrderRepository) MarkSubOrdersAwaitingShipment(
+	ctx context.Context,
+	db database.DBTX,
+	orderID int,
+) error {
 	if _, err := db.Exec(ctx, `
 UPDATE sub_orders
 SET status = 'awaiting_shipment', updated_at = now()
 WHERE order_id = $1 AND status = 'pending_payment'`, orderID); err != nil {
-		return "", fmt.Errorf("mark sub-orders awaiting shipment: %w", err)
+		return fmt.Errorf("mark sub-orders awaiting shipment: %w", err)
 	}
-	return paymentport.OrderStatusPaid, nil
+	return nil
 }
-
-var _ paymentport.Lifecycle = (*PaymentLifecycle)(nil)

@@ -188,15 +188,8 @@ WHERE so.id = $1 AND so.shop_id = $2`
 		}
 		return nil, fmt.Errorf("repository.GetMerchantReceiver: %w", err)
 	}
-
-	switch model.SubOrderStatus(status) {
-	case model.SubOrderStatusAwaitingShipment,
-		model.SubOrderStatusShipped,
-		model.SubOrderStatusCompleted:
-		return &receiver, nil
-	default:
-		return nil, apperr.ErrReceiverUnavailable
-	}
+	receiver.Status = model.SubOrderStatus(status)
+	return &receiver, nil
 }
 
 func merchantOrderFilter(shopID int, filter model.MerchantOrderListFilter) (string, []any) {

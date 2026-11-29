@@ -143,12 +143,17 @@ func NewModule(
 	}
 
 	refundRepository := paymentrepository.NewRefundRepository(pool)
-	paymentRepository := paymentrepository.NewPaymentRepository(pool, orders, refundRepository, outboxWriter)
-	paymentService := paymentservice.NewPaymentService(paymentRepository, paymentservice.Config{
-		NotifyURL:     config.NotifyURL,
-		ReturnURLBase: config.ReturnURLBase,
-		Gateway:       gateway,
-	})
+	paymentRepository := paymentrepository.NewPaymentRepository(pool, refundRepository, outboxWriter)
+	paymentService := paymentservice.NewPaymentService(
+		paymentRepository,
+		database.NewTransactor(pool),
+		paymentservice.Config{
+			NotifyURL:     config.NotifyURL,
+			ReturnURLBase: config.ReturnURLBase,
+			Gateway:       gateway,
+			Orders:        orders,
+		},
+	)
 	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
 	operationsService := paymentservice.NewOperationsService(paymentRepository)
 	return &Module{
@@ -178,7 +183,7 @@ func NewModule(
 }
 
 func (m *Module) PaymentCloser() PaymentCloser {
-	return m.paymentRepository
+	return m.paymentService
 }
 
 func (m *Module) PaymentProviderCloser() PaymentProviderCloser {

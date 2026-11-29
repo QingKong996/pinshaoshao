@@ -155,7 +155,11 @@ func main() {
 	addressModule := addressmodule.NewModule(pool)
 	feedModule := feedmodule.NewModule(pool)
 	outboxWriter := outbox.NewWriter()
-	orderModule := ordermodule.NewModule(pool, inventoryModule.Reservation())
+	orderModule := ordermodule.NewModule(
+		pool,
+		cartModule.Checkout(),
+		inventoryModule.Reservation(),
+	)
 	logisticsModule, err := logisticsmodule.NewModule(
 		pool,
 		orderModule.ShippingLifecycle(),
@@ -174,7 +178,7 @@ func main() {
 		fatal("create payment module", "error", err)
 	}
 	cancellationService := cancellation.NewService(
-		orderModule.OrderRepository(),
+		orderModule.CancellationStore(),
 		inventoryModule.Reservation(),
 		paymentModule.PaymentCloser(),
 		paymentModule.PaymentProviderCloser(),

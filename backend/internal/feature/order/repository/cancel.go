@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/order/apperr"
@@ -33,14 +34,15 @@ func (r *OrderRepository) LockDueForCancel(
 	ctx context.Context,
 	db database.DBTX,
 	orderID int,
+	dueBefore time.Time,
 ) (*model.CancelTarget, error) {
 	const query = `SELECT id, user_id, status::text
 FROM orders
 WHERE id = $1
   AND status = 'pending_payment'
-  AND created_at <= now() - make_interval(secs => $2)
+  AND created_at <= $2
 FOR UPDATE`
-	target, err := lockCancelTarget(ctx, db, query, orderID, model.PendingPaymentTTL.Seconds())
+	target, err := lockCancelTarget(ctx, db, query, orderID, dueBefore.UTC())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -140,7 +142,11 @@ func (r *OrderRepository) Load(
 	return loadOrder(ctx, db, userID, orderID)
 }
 
-func (r *OrderRepository) ListDueOrderIDs(ctx context.Context, limit int) ([]int, error) {
+func (r *OrderRepository) ListDueOrderIDs(
+	ctx context.Context,
+	dueBefore time.Time,
+	limit int,
+) ([]int, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -148,10 +154,10 @@ func (r *OrderRepository) ListDueOrderIDs(ctx context.Context, limit int) ([]int
 	const query = `SELECT id
 FROM orders
 WHERE status = 'pending_payment'
-  AND created_at <= now() - make_interval(secs => $2)
+  AND created_at <= $2
 ORDER BY created_at, id
 LIMIT $1`
-	rows, err := r.pool.Query(ctx, query, limit, model.PendingPaymentTTL.Seconds())
+	rows, err := r.pool.Query(ctx, query, limit, dueBefore.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("list due orders: %w", err)
 	}

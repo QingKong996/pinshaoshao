@@ -129,6 +129,21 @@ type Callback struct {
 	OccurredAt         time.Time
 }
 
+func (s *Shipment) ApplyCallback(callback Callback, now time.Time) {
+	if callback.Status.Rank() >= s.Status.Rank() {
+		s.Status = callback.Status
+		s.CurrentLocation = callback.Location
+	}
+	if callback.ProviderTrackingNo != "" {
+		s.ProviderTrackingNo = callback.ProviderTrackingNo
+	}
+	if callback.Status.IsDelivered() && s.DeliveredAt == nil {
+		deliveredAt := callback.OccurredAt
+		s.DeliveredAt = &deliveredAt
+	}
+	s.UpdatedAt = now.UTC()
+}
+
 type ProviderShipmentRequest struct {
 	MerchantOrderNo string
 	ItemSummary     string

@@ -11,6 +11,7 @@ package mocks
 
 import (
 	context "context"
+	database "pinshaoshao/internal/database"
 	model "pinshaoshao/internal/feature/shop/model"
 	reflect "reflect"
 
@@ -42,31 +43,31 @@ func (m *MockShopRepository) EXPECT() *MockShopRepositoryMockRecorder {
 }
 
 // CreateSession mocks base method.
-func (m *MockShopRepository) CreateSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error {
+func (m *MockShopRepository) CreateSession(ctx context.Context, db database.DBTX, shop *model.Shop, tokenHash []byte) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateSession", ctx, shop, tokenHash)
+	ret := m.ctrl.Call(m, "CreateSession", ctx, db, shop, tokenHash)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // CreateSession indicates an expected call of CreateSession.
-func (mr *MockShopRepositoryMockRecorder) CreateSession(ctx, shop, tokenHash any) *gomock.Call {
+func (mr *MockShopRepositoryMockRecorder) CreateSession(ctx, db, shop, tokenHash any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSession", reflect.TypeOf((*MockShopRepository)(nil).CreateSession), ctx, shop, tokenHash)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateSession", reflect.TypeOf((*MockShopRepository)(nil).CreateSession), ctx, db, shop, tokenHash)
 }
 
-// CreateShopWithSession mocks base method.
-func (m *MockShopRepository) CreateShopWithSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error {
+// CreateShop mocks base method.
+func (m *MockShopRepository) CreateShop(ctx context.Context, db database.DBTX, shop *model.Shop) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateShopWithSession", ctx, shop, tokenHash)
+	ret := m.ctrl.Call(m, "CreateShop", ctx, db, shop)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// CreateShopWithSession indicates an expected call of CreateShopWithSession.
-func (mr *MockShopRepositoryMockRecorder) CreateShopWithSession(ctx, shop, tokenHash any) *gomock.Call {
+// CreateShop indicates an expected call of CreateShop.
+func (mr *MockShopRepositoryMockRecorder) CreateShop(ctx, db, shop any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateShopWithSession", reflect.TypeOf((*MockShopRepository)(nil).CreateShopWithSession), ctx, shop, tokenHash)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateShop", reflect.TypeOf((*MockShopRepository)(nil).CreateShop), ctx, db, shop)
 }
 
 // DeleteSessionByTokenHash mocks base method.
@@ -141,4 +142,42 @@ func (m *MockShopRepository) UpdateShopProfile(ctx context.Context, shop *model.
 func (mr *MockShopRepositoryMockRecorder) UpdateShopProfile(ctx, shop any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateShopProfile", reflect.TypeOf((*MockShopRepository)(nil).UpdateShopProfile), ctx, shop)
+}
+
+// MockTransactor is a mock of Transactor interface.
+type MockTransactor struct {
+	ctrl     *gomock.Controller
+	recorder *MockTransactorMockRecorder
+	isgomock struct{}
+}
+
+// MockTransactorMockRecorder is the mock recorder for MockTransactor.
+type MockTransactorMockRecorder struct {
+	mock *MockTransactor
+}
+
+// NewMockTransactor creates a new mock instance.
+func NewMockTransactor(ctrl *gomock.Controller) *MockTransactor {
+	mock := &MockTransactor{ctrl: ctrl}
+	mock.recorder = &MockTransactorMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTransactor) EXPECT() *MockTransactorMockRecorder {
+	return m.recorder
+}
+
+// WithinTx mocks base method.
+func (m *MockTransactor) WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithinTx", ctx, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithinTx indicates an expected call of WithinTx.
+func (mr *MockTransactorMockRecorder) WithinTx(ctx, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithinTx", reflect.TypeOf((*MockTransactor)(nil).WithinTx), ctx, fn)
 }

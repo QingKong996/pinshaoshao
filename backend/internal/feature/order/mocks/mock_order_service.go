@@ -42,21 +42,6 @@ func (m *MockOrderService) EXPECT() *MockOrderServiceMockRecorder {
 	return m.recorder
 }
 
-// Cancel mocks base method.
-func (m *MockOrderService) Cancel(ctx context.Context, userID, orderID int) (*model.Order, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Cancel", ctx, userID, orderID)
-	ret0, _ := ret[0].(*model.Order)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Cancel indicates an expected call of Cancel.
-func (mr *MockOrderServiceMockRecorder) Cancel(ctx, userID, orderID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockOrderService)(nil).Cancel), ctx, userID, orderID)
-}
-
 // Create mocks base method.
 func (m *MockOrderService) Create(ctx context.Context, userID int, input service.CreateOrderInput) (*model.Order, error) {
 	m.ctrl.T.Helper()
@@ -160,4 +145,82 @@ func (m *MockOrderService) ListMerchant(ctx context.Context, shopID int, filter 
 func (mr *MockOrderServiceMockRecorder) ListMerchant(ctx, shopID, filter any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListMerchant", reflect.TypeOf((*MockOrderService)(nil).ListMerchant), ctx, shopID, filter)
+}
+
+// MockOrderCanceller is a mock of OrderCanceller interface.
+type MockOrderCanceller struct {
+	ctrl     *gomock.Controller
+	recorder *MockOrderCancellerMockRecorder
+	isgomock struct{}
+}
+
+// MockOrderCancellerMockRecorder is the mock recorder for MockOrderCanceller.
+type MockOrderCancellerMockRecorder struct {
+	mock *MockOrderCanceller
+}
+
+// NewMockOrderCanceller creates a new mock instance.
+func NewMockOrderCanceller(ctrl *gomock.Controller) *MockOrderCanceller {
+	mock := &MockOrderCanceller{ctrl: ctrl}
+	mock.recorder = &MockOrderCancellerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockOrderCanceller) EXPECT() *MockOrderCancellerMockRecorder {
+	return m.recorder
+}
+
+// Cancel mocks base method.
+func (m *MockOrderCanceller) Cancel(ctx context.Context, userID, orderID int) (*model.Order, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Cancel", ctx, userID, orderID)
+	ret0, _ := ret[0].(*model.Order)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Cancel indicates an expected call of Cancel.
+func (mr *MockOrderCancellerMockRecorder) Cancel(ctx, userID, orderID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockOrderCanceller)(nil).Cancel), ctx, userID, orderID)
+}
+
+// MockPaymentReconciler is a mock of PaymentReconciler interface.
+type MockPaymentReconciler struct {
+	ctrl     *gomock.Controller
+	recorder *MockPaymentReconcilerMockRecorder
+	isgomock struct{}
+}
+
+// MockPaymentReconcilerMockRecorder is the mock recorder for MockPaymentReconciler.
+type MockPaymentReconcilerMockRecorder struct {
+	mock *MockPaymentReconciler
+}
+
+// NewMockPaymentReconciler creates a new mock instance.
+func NewMockPaymentReconciler(ctrl *gomock.Controller) *MockPaymentReconciler {
+	mock := &MockPaymentReconciler{ctrl: ctrl}
+	mock.recorder = &MockPaymentReconcilerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockPaymentReconciler) EXPECT() *MockPaymentReconcilerMockRecorder {
+	return m.recorder
+}
+
+// ReconcileOrder mocks base method.
+func (m *MockPaymentReconciler) ReconcileOrder(ctx context.Context, userID, orderID int) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReconcileOrder", ctx, userID, orderID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReconcileOrder indicates an expected call of ReconcileOrder.
+func (mr *MockPaymentReconcilerMockRecorder) ReconcileOrder(ctx, userID, orderID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReconcileOrder", reflect.TypeOf((*MockPaymentReconciler)(nil).ReconcileOrder), ctx, userID, orderID)
 }

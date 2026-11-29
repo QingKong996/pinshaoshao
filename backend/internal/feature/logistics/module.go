@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/logistics/controller"
 	"pinshaoshao/internal/feature/logistics/gateway/mocklogistics"
 	"pinshaoshao/internal/feature/logistics/repository"
@@ -98,10 +99,11 @@ func NewModule(
 	if err != nil {
 		return nil, err
 	}
-	shipmentRepository := repository.NewShipmentRepository(pool, orders)
+	shipmentRepository := repository.NewShipmentRepository(pool)
 	shipmentService := service.NewShipmentService(
 		shipmentRepository,
 		orders,
+		database.NewTransactor(pool),
 		service.Config{
 			NotifyURL: config.NotifyURL,
 			Gateway:   gateway,

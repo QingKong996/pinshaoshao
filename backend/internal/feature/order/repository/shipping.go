@@ -8,137 +8,28 @@ import (
 	"time"
 
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/inventory"
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
-	inventorymodel "pinshaoshao/internal/feature/inventory/model"
 	"pinshaoshao/internal/feature/order/apperr"
-	"pinshaoshao/internal/feature/order/shippingport"
+	ordermodel "pinshaoshao/internal/feature/order/model"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const maxShipmentItemSummaryLen = 200
-
-type ShippingLifecycle struct {
-	pool        *pgxpool.Pool
-	reservation inventory.Reservation
-}
-
-func NewShippingLifecycle(pool *pgxpool.Pool, reservation inventory.Reservation) *ShippingLifecycle {
-	return &ShippingLifecycle{pool: pool, reservation: reservation}
-}
-
-func (r *ShippingLifecycle) GetShipmentTarget(
+func (r *OrderRepository) GetShippingTarget(
 	ctx context.Context,
 	shopID int,
 	subOrderID int,
-) (*shippingport.Target, error) {
-	target, err := loadShippingTarget(ctx, r.pool, shopID, subOrderID, false)
-	if err != nil {
-		return nil, fmt.Errorf("repository.GetShipmentTarget: %w", err)
-	}
-	return target, nil
+) (*ordermodel.ShipmentTarget, error) {
+	return loadShippingTarget(ctx, r.pool, shopID, subOrderID, false)
 }
 
-func (r *ShippingLifecycle) LockOrder(ctx context.Context, db database.DBTX, orderID int) error {
-	if err := lockOrder(ctx, db, orderID); err != nil {
-		return fmt.Errorf("repository.LockOrder: %w", err)
-	}
-	return nil
-}
-
-func (r *ShippingLifecycle) ShipSubOrder(
+func (r *OrderRepository) LoadShippingTarget(
 	ctx context.Context,
 	db database.DBTX,
 	shopID int,
 	subOrderID int,
-	shippedAt time.Time,
-) (*shippingport.Target, bool, error) {
-	target, err := loadShippingTarget(ctx, db, shopID, subOrderID, false)
-	if err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-	if err := lockOrder(ctx, db, target.OrderID); err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-	target, err = loadShippingTarget(ctx, db, shopID, subOrderID, true)
-	if err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-
-	switch target.Status {
-	case "shipped", "completed":
-		return target, false, nil
-	case "awaiting_shipment":
-	default:
-		return nil, false, shippingport.ErrSubOrderNotShippable
-	}
-
-	items, err := subOrderReservationItems(ctx, db, subOrderID)
-	if err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-	if err := r.reservation.Commit(ctx, db, items); err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", mapCommitError(err))
-	}
-
-	tag, err := db.Exec(ctx, `UPDATE sub_orders
-SET status = 'shipped', updated_at = $2
-WHERE id = $1 AND status = 'awaiting_shipment'`, subOrderID, shippedAt.UTC())
-	if err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return nil, false, shippingport.ErrSubOrderNotShippable
-	}
-	if err := recalculateOrderStatus(ctx, db, target.OrderID); err != nil {
-		return nil, false, fmt.Errorf("repository.ShipSubOrder: %w", err)
-	}
-
-	target.Status = "shipped"
-	return target, true, nil
-}
-
-func (r *ShippingLifecycle) CompleteSubOrder(
-	ctx context.Context,
-	db database.DBTX,
-	subOrderID int,
-	deliveredAt time.Time,
-) error {
-	target, err := loadShippingTarget(ctx, db, 0, subOrderID, false)
-	if err != nil {
-		return fmt.Errorf("repository.CompleteSubOrder: %w", err)
-	}
-	if err := lockOrder(ctx, db, target.OrderID); err != nil {
-		return fmt.Errorf("repository.CompleteSubOrder: %w", err)
-	}
-	target, err = loadShippingTarget(ctx, db, 0, subOrderID, true)
-	if err != nil {
-		return fmt.Errorf("repository.CompleteSubOrder: %w", err)
-	}
-
-	switch target.Status {
-	case "completed":
-		return nil
-	case "shipped":
-	default:
-		return shippingport.ErrSubOrderNotShippable
-	}
-
-	tag, err := db.Exec(ctx, `UPDATE sub_orders
-SET status = 'completed', updated_at = $2
-WHERE id = $1 AND status = 'shipped'`, subOrderID, deliveredAt.UTC())
-	if err != nil {
-		return fmt.Errorf("repository.CompleteSubOrder: %w", err)
-	}
-	if tag.RowsAffected() != 1 {
-		return shippingport.ErrSubOrderNotShippable
-	}
-	if err := recalculateOrderStatus(ctx, db, target.OrderID); err != nil {
-		return fmt.Errorf("repository.CompleteSubOrder: %w", err)
-	}
-	return nil
+	forUpdate bool,
+) (*ordermodel.ShipmentTarget, error) {
+	return loadShippingTarget(ctx, db, shopID, subOrderID, forUpdate)
 }
 
 func loadShippingTarget(
@@ -147,7 +38,7 @@ func loadShippingTarget(
 	shopID int,
 	subOrderID int,
 	forUpdate bool,
-) (*shippingport.Target, error) {
+) (*ordermodel.ShipmentTarget, error) {
 	conditions := []string{"so.id = $1"}
 	args := []any{subOrderID}
 	if shopID > 0 {
@@ -165,98 +56,54 @@ WHERE ` + strings.Join(conditions, " AND ")
 FOR UPDATE OF so`
 	}
 
-	var target shippingport.Target
+	var target ordermodel.ShipmentTarget
+	var status string
 	if err := db.QueryRow(ctx, query, args...).Scan(
 		&target.SubOrderID,
 		&target.OrderID,
 		&target.UserID,
 		&target.ShopID,
 		&target.ShopName,
-		&target.Status,
+		&status,
 		&target.ReceiverName,
 		&target.ReceiverPhone,
 		&target.ShippingAddress,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, shippingport.ErrSubOrderNotFound
+			return nil, apperr.ErrOrderNotFound
 		}
 		return nil, err
 	}
+	target.Status = ordermodel.SubOrderStatus(status)
 
-	items, err := loadSubOrderItemSummary(ctx, db, subOrderID)
+	items, err := loadSubOrderItems(ctx, db, subOrderID)
 	if err != nil {
 		return nil, err
 	}
-	target.ItemSummary = items
+	target.Items = items
 	return &target, nil
 }
 
-func loadSubOrderItemSummary(
+func loadSubOrderItems(
 	ctx context.Context,
 	db database.DBTX,
 	subOrderID int,
-) (string, error) {
-	const query = `SELECT product_name, quantity
+) ([]ordermodel.ShipmentItem, error) {
+	const query = `SELECT sku_id, product_name, quantity
 FROM order_item_snapshots
 WHERE sub_order_id = $1
 ORDER BY id`
 
 	rows, err := db.Query(ctx, query, subOrderID)
 	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-
-	parts := make([]string, 0)
-	for rows.Next() {
-		var name string
-		var quantity int
-		if err := rows.Scan(&name, &quantity); err != nil {
-			return "", err
-		}
-		parts = append(parts, fmt.Sprintf("%s x%d", name, quantity))
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	if len(parts) == 0 {
-		return "", apperr.ErrOrderStateInvalid
-	}
-	return truncateSummary(strings.Join(parts, ", "), maxShipmentItemSummaryLen), nil
-}
-
-func lockOrder(ctx context.Context, db database.DBTX, orderID int) error {
-	var id int
-	if err := db.QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperr.ErrOrderNotFound
-		}
-		return err
-	}
-	return nil
-}
-
-func subOrderReservationItems(
-	ctx context.Context,
-	db database.DBTX,
-	subOrderID int,
-) ([]inventorymodel.ReservationItem, error) {
-	const query = `SELECT sku_id, SUM(quantity)::int
-FROM order_item_snapshots
-WHERE sub_order_id = $1
-GROUP BY sku_id
-ORDER BY sku_id`
-
-	rows, err := db.Query(ctx, query, subOrderID)
-	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	items := make([]inventorymodel.ReservationItem, 0)
+	items := make([]ordermodel.ShipmentItem, 0)
 	for rows.Next() {
-		var item inventorymodel.ReservationItem
-		if err := rows.Scan(&item.SKUID, &item.Quantity); err != nil {
+		var item ordermodel.ShipmentItem
+		if err := rows.Scan(&item.SKUID, &item.ProductName, &item.Quantity); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -267,7 +114,58 @@ ORDER BY sku_id`
 	return items, nil
 }
 
-func recalculateOrderStatus(ctx context.Context, db database.DBTX, orderID int) error {
+func (r *OrderRepository) LockOrder(ctx context.Context, db database.DBTX, orderID int) error {
+	var id int
+	if err := db.QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.ErrOrderNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *OrderRepository) MarkSubOrderShipped(
+	ctx context.Context,
+	db database.DBTX,
+	subOrderID int,
+	shippedAt time.Time,
+) error {
+	tag, err := db.Exec(ctx, `UPDATE sub_orders
+SET status = 'shipped', updated_at = $2
+WHERE id = $1 AND status = 'awaiting_shipment'`, subOrderID, shippedAt.UTC())
+	if err != nil {
+		return fmt.Errorf("mark sub-order shipped: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return apperr.ErrOrderStateInvalid
+	}
+	return nil
+}
+
+func (r *OrderRepository) MarkSubOrderCompleted(
+	ctx context.Context,
+	db database.DBTX,
+	subOrderID int,
+	deliveredAt time.Time,
+) error {
+	tag, err := db.Exec(ctx, `UPDATE sub_orders
+SET status = 'completed', updated_at = $2
+WHERE id = $1 AND status = 'shipped'`, subOrderID, deliveredAt.UTC())
+	if err != nil {
+		return fmt.Errorf("mark sub-order completed: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return apperr.ErrOrderStateInvalid
+	}
+	return nil
+}
+
+func (r *OrderRepository) LoadSubOrderStatusCounts(
+	ctx context.Context,
+	db database.DBTX,
+	orderID int,
+) (ordermodel.SubOrderStatusCounts, error) {
 	const query = `SELECT COUNT(*),
        COUNT(*) FILTER (WHERE status = 'pending_payment'),
        COUNT(*) FILTER (WHERE status = 'awaiting_shipment'),
@@ -277,59 +175,33 @@ func recalculateOrderStatus(ctx context.Context, db database.DBTX, orderID int) 
 FROM sub_orders
 WHERE order_id = $1`
 
-	var total, pending, awaiting, shipped, completed, cancelled int
+	var counts ordermodel.SubOrderStatusCounts
 	if err := db.QueryRow(ctx, query, orderID).Scan(
-		&total,
-		&pending,
-		&awaiting,
-		&shipped,
-		&completed,
-		&cancelled,
+		&counts.Total,
+		&counts.Pending,
+		&counts.Awaiting,
+		&counts.Shipped,
+		&counts.Completed,
+		&counts.Cancelled,
 	); err != nil {
-		return err
+		return ordermodel.SubOrderStatusCounts{}, err
 	}
-	if total == 0 {
-		return apperr.ErrOrderStateInvalid
-	}
+	return counts, nil
+}
 
-	status := ""
-	switch {
-	case completed == total:
-		status = "completed"
-	case shipped+completed == total:
-		status = "shipped"
-	case shipped+completed > 0:
-		status = "partially_shipped"
-	case awaiting == total:
-		status = "paid"
-	case cancelled == total:
-		status = "cancelled"
-	case pending == total:
-		status = "pending_payment"
-	default:
-		return apperr.ErrOrderStateInvalid
-	}
-
-	if _, err := db.Exec(ctx, `UPDATE orders SET status = $2, updated_at = now() WHERE id = $1`, orderID, status); err != nil {
-		return err
+func (r *OrderRepository) SetOrderStatus(
+	ctx context.Context,
+	db database.DBTX,
+	orderID int,
+	status ordermodel.OrderStatus,
+) error {
+	if _, err := db.Exec(
+		ctx,
+		`UPDATE orders SET status = $2::order_status, updated_at = now() WHERE id = $1`,
+		orderID,
+		status,
+	); err != nil {
+		return fmt.Errorf("update order status: %w", err)
 	}
 	return nil
 }
-
-func mapCommitError(err error) error {
-	if errors.Is(err, inventoryapperr.ErrReservationInvalid) ||
-		errors.Is(err, inventoryapperr.ErrInventoryItemNotFound) {
-		return apperr.ErrOrderStateInvalid
-	}
-	return err
-}
-
-func truncateSummary(value string, limit int) string {
-	runes := []rune(value)
-	if len(runes) <= limit {
-		return value
-	}
-	return strings.TrimSpace(string(runes[:limit]))
-}
-
-var _ shippingport.Lifecycle = (*ShippingLifecycle)(nil)

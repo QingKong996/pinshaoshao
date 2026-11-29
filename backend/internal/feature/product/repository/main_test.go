@@ -117,8 +117,12 @@ func insertShopWithUsername(t *testing.T, ctx context.Context, username, email s
 		PasswordHash: testShopPassword,
 		Email:        email,
 	}
-	if err := shoprepository.NewShopRepository(testPool).CreateShopWithSession(ctx, shop, testTokenHash(shop.Username)); err != nil {
+	repository := shoprepository.NewShopRepository(testPool)
+	if err := repository.CreateShop(ctx, testPool, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
+	}
+	if err := repository.CreateSession(ctx, testPool, shop, testTokenHash(shop.Username)); err != nil {
+		t.Fatalf("create shop session: %v", err)
 	}
 	return shop
 }
@@ -151,7 +155,7 @@ func deleteProductSKU(ctx context.Context, skuRepository *productrepository.Prod
 		if err := skuRepository.LockProduct(ctx, tx, productID); err != nil {
 			return err
 		}
-		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteEmptyForSKU(ctx, tx, productID, skuID); err != nil {
+		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForSKU(ctx, tx, skuID); err != nil {
 			return err
 		}
 		return skuRepository.DeleteProductSKU(ctx, tx, productID, skuID)
@@ -163,7 +167,7 @@ func deleteProduct(ctx context.Context, productRepository *productrepository.Pro
 		if err := productRepository.LockProduct(ctx, tx, shopID, productID); err != nil {
 			return err
 		}
-		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteEmptyForProduct(ctx, tx, productID); err != nil {
+		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForProduct(ctx, tx, productID); err != nil {
 			return err
 		}
 		return productRepository.DeleteProduct(ctx, tx, shopID, productID)

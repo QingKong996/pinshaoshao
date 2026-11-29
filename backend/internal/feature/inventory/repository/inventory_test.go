@@ -6,7 +6,6 @@ import (
 	"context"
 	"testing"
 
-	"pinshaoshao/internal/feature/inventory/apperr"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	"pinshaoshao/internal/feature/product/model"
 	productrepository "pinshaoshao/internal/feature/product/repository"
@@ -126,17 +125,15 @@ func TestUpdateInventoryTotalStock(t *testing.T) {
 	sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
 	setTestInventory(t, ctx, sku.ID, 5, 2)
 
-	item, err := repository.UpdateInventoryTotalStock(ctx, shop.ID, sku.ID, 8, 0)
-	if err != nil {
+	if err := repository.UpdateInventoryTotalStock(ctx, testPool, sku.ID, 8); err != nil {
 		t.Fatalf("update inventory: %v", err)
 	}
-	if item.TotalStock != 8 || item.FrozenStock != 2 || item.Version != 1 {
-		t.Fatalf("inventory item = %+v, want total 8 frozen 2 version 1", item)
+
+	item, err := repository.GetInventoryItem(ctx, testPool, shop.ID, sku.ID)
+	if err != nil {
+		t.Fatalf("get inventory: %v", err)
 	}
-
-	_, err = repository.UpdateInventoryTotalStock(ctx, shop.ID, sku.ID, 9, 0)
-	requireErrorIs(t, err, apperr.ErrInventoryVersion)
-
-	_, err = repository.UpdateInventoryTotalStock(ctx, shop.ID, sku.ID, 1, 1)
-	requireErrorIs(t, err, apperr.ErrInventoryBelowFrozen)
+	if item.TotalStock != 8 || item.FrozenStock != 2 {
+		t.Fatalf("inventory item = %+v, want total 8 frozen 2", item)
+	}
 }

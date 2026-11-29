@@ -31,7 +31,7 @@ func TestShipmentServiceShipPersistsProviderCarrier(t *testing.T) {
 	}
 	repository := &fakeShipmentRepository{}
 	gateway := &fakeShippingGateway{}
-	service := NewShipmentService(repository, orders, Config{
+	service := NewShipmentService(repository, orders, noopTransactor{}, Config{
 		Gateway:   gateway,
 		NotifyURL: "http://example.com/api/v1/logistics/webhook",
 	})
@@ -69,7 +69,7 @@ func TestShipmentServiceRejectsNonPendingPickupProviderStatus(t *testing.T) {
 		},
 	}
 	repository := &fakeShipmentRepository{}
-	service := NewShipmentService(repository, orders, Config{
+	service := NewShipmentService(repository, orders, noopTransactor{}, Config{
 		Gateway: &fakeShippingGateway{
 			result: &model.ProviderShipmentResult{
 				TrackingNo: "SF123456789",
@@ -93,6 +93,7 @@ func TestShipmentServiceRejectsMismatchedEventAndStatus(t *testing.T) {
 	service := NewShipmentService(
 		repository,
 		&fakeOrderLifecycle{},
+		noopTransactor{},
 		Config{Gateway: &fakeShippingGateway{}},
 	)
 
@@ -118,6 +119,15 @@ func TestShipmentServiceRejectsMismatchedEventAndStatus(t *testing.T) {
 type fakeShippingGateway struct {
 	request model.ProviderShipmentRequest
 	result  *model.ProviderShipmentResult
+}
+
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(
+	ctx context.Context,
+	fn func(context.Context, database.DBTX) error,
+) error {
+	return fn(ctx, nil)
 }
 
 func (g *fakeShippingGateway) Dispatch(
@@ -197,11 +207,20 @@ func (r *fakeShipmentRepository) GetBySubOrder(
 
 func (r *fakeShipmentRepository) Create(
 	_ context.Context,
+	_ database.DBTX,
 	shipment *model.Shipment,
-	_ *shippingport.Target,
 ) (*model.Shipment, bool, error) {
 	r.createdCarrier = shipment.Carrier
 	return shipment, true, nil
+}
+
+func (r *fakeShipmentRepository) GetBySubOrderTx(
+	_ context.Context,
+	_ database.DBTX,
+	_ int,
+	_ int,
+) (*model.Shipment, bool, error) {
+	return nil, false, nil
 }
 
 func (r *fakeShipmentRepository) GetForMerchant(
@@ -238,8 +257,34 @@ func (r *fakeShipmentRepository) ListForBuyerOrder(
 
 func (r *fakeShipmentRepository) ApplyEvent(
 	_ context.Context,
+	_ database.DBTX,
+	_ *model.Shipment,
 	_ model.Callback,
 ) (*model.Shipment, error) {
 	r.applyEventCalls++
 	return nil, apperr.ErrShipmentConflict
+}
+
+func (r *fakeShipmentRepository) GetByShipmentNo(
+	_ context.Context,
+	_ database.DBTX,
+	_ string,
+) (*model.Shipment, error) {
+	return nil, apperr.ErrShipmentNotFound
+}
+
+func (r *fakeShipmentRepository) LockByShipmentNo(
+	_ context.Context,
+	_ database.DBTX,
+	_ string,
+) (*model.Shipment, error) {
+	return nil, apperr.ErrShipmentNotFound
+}
+
+func (r *fakeShipmentRepository) FindEventShipment(
+	_ context.Context,
+	_ database.DBTX,
+	_ string,
+) (int64, bool, error) {
+	return 0, false, nil
 }

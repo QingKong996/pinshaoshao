@@ -38,3 +38,22 @@ func TestPaymentMarkSucceededRejectsDifferentProviderAfterClose(t *testing.T) {
 		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentConflict)
 	}
 }
+
+func TestNewDuplicateRefundIsDeterministic(t *testing.T) {
+	payment := &Payment{
+		ID:          7,
+		PaymentNo:   "4f2614df-f674-4b5e-a9e4-3fc5e7f62013",
+		AmountCents: 1999,
+	}
+	providerTransactionID := "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+
+	first := NewDuplicateRefund(payment, providerTransactionID)
+	second := NewDuplicateRefund(payment, providerTransactionID)
+
+	if first.RefundNo != second.RefundNo ||
+		first.PaymentID != payment.ID ||
+		first.AmountCents != payment.AmountCents ||
+		first.Currency != CurrencyCNY {
+		t.Fatalf("refunds = %+v/%+v", first, second)
+	}
+}

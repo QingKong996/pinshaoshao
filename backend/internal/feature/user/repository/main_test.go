@@ -107,8 +107,12 @@ func insertUser(t *testing.T) *model.User {
 		PasswordHash: testUserPassword,
 		Email:        testUserEmail,
 	}
-	if err := userrepository.NewUserRepository(testPool).CreateUserWithSession(context.Background(), user, testTokenHash(user.Username)); err != nil {
+	repository := userrepository.NewUserRepository(testPool)
+	if err := repository.CreateUser(context.Background(), testPool, user); err != nil {
 		t.Fatalf("create user: %v", err)
+	}
+	if err := repository.CreateSession(context.Background(), testPool, user, testTokenHash(user.Username)); err != nil {
+		t.Fatalf("create user session: %v", err)
 	}
 	return user
 }

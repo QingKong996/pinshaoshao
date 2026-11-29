@@ -6,13 +6,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
-	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
+	ordermodel "pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	productmodel "pinshaoshao/internal/feature/product/model"
 	productrepository "pinshaoshao/internal/feature/product/repository"
@@ -21,6 +24,7 @@ import (
 	usermodel "pinshaoshao/internal/feature/user/model"
 	userrepository "pinshaoshao/internal/feature/user/repository"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -105,12 +109,21 @@ func insertBuyer(t *testing.T, username string) *usermodel.User {
 		Username:     username,
 		PasswordHash: "test-password-hash",
 	}
-	if err := userrepository.NewUserRepository(testPool).CreateUserWithSession(
+	userRepo := userrepository.NewUserRepository(testPool)
+	if err := userRepo.CreateUser(
 		context.Background(),
+		testPool,
+		user,
+	); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := userRepo.CreateSession(
+		context.Background(),
+		testPool,
 		user,
 		[]byte("test-session-"+username),
 	); err != nil {
-		t.Fatalf("create user: %v", err)
+		t.Fatalf("create user session: %v", err)
 	}
 	return user
 }
@@ -133,8 +146,12 @@ func insertCatalogSKU(
 		PasswordHash: "test-password-hash",
 		Email:        shopUsername + "@example.com",
 	}
-	if err := shoprepository.NewShopRepository(testPool).CreateShopWithSession(ctx, shop, []byte("test-shop-session-"+shopUsername)); err != nil {
+	shopRepo := shoprepository.NewShopRepository(testPool)
+	if err := shopRepo.CreateShop(ctx, testPool, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
+	}
+	if err := shopRepo.CreateSession(ctx, testPool, shop, []byte("test-shop-session-"+shopUsername)); err != nil {
+		t.Fatalf("create shop session: %v", err)
 	}
 
 	productRepository := productrepository.NewProductRepository(testPool)
@@ -167,21 +184,84 @@ func insertCatalogSKU(
 	return shop, product, sku
 }
 
-func newTestOrderRepository() *orderrepository.OrderRepository {
-	inventoryRepository := inventoryrepository.NewInventoryRepository(testPool)
-	return orderrepository.NewOrderRepository(testPool, inventoryRepository)
+type testOrderLine struct {
+	SKUID    int
+	Quantity int
 }
 
-func addCartItem(t *testing.T, userID int, skuID int, quantity int) *cartItem {
+func createTestOrder(
+	t *testing.T,
+	userID int,
+	checkoutKey string,
+	lines []testOrderLine,
+) *ordermodel.Order {
 	t.Helper()
 
-	item, err := cartrepository.NewCartRepository(testPool).AddItem(context.Background(), userID, skuID, quantity)
-	if err != nil {
-		t.Fatalf("add cart item: %v", err)
+	ctx := context.Background()
+	repository := orderrepository.NewOrderRepository(testPool)
+	skuIDs := make([]int64, 0, len(lines))
+	for _, line := range lines {
+		skuIDs = append(skuIDs, int64(line.SKUID))
 	}
-	return &cartItem{ID: item.ID}
+	catalog, err := repository.LockCatalogSKUs(ctx, testPool, skuIDs)
+	if err != nil {
+		t.Fatalf("lock catalog SKUs: %v", err)
+	}
+	items := make([]ordermodel.CheckoutItem, 0, len(lines))
+	for _, line := range lines {
+		sku, ok := catalog[line.SKUID]
+		if !ok {
+			t.Fatalf("catalog SKU %d not found", line.SKUID)
+		}
+		items = append(items, ordermodel.CheckoutItem{
+			ProductID:      sku.ProductID,
+			SKUID:          sku.SKUID,
+			ProductName:    sku.ProductName,
+			Specs:          sku.Specs,
+			UnitPriceCents: sku.PriceCents,
+			Quantity:       line.Quantity,
+			ShopID:         sku.ShopID,
+			ShopName:       sku.ShopName,
+		})
+	}
+	draft, err := ordermodel.NewCheckoutDraft(items, time.Now())
+	if err != nil {
+		t.Fatalf("build checkout draft: %v", err)
+	}
+	if checkoutKey == "" {
+		checkoutKey = uuid.NewString()
+	}
+	claim, err := repository.ClaimCheckout(ctx, testPool, userID, ordermodel.CheckoutClaim{
+		CheckoutKey:     checkoutKey,
+		RequestHash:     testRequestHash("a"),
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "13800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if err != nil {
+		t.Fatalf("claim checkout: %v", err)
+	}
+	if !claim.Created {
+		t.Fatalf("checkout claim = %+v, want a new order", claim)
+	}
+	if err := repository.SaveCheckout(ctx, testPool, claim.OrderID, draft); err != nil {
+		t.Fatalf("save checkout: %v", err)
+	}
+	order, err := repository.Get(ctx, userID, claim.OrderID)
+	if err != nil {
+		t.Fatalf("get order: %v", err)
+	}
+	return order
 }
 
-type cartItem struct {
-	ID int
+func testRequestHash(suffix string) string {
+	return strings.Repeat(suffix, 64)[:64]
+}
+
+func testCheckoutKeyFor(index int) string {
+	return fmt.Sprintf("00000000-0000-4000-8000-%012d", index)
+}
+
+func newTestOrderRepository() *orderrepository.OrderRepository {
+	return orderrepository.NewOrderRepository(testPool)
 }

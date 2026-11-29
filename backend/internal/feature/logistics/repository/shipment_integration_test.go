@@ -8,87 +8,101 @@ import (
 	"testing"
 	"time"
 
-	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	"pinshaoshao/internal/feature/logistics/apperr"
 	"pinshaoshao/internal/feature/logistics/model"
 	logisticsrepository "pinshaoshao/internal/feature/logistics/repository"
-	orderrepository "pinshaoshao/internal/feature/order/repository"
 
 	"github.com/google/uuid"
 )
 
-func TestShipmentRepositoryShippingAndDeliveryLifecycle(t *testing.T) {
+func TestShipmentRepositoryPersistsAndReadsShipments(t *testing.T) {
 	ctx := context.Background()
 	resetDatabase(t)
 	seed := insertShippableSubOrder(t)
-
-	orders := orderrepository.NewShippingLifecycle(
-		testPool,
-		inventoryrepository.NewInventoryRepository(testPool),
-	)
-	repository := logisticsrepository.NewShipmentRepository(testPool, orders)
-	target, err := orders.GetShipmentTarget(ctx, seed.shopID, seed.subOrderID)
-	if err != nil {
-		t.Fatalf("get shipment target: %v", err)
-	}
+	repository := logisticsrepository.NewShipmentRepository(testPool)
 
 	shippedAt := time.Now().UTC().Truncate(time.Microsecond)
-	created, isNew, err := repository.Create(ctx, &model.Shipment{
+	shipment := &model.Shipment{
 		ShipmentNo:         uuid.NewString(),
-		SubOrderID:         target.SubOrderID,
-		OrderID:            target.OrderID,
-		UserID:             target.UserID,
-		ShopID:             target.ShopID,
+		SubOrderID:         seed.subOrderID,
+		OrderID:            seed.orderID,
+		UserID:             seed.userID,
+		ShopID:             seed.shopID,
 		Provider:           model.ProviderMockLogistics,
 		ProviderShipmentNo: uuid.NewString(),
 		ProviderTrackingNo: "SF123456789",
 		Carrier:            "顺丰速运",
 		Status:             model.StatusPendingPickup,
-		ItemSummary:        target.ItemSummary,
-		ReceiverName:       target.ReceiverName,
-		ReceiverPhone:      target.ReceiverPhone,
-		ReceiverAddress:    target.ShippingAddress,
+		ItemSummary:        "Keyboard x2",
+		ReceiverName:       "Receiver",
+		ReceiverPhone:      "1234567890",
+		ReceiverAddress:    "Hangzhou",
 		OriginCity:         "Shanghai",
 		DestinationCity:    "Hangzhou",
 		CurrentLocation:    "Shanghai merchant warehouse",
 		ShippedAt:          shippedAt,
-	}, target)
+	}
+	created, isNew, err := repository.Create(ctx, testPool, shipment)
 	if err != nil {
 		t.Fatalf("create shipment: %v", err)
 	}
 	if !isNew || created.Carrier != "顺丰速运" {
 		t.Fatalf("created shipment = %+v, isNew = %v", created, isNew)
 	}
-	requireInventory(t, seed.skuID, 3, 0)
-	requireSubOrderStatus(t, seed.subOrderID, "shipped")
-	requireOrderStatus(t, seed.orderID, "shipped")
 
-	replayed, replayedIsNew, err := repository.Create(ctx, &model.Shipment{
+	stored, found, err := repository.GetBySubOrder(ctx, seed.shopID, seed.subOrderID)
+	if err != nil {
+		t.Fatalf("get shipment: %v", err)
+	}
+	if !found || stored.ShipmentNo != created.ShipmentNo {
+		t.Fatalf("stored shipment = %+v, found = %v", stored, found)
+	}
+
+	replayed, replayedIsNew, err := repository.Create(ctx, testPool, &model.Shipment{
 		ShipmentNo:         uuid.NewString(),
-		SubOrderID:         target.SubOrderID,
-		OrderID:            target.OrderID,
-		UserID:             target.UserID,
-		ShopID:             target.ShopID,
+		SubOrderID:         seed.subOrderID,
+		OrderID:            seed.orderID,
+		UserID:             seed.userID,
+		ShopID:             seed.shopID,
 		Provider:           model.ProviderMockLogistics,
 		ProviderShipmentNo: uuid.NewString(),
 		ProviderTrackingNo: "OTHER123",
 		Carrier:            "Other carrier",
 		Status:             model.StatusPendingPickup,
-		ItemSummary:        target.ItemSummary,
-		ReceiverName:       target.ReceiverName,
-		ReceiverPhone:      target.ReceiverPhone,
-		ReceiverAddress:    target.ShippingAddress,
 		ShippedAt:          shippedAt,
-	}, target)
+	})
 	if err != nil {
 		t.Fatalf("replay shipment: %v", err)
 	}
 	if replayedIsNew || replayed.ShipmentNo != created.ShipmentNo {
 		t.Fatalf("replayed shipment = %+v, isNew = %v", replayed, replayedIsNew)
 	}
-	requireInventory(t, seed.skuID, 3, 0)
+}
 
-	deliveredAt := shippedAt.Add(24 * time.Hour)
+func TestShipmentRepositoryPersistsEvents(t *testing.T) {
+	ctx := context.Background()
+	resetDatabase(t)
+	seed := insertShippableSubOrder(t)
+	repository := logisticsrepository.NewShipmentRepository(testPool)
+
+	created, _, err := repository.Create(ctx, testPool, &model.Shipment{
+		ShipmentNo:         uuid.NewString(),
+		SubOrderID:         seed.subOrderID,
+		OrderID:            seed.orderID,
+		UserID:             seed.userID,
+		ShopID:             seed.shopID,
+		Provider:           model.ProviderMockLogistics,
+		ProviderShipmentNo: uuid.NewString(),
+		ProviderTrackingNo: "SF123456789",
+		Carrier:            "顺丰速运",
+		Status:             model.StatusPendingPickup,
+		ShippedAt:          time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("create shipment: %v", err)
+	}
+
+	deliveredAt := time.Now().UTC().Truncate(time.Microsecond)
 	callback := model.Callback{
 		EventID:            uuid.NewString(),
 		EventType:          model.EventTypeShipmentDelivered,
@@ -101,49 +115,27 @@ func TestShipmentRepositoryShippingAndDeliveryLifecycle(t *testing.T) {
 		Location:           "Hangzhou",
 		OccurredAt:         deliveredAt,
 	}
-	delivered, err := repository.ApplyEvent(ctx, callback)
+	created.Status = model.StatusDelivered
+	created.CurrentLocation = callback.Location
+	created.DeliveredAt = &deliveredAt
+	created.UpdatedAt = deliveredAt
+	delivered, err := repository.ApplyEvent(ctx, testPool, created, callback)
 	if err != nil {
-		t.Fatalf("apply delivered callback: %v", err)
+		t.Fatalf("apply event: %v", err)
 	}
-	if delivered.Status != model.StatusDelivered ||
-		delivered.DeliveredAt == nil ||
-		len(delivered.Events) != 1 {
+	if delivered.Status != model.StatusDelivered || len(delivered.Events) != 1 {
 		t.Fatalf("delivered shipment = %+v", delivered)
 	}
-	requireSubOrderStatus(t, seed.subOrderID, "completed")
-	requireOrderStatus(t, seed.orderID, "completed")
 
-	replayedDelivered, err := repository.ApplyEvent(ctx, callback)
+	shipmentID, found, err := repository.FindEventShipment(ctx, testPool, callback.EventID)
 	if err != nil {
-		t.Fatalf("replay delivered callback: %v", err)
+		t.Fatalf("find event shipment: %v", err)
 	}
-	if len(replayedDelivered.Events) != 1 {
-		t.Fatalf("events after replay = %d, want 1", len(replayedDelivered.Events))
+	if !found || shipmentID != created.ID {
+		t.Fatalf("event shipment ID = %d, found = %v", shipmentID, found)
 	}
 
-	outOfOrder, err := repository.ApplyEvent(ctx, model.Callback{
-		EventID:            uuid.NewString(),
-		EventType:          model.EventTypeShipmentInTransit,
-		ShipmentNo:         created.ShipmentNo,
-		ProviderShipmentNo: created.ProviderShipmentNo,
-		ProviderTrackingNo: created.ProviderTrackingNo,
-		Status:             model.StatusInTransit,
-		Sequence:           4,
-		Description:        "In transit",
-		Location:           "Shanghai",
-		OccurredAt:         deliveredAt.Add(-time.Hour),
-	})
-	if err != nil {
-		t.Fatalf("apply out-of-order callback: %v", err)
-	}
-	if outOfOrder.Status != model.StatusDelivered ||
-		len(outOfOrder.Events) != 2 {
-		t.Fatalf("out-of-order shipment = %+v", outOfOrder)
-	}
-	requireSubOrderStatus(t, seed.subOrderID, "completed")
-	requireOrderStatus(t, seed.orderID, "completed")
-
-	_, err = repository.ApplyEvent(ctx, model.Callback{
+	_, err = repository.ApplyEvent(ctx, testPool, created, model.Callback{
 		EventID:            uuid.NewString(),
 		EventType:          model.EventTypeShipmentDelivered,
 		ShipmentNo:         created.ShipmentNo,
@@ -159,16 +151,11 @@ func TestShipmentRepositoryShippingAndDeliveryLifecycle(t *testing.T) {
 		t.Fatalf("event sequence conflict = %v, want conflict", err)
 	}
 
-	buyerShipments, err := repository.ListForBuyerOrder(
-		ctx,
-		seed.userID,
-		seed.orderID,
-	)
+	buyerShipments, err := repository.ListForBuyerOrder(ctx, seed.userID, seed.orderID)
 	if err != nil {
 		t.Fatalf("list buyer shipments: %v", err)
 	}
-	if len(buyerShipments) != 1 ||
-		buyerShipments[0].Status != model.StatusDelivered {
+	if len(buyerShipments) != 1 || buyerShipments[0].Status != model.StatusDelivered {
 		t.Fatalf("buyer shipments = %+v", buyerShipments)
 	}
 }
@@ -178,7 +165,6 @@ type shippableSubOrder struct {
 	shopID     int
 	orderID    int
 	subOrderID int
-	skuID      int
 }
 
 func insertShippableSubOrder(t *testing.T) shippableSubOrder {
@@ -196,25 +182,6 @@ VALUES ('logistics-shop', 'hash', 'logistics-shop@example.com', 'Logistics Shop'
 RETURNING id`).Scan(&seed.shopID); err != nil {
 		t.Fatalf("insert shop: %v", err)
 	}
-
-	var productID int
-	if err := testPool.QueryRow(ctx, `INSERT INTO products (shop_id, name, status)
-VALUES ($1, 'Keyboard', 'on_shelf')
-RETURNING id`, seed.shopID).Scan(&productID); err != nil {
-		t.Fatalf("insert product: %v", err)
-	}
-	if err := testPool.QueryRow(ctx, `INSERT INTO product_skus
-    (product_id, specs, price_cents, is_enabled)
-VALUES ($1, '{"Color":"Black"}'::jsonb, 1999, true)
-RETURNING id`, productID).Scan(&seed.skuID); err != nil {
-		t.Fatalf("insert SKU: %v", err)
-	}
-	if _, err := testPool.Exec(ctx, `INSERT INTO inventory_items
-    (sku_id, total_stock, frozen_stock)
-VALUES ($1, 5, 2)`, seed.skuID); err != nil {
-		t.Fatalf("insert inventory: %v", err)
-	}
-
 	if err := testPool.QueryRow(ctx, `INSERT INTO orders
     (user_id, checkout_key, request_hash, status, total_amount_cents,
      receiver_name, receiver_phone, shipping_address, paid_at)
@@ -232,66 +199,5 @@ VALUES ($1, $2, 'Logistics Shop', 'awaiting_shipment', 3998)
 RETURNING id`, seed.orderID, seed.shopID).Scan(&seed.subOrderID); err != nil {
 		t.Fatalf("insert sub-order: %v", err)
 	}
-	if _, err := testPool.Exec(ctx, `INSERT INTO order_item_snapshots
-    (sub_order_id, product_id, sku_id, product_name, sku_specs,
-     unit_price_cents, quantity)
-VALUES ($1, $2, $3, 'Keyboard', '{"Color":"Black"}'::jsonb, 1999, 2)`,
-		seed.subOrderID, productID, seed.skuID); err != nil {
-		t.Fatalf("insert item snapshot: %v", err)
-	}
 	return seed
-}
-
-func requireInventory(t *testing.T, skuID int, total int, frozen int) {
-	t.Helper()
-
-	var gotTotal, gotFrozen int
-	if err := testPool.QueryRow(
-		context.Background(),
-		`SELECT total_stock, frozen_stock FROM inventory_items WHERE sku_id = $1`,
-		skuID,
-	).Scan(&gotTotal, &gotFrozen); err != nil {
-		t.Fatalf("read inventory: %v", err)
-	}
-	if gotTotal != total || gotFrozen != frozen {
-		t.Fatalf(
-			"inventory = %d/%d, want %d/%d",
-			gotTotal,
-			gotFrozen,
-			total,
-			frozen,
-		)
-	}
-}
-
-func requireSubOrderStatus(t *testing.T, subOrderID int, want string) {
-	t.Helper()
-
-	var got string
-	if err := testPool.QueryRow(
-		context.Background(),
-		`SELECT status::text FROM sub_orders WHERE id = $1`,
-		subOrderID,
-	).Scan(&got); err != nil {
-		t.Fatalf("read sub-order status: %v", err)
-	}
-	if got != want {
-		t.Fatalf("sub-order status = %q, want %q", got, want)
-	}
-}
-
-func requireOrderStatus(t *testing.T, orderID int, want string) {
-	t.Helper()
-
-	var got string
-	if err := testPool.QueryRow(
-		context.Background(),
-		`SELECT status::text FROM orders WHERE id = $1`,
-		orderID,
-	).Scan(&got); err != nil {
-		t.Fatalf("read order status: %v", err)
-	}
-	if got != want {
-		t.Fatalf("order status = %q, want %q", got, want)
-	}
 }

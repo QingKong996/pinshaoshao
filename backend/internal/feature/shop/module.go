@@ -3,6 +3,7 @@ package shop
 import (
 	"context"
 
+	"pinshaoshao/internal/database"
 	shopcontroller "pinshaoshao/internal/feature/shop/controller"
 	shopmodel "pinshaoshao/internal/feature/shop/model"
 	shoprepository "pinshaoshao/internal/feature/shop/repository"
@@ -27,7 +28,10 @@ type Module struct {
 // NewModule builds the shop feature from its dependencies.
 func NewModule(pool *pgxpool.Pool) *Module {
 	shopRepository := shoprepository.NewShopRepository(pool)
-	shopService := shopservice.NewShopService(shopRepository)
+	shopService := shopservice.NewShopService(
+		shopRepository,
+		database.NewTransactor(pool),
+	)
 	dashboardRepository := shoprepository.NewDashboardRepository(pool)
 	dashboardService := shopservice.NewDashboardService(dashboardRepository)
 	return &Module{

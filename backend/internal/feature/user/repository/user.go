@@ -56,28 +56,11 @@ WHERE s.token_hash = $1 AND s.expires_at > now()`
 	return user, nil
 }
 
-// CreateUserWithSession creates the user and its first session atomically.
-func (r *UserRepository) CreateUserWithSession(ctx context.Context, user *model.User, tokenHash []byte) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := createUser(ctx, tx, user); err != nil {
-			return err
-		}
-		return createSession(ctx, tx, user, tokenHash)
-	})
-	if err != nil {
-		return fmt.Errorf("repository.CreateUserWithSession: %w", err)
-	}
-	return nil
-}
-
-func (r *UserRepository) CreateSession(ctx context.Context, user *model.User, tokenHash []byte) error {
-	if err := createSession(ctx, r.pool, user, tokenHash); err != nil {
-		return fmt.Errorf("repository.CreateSession: %w", err)
-	}
-	return nil
-}
-
-func createUser(ctx context.Context, db database.DBTX, user *model.User) error {
+func (r *UserRepository) CreateUser(
+	ctx context.Context,
+	db database.DBTX,
+	user *model.User,
+) error {
 	const query = `INSERT INTO users (username, password_hash, email) VALUES ($1, $2, NULLIF($3, '')) RETURNING id`
 
 	err := db.QueryRow(ctx, query, user.Username, user.PasswordHash, user.Email).Scan(&user.ID)
@@ -91,16 +74,24 @@ func createUser(ctx context.Context, db database.DBTX, user *model.User) error {
 				return apperr.ErrEmailTaken
 			}
 		}
-		return err
+		return fmt.Errorf("repository.CreateUser: %w", err)
 	}
 	return nil
 }
 
-func createSession(ctx context.Context, db database.DBTX, user *model.User, tokenHash []byte) error {
+func (r *UserRepository) CreateSession(
+	ctx context.Context,
+	db database.DBTX,
+	user *model.User,
+	tokenHash []byte,
+) error {
 	const query = `INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)`
 
 	_, err := db.Exec(ctx, query, hex.EncodeToString(tokenHash), user.ID)
-	return err
+	if err != nil {
+		return fmt.Errorf("repository.CreateSession: %w", err)
+	}
+	return nil
 }
 
 func (r *UserRepository) DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error {

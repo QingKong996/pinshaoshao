@@ -1,6 +1,7 @@
 package cart
 
 import (
+	"pinshaoshao/internal/feature/cart/checkoutport"
 	cartcontroller "pinshaoshao/internal/feature/cart/controller"
 	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	cartservice "pinshaoshao/internal/feature/cart/service"
@@ -11,6 +12,7 @@ import (
 
 type Module struct {
 	controller *cartcontroller.CartController
+	checkout   checkoutport.Checkout
 }
 
 func NewModule(pool *pgxpool.Pool) *Module {
@@ -18,7 +20,12 @@ func NewModule(pool *pgxpool.Pool) *Module {
 	cartService := cartservice.NewCartService(cartRepository)
 	return &Module{
 		controller: cartcontroller.NewCartController(cartService),
+		checkout:   cartRepository,
 	}
+}
+
+func (m *Module) Checkout() checkoutport.Checkout {
+	return m.checkout
 }
 
 func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {

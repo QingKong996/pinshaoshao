@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 
+	"pinshaoshao/internal/database"
 	usercontroller "pinshaoshao/internal/feature/user/controller"
 	usermodel "pinshaoshao/internal/feature/user/model"
 	userrepository "pinshaoshao/internal/feature/user/repository"
@@ -26,7 +27,10 @@ type Module struct {
 // NewModule builds the user feature from its dependencies.
 func NewModule(pool *pgxpool.Pool) *Module {
 	userRepository := userrepository.NewUserRepository(pool)
-	userService := userservice.NewUserService(userRepository)
+	userService := userservice.NewUserService(
+		userRepository,
+		database.NewTransactor(pool),
+	)
 	return &Module{
 		controller: usercontroller.NewUserController(userService),
 		service:    userService,

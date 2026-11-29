@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/user/apperr"
 	"pinshaoshao/internal/feature/user/model"
 	"pinshaoshao/internal/security"
@@ -23,18 +24,29 @@ type RegisterUserInput struct {
 // UserRepository is the persistence the user service depends on.
 type UserRepository interface {
 	GetUserByUsername(ctx context.Context, username string) (*model.User, error)
-	CreateUserWithSession(ctx context.Context, user *model.User, tokenHash []byte) error
-	CreateSession(ctx context.Context, user *model.User, tokenHash []byte) error
+	CreateUser(ctx context.Context, db database.DBTX, user *model.User) error
+	CreateSession(ctx context.Context, db database.DBTX, user *model.User, tokenHash []byte) error
 	GetUserBySessionTokenHash(ctx context.Context, tokenHash []byte) (*model.User, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
 }
 
-type UserService struct {
-	userRepository UserRepository
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
 }
 
-func NewUserService(userRepository UserRepository) *UserService {
-	return &UserService{userRepository: userRepository}
+type UserService struct {
+	userRepository UserRepository
+	transactor     Transactor
+}
+
+func NewUserService(
+	userRepository UserRepository,
+	transactor Transactor,
+) *UserService {
+	return &UserService{
+		userRepository: userRepository,
+		transactor:     transactor,
+	}
 }
 
 func (s *UserService) Login(ctx context.Context, input LoginInput) (string, error) {
@@ -64,7 +76,9 @@ func (s *UserService) Login(ctx context.Context, input LoginInput) (string, erro
 		return "", fmt.Errorf("service.Login: generate session token: %w", err)
 	}
 
-	err = s.userRepository.CreateSession(ctx, user, tokenHash)
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		return s.userRepository.CreateSession(ctx, db, user, tokenHash)
+	})
 	if err != nil {
 		return "", fmt.Errorf("service.Login: create session: %w", err)
 	}
@@ -89,7 +103,13 @@ func (s *UserService) Register(ctx context.Context, input RegisterUserInput) (st
 		return "", fmt.Errorf("service.Register: generate session token: %w", err)
 	}
 
-	if err := s.userRepository.CreateUserWithSession(ctx, user, tokenHash); err != nil {
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		if err := s.userRepository.CreateUser(ctx, db, user); err != nil {
+			return err
+		}
+		return s.userRepository.CreateSession(ctx, db, user, tokenHash)
+	})
+	if err != nil {
 		return "", fmt.Errorf("service.Register: create user with session: %w", err)
 	}
 

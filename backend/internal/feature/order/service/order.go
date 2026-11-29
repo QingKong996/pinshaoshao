@@ -5,12 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/delivery"
+	"pinshaoshao/internal/feature/cart/checkoutport"
+	"pinshaoshao/internal/feature/inventory"
+	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
+	inventorymodel "pinshaoshao/internal/feature/inventory/model"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -24,8 +31,72 @@ const (
 )
 
 type OrderRepository interface {
-	Create(ctx context.Context, userID int, input model.CreateOrderInput) (*model.Order, error)
-	CreateDirect(ctx context.Context, userID int, input model.CreateDirectOrderInput) (*model.Order, error)
+	ClaimCheckout(
+		ctx context.Context,
+		db database.DBTX,
+		userID int,
+		claim model.CheckoutClaim,
+	) (model.CheckoutClaimResult, error)
+	SaveCheckout(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+		draft model.CheckoutDraft,
+	) error
+	LockCatalogSKUs(
+		ctx context.Context,
+		db database.DBTX,
+		skuIDs []int64,
+	) (map[int]model.CatalogSKU, error)
+	LockPaymentTarget(
+		ctx context.Context,
+		db database.DBTX,
+		userID int,
+		orderID int,
+	) (*model.PaymentTarget, error)
+	LockSettlementTarget(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+	) (*model.PaymentTarget, error)
+	MarkPaid(ctx context.Context, db database.DBTX, orderID int, paidAt time.Time) error
+	MarkSubOrdersAwaitingShipment(ctx context.Context, db database.DBTX, orderID int) error
+	GetShippingTarget(
+		ctx context.Context,
+		shopID int,
+		subOrderID int,
+	) (*model.ShipmentTarget, error)
+	LoadShippingTarget(
+		ctx context.Context,
+		db database.DBTX,
+		shopID int,
+		subOrderID int,
+		forUpdate bool,
+	) (*model.ShipmentTarget, error)
+	LockOrder(ctx context.Context, db database.DBTX, orderID int) error
+	MarkSubOrderShipped(
+		ctx context.Context,
+		db database.DBTX,
+		subOrderID int,
+		shippedAt time.Time,
+	) error
+	MarkSubOrderCompleted(
+		ctx context.Context,
+		db database.DBTX,
+		subOrderID int,
+		deliveredAt time.Time,
+	) error
+	LoadSubOrderStatusCounts(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+	) (model.SubOrderStatusCounts, error)
+	SetOrderStatus(
+		ctx context.Context,
+		db database.DBTX,
+		orderID int,
+		status model.OrderStatus,
+	) error
 	List(ctx context.Context, userID int, filter model.OrderListFilter) (*model.OrderListResult, error)
 	ListMerchant(ctx context.Context, shopID int, filter model.MerchantOrderListFilter) (*model.MerchantOrderListResult, error)
 	GetMerchant(ctx context.Context, shopID int, subOrderID int) (*model.MerchantOrderDetail, error)
@@ -52,12 +123,26 @@ type CreateDirectOrderInput struct {
 
 type OrderService struct {
 	orderRepository OrderRepository
+	checkout        checkoutport.Checkout
+	reservation     inventory.Reservation
+	transactor      Transactor
 }
 
-// NewOrderService builds the order service from its repository.
-func NewOrderService(orderRepository OrderRepository) *OrderService {
+type Transactor interface {
+	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
+}
+
+func NewOrderService(
+	orderRepository OrderRepository,
+	checkout checkoutport.Checkout,
+	reservation inventory.Reservation,
+	transactor Transactor,
+) *OrderService {
 	return &OrderService{
 		orderRepository: orderRepository,
+		checkout:        checkout,
+		reservation:     reservation,
+		transactor:      transactor,
 	}
 }
 
@@ -67,14 +152,37 @@ func (s *OrderService) Create(ctx context.Context, userID int, input CreateOrder
 		return nil, fmt.Errorf("service.CreateOrder: %w", err)
 	}
 
-	order, err := s.orderRepository.Create(ctx, userID, model.CreateOrderInput{
-		CheckoutKey:     normalized.CheckoutKey,
-		RequestHash:     requestHash,
-		Items:           normalized.Items,
-		ReceiverName:    normalized.ReceiverName,
-		ReceiverPhone:   normalized.ReceiverPhone,
-		ShippingAddress: normalized.ShippingAddress,
+	var orderID int
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		claim, err := s.orderRepository.ClaimCheckout(
+			ctx,
+			db,
+			userID,
+			model.CheckoutClaim{
+				CheckoutKey:     normalized.CheckoutKey,
+				RequestHash:     requestHash,
+				ReceiverName:    normalized.ReceiverName,
+				ReceiverPhone:   normalized.ReceiverPhone,
+				ShippingAddress: normalized.ShippingAddress,
+			},
+		)
+		if err != nil {
+			return err
+		}
+		if claim.RequestHash != requestHash {
+			return apperr.ErrCheckoutConflict
+		}
+		orderID = claim.OrderID
+		if !claim.Created {
+			return nil
+		}
+
+		return s.createCheckout(ctx, db, userID, orderID, normalized.Items)
 	})
+	if err != nil {
+		return nil, fmt.Errorf("service.CreateOrder: %w", err)
+	}
+	order, err := s.orderRepository.Get(ctx, userID, orderID)
 	if err != nil {
 		return nil, fmt.Errorf("service.CreateOrder: %w", err)
 	}
@@ -87,19 +195,171 @@ func (s *OrderService) CreateDirect(ctx context.Context, userID int, input Creat
 		return nil, fmt.Errorf("service.CreateDirectOrder: %w", err)
 	}
 
-	order, err := s.orderRepository.CreateDirect(ctx, userID, model.CreateDirectOrderInput{
-		CheckoutKey:     normalized.CheckoutKey,
-		RequestHash:     requestHash,
-		SKUID:           normalized.SKUID,
-		Quantity:        normalized.Quantity,
-		ReceiverName:    normalized.ReceiverName,
-		ReceiverPhone:   normalized.ReceiverPhone,
-		ShippingAddress: normalized.ShippingAddress,
+	var orderID int
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+		claim, err := s.orderRepository.ClaimCheckout(
+			ctx,
+			db,
+			userID,
+			model.CheckoutClaim{
+				CheckoutKey:     normalized.CheckoutKey,
+				RequestHash:     requestHash,
+				ReceiverName:    normalized.ReceiverName,
+				ReceiverPhone:   normalized.ReceiverPhone,
+				ShippingAddress: normalized.ShippingAddress,
+			},
+		)
+		if err != nil {
+			return err
+		}
+		if claim.RequestHash != requestHash {
+			return apperr.ErrCheckoutConflict
+		}
+		orderID = claim.OrderID
+		if !claim.Created {
+			return nil
+		}
+		return s.createDirectCheckout(
+			ctx,
+			db,
+			userID,
+			orderID,
+			normalized.SKUID,
+			normalized.Quantity,
+		)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("service.CreateDirectOrder: %w", err)
 	}
+	order, err := s.orderRepository.Get(ctx, userID, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("service.CreateDirectOrder: %w", err)
+	}
 	return order, nil
+}
+
+func (s *OrderService) createCheckout(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	orderID int,
+	items []model.CreateOrderItem,
+) error {
+	selections := make([]checkoutport.Selection, 0, len(items))
+	for _, item := range items {
+		selections = append(selections, checkoutport.Selection{
+			CartItemID: item.CartItemID,
+			Quantity:   item.Quantity,
+		})
+	}
+	cartItems, err := s.checkout.ConsumeSelected(ctx, db, userID, selections)
+	if err != nil {
+		if errors.Is(err, checkoutport.ErrItemsChanged) {
+			return apperr.ErrCartItemsChanged
+		}
+		return err
+	}
+
+	skuIDs := make([]int64, 0, len(cartItems))
+	for _, item := range cartItems {
+		skuIDs = append(skuIDs, int64(item.SKUID))
+	}
+	catalog, err := s.orderRepository.LockCatalogSKUs(ctx, db, skuIDs)
+	if err != nil {
+		return err
+	}
+
+	checkoutItems := make([]model.CheckoutItem, 0, len(cartItems))
+	reservations := make(map[int]int, len(cartItems))
+	for _, item := range cartItems {
+		sku, ok := catalog[item.SKUID]
+		if !ok || !sku.Available() {
+			return apperr.ErrProductUnavailable
+		}
+		checkoutItems = append(checkoutItems, model.CheckoutItem{
+			ProductID:      item.ProductID,
+			SKUID:          item.SKUID,
+			ProductName:    item.ProductName,
+			Specs:          item.Specs,
+			UnitPriceCents: item.UnitPriceCents,
+			Quantity:       item.Quantity,
+			ShopID:         sku.ShopID,
+			ShopName:       sku.ShopName,
+		})
+		reservations[item.SKUID] += item.Quantity
+	}
+	if err := s.freeze(ctx, db, reservations); err != nil {
+		return err
+	}
+	draft, err := model.NewCheckoutDraft(checkoutItems, time.Now())
+	if err != nil {
+		return err
+	}
+	return s.orderRepository.SaveCheckout(ctx, db, orderID, draft)
+}
+
+func (s *OrderService) createDirectCheckout(
+	ctx context.Context,
+	db database.DBTX,
+	userID int,
+	orderID int,
+	skuID int,
+	quantity int,
+) error {
+	catalog, err := s.orderRepository.LockCatalogSKUs(ctx, db, []int64{int64(skuID)})
+	if err != nil {
+		return err
+	}
+	sku, ok := catalog[skuID]
+	if !ok || !sku.Available() {
+		return apperr.ErrProductUnavailable
+	}
+	if err := s.freeze(ctx, db, map[int]int{skuID: quantity}); err != nil {
+		return err
+	}
+
+	draft, err := model.NewCheckoutDraft([]model.CheckoutItem{{
+		ProductID:      sku.ProductID,
+		SKUID:          sku.SKUID,
+		ProductName:    sku.ProductName,
+		Specs:          sku.Specs,
+		UnitPriceCents: sku.PriceCents,
+		Quantity:       quantity,
+		ShopID:         sku.ShopID,
+		ShopName:       sku.ShopName,
+	}}, time.Now())
+	if err != nil {
+		return err
+	}
+	return s.orderRepository.SaveCheckout(ctx, db, orderID, draft)
+}
+
+func (s *OrderService) freeze(
+	ctx context.Context,
+	db database.DBTX,
+	quantities map[int]int,
+) error {
+	items := make([]inventorymodel.ReservationItem, 0, len(quantities))
+	for skuID, quantity := range quantities {
+		items = append(items, inventorymodel.ReservationItem{
+			SKUID:    skuID,
+			Quantity: quantity,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].SKUID < items[j].SKUID
+	})
+	if err := s.reservation.Freeze(ctx, db, items); err != nil {
+		switch {
+		case errors.Is(err, inventoryapperr.ErrInsufficientStock):
+			return apperr.ErrInsufficientStock
+		case errors.Is(err, inventoryapperr.ErrInventoryItemNotFound):
+			return apperr.ErrProductUnavailable
+		default:
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *OrderService) List(ctx context.Context, userID int, filter model.OrderListFilter) (*model.OrderListResult, error) {

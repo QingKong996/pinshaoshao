@@ -11,6 +11,7 @@ package mocks
 
 import (
 	context "context"
+	database "pinshaoshao/internal/database"
 	model "pinshaoshao/internal/feature/inventory/model"
 	reflect "reflect"
 
@@ -41,6 +42,63 @@ func (m *MockInventoryRepository) EXPECT() *MockInventoryRepositoryMockRecorder 
 	return m.recorder
 }
 
+// CreateEmptyForSKU mocks base method.
+func (m *MockInventoryRepository) CreateEmptyForSKU(ctx context.Context, db database.DBTX, skuID int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateEmptyForSKU", ctx, db, skuID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateEmptyForSKU indicates an expected call of CreateEmptyForSKU.
+func (mr *MockInventoryRepositoryMockRecorder) CreateEmptyForSKU(ctx, db, skuID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateEmptyForSKU", reflect.TypeOf((*MockInventoryRepository)(nil).CreateEmptyForSKU), ctx, db, skuID)
+}
+
+// DeleteForProduct mocks base method.
+func (m *MockInventoryRepository) DeleteForProduct(ctx context.Context, db database.DBTX, productID int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteForProduct", ctx, db, productID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteForProduct indicates an expected call of DeleteForProduct.
+func (mr *MockInventoryRepositoryMockRecorder) DeleteForProduct(ctx, db, productID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForProduct", reflect.TypeOf((*MockInventoryRepository)(nil).DeleteForProduct), ctx, db, productID)
+}
+
+// DeleteForSKU mocks base method.
+func (m *MockInventoryRepository) DeleteForSKU(ctx context.Context, db database.DBTX, skuID int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteForSKU", ctx, db, skuID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteForSKU indicates an expected call of DeleteForSKU.
+func (mr *MockInventoryRepositoryMockRecorder) DeleteForSKU(ctx, db, skuID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteForSKU", reflect.TypeOf((*MockInventoryRepository)(nil).DeleteForSKU), ctx, db, skuID)
+}
+
+// GetInventoryItem mocks base method.
+func (m *MockInventoryRepository) GetInventoryItem(ctx context.Context, db database.DBTX, shopID, skuID int) (*model.InventoryItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetInventoryItem", ctx, db, shopID, skuID)
+	ret0, _ := ret[0].(*model.InventoryItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetInventoryItem indicates an expected call of GetInventoryItem.
+func (mr *MockInventoryRepositoryMockRecorder) GetInventoryItem(ctx, db, shopID, skuID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetInventoryItem", reflect.TypeOf((*MockInventoryRepository)(nil).GetInventoryItem), ctx, db, shopID, skuID)
+}
+
 // ListInventoryByShopID mocks base method.
 func (m *MockInventoryRepository) ListInventoryByShopID(ctx context.Context, shopID int) ([]model.InventoryItem, error) {
 	m.ctrl.T.Helper()
@@ -56,17 +114,142 @@ func (mr *MockInventoryRepositoryMockRecorder) ListInventoryByShopID(ctx, shopID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListInventoryByShopID", reflect.TypeOf((*MockInventoryRepository)(nil).ListInventoryByShopID), ctx, shopID)
 }
 
-// UpdateInventoryTotalStock mocks base method.
-func (m *MockInventoryRepository) UpdateInventoryTotalStock(ctx context.Context, shopID, skuID, totalStock int, version int64) (*model.InventoryItem, error) {
+// ListItemStocksForProduct mocks base method.
+func (m *MockInventoryRepository) ListItemStocksForProduct(ctx context.Context, db database.DBTX, productID int) ([]model.ReservationStock, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateInventoryTotalStock", ctx, shopID, skuID, totalStock, version)
+	ret := m.ctrl.Call(m, "ListItemStocksForProduct", ctx, db, productID)
+	ret0, _ := ret[0].([]model.ReservationStock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListItemStocksForProduct indicates an expected call of ListItemStocksForProduct.
+func (mr *MockInventoryRepositoryMockRecorder) ListItemStocksForProduct(ctx, db, productID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListItemStocksForProduct", reflect.TypeOf((*MockInventoryRepository)(nil).ListItemStocksForProduct), ctx, db, productID)
+}
+
+// LockInventoryItem mocks base method.
+func (m *MockInventoryRepository) LockInventoryItem(ctx context.Context, db database.DBTX, shopID, skuID int) (*model.InventoryItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockInventoryItem", ctx, db, shopID, skuID)
 	ret0, _ := ret[0].(*model.InventoryItem)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// UpdateInventoryTotalStock indicates an expected call of UpdateInventoryTotalStock.
-func (mr *MockInventoryRepositoryMockRecorder) UpdateInventoryTotalStock(ctx, shopID, skuID, totalStock, version any) *gomock.Call {
+// LockInventoryItem indicates an expected call of LockInventoryItem.
+func (mr *MockInventoryRepositoryMockRecorder) LockInventoryItem(ctx, db, shopID, skuID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInventoryTotalStock", reflect.TypeOf((*MockInventoryRepository)(nil).UpdateInventoryTotalStock), ctx, shopID, skuID, totalStock, version)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockInventoryItem", reflect.TypeOf((*MockInventoryRepository)(nil).LockInventoryItem), ctx, db, shopID, skuID)
+}
+
+// LockItemStock mocks base method.
+func (m *MockInventoryRepository) LockItemStock(ctx context.Context, db database.DBTX, productID, skuID int) (*model.ReservationStock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockItemStock", ctx, db, productID, skuID)
+	ret0, _ := ret[0].(*model.ReservationStock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockItemStock indicates an expected call of LockItemStock.
+func (mr *MockInventoryRepositoryMockRecorder) LockItemStock(ctx, db, productID, skuID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockItemStock", reflect.TypeOf((*MockInventoryRepository)(nil).LockItemStock), ctx, db, productID, skuID)
+}
+
+// LockReservationStocks mocks base method.
+func (m *MockInventoryRepository) LockReservationStocks(ctx context.Context, db database.DBTX, skuIDs []int64) (map[int]model.ReservationStock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockReservationStocks", ctx, db, skuIDs)
+	ret0, _ := ret[0].(map[int]model.ReservationStock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockReservationStocks indicates an expected call of LockReservationStocks.
+func (mr *MockInventoryRepositoryMockRecorder) LockReservationStocks(ctx, db, skuIDs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockReservationStocks", reflect.TypeOf((*MockInventoryRepository)(nil).LockReservationStocks), ctx, db, skuIDs)
+}
+
+// SetCommittedStock mocks base method.
+func (m *MockInventoryRepository) SetCommittedStock(ctx context.Context, db database.DBTX, skuID, totalStock, frozenStock int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetCommittedStock", ctx, db, skuID, totalStock, frozenStock)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetCommittedStock indicates an expected call of SetCommittedStock.
+func (mr *MockInventoryRepositoryMockRecorder) SetCommittedStock(ctx, db, skuID, totalStock, frozenStock any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetCommittedStock", reflect.TypeOf((*MockInventoryRepository)(nil).SetCommittedStock), ctx, db, skuID, totalStock, frozenStock)
+}
+
+// SetFrozenStock mocks base method.
+func (m *MockInventoryRepository) SetFrozenStock(ctx context.Context, db database.DBTX, skuID, frozenStock int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetFrozenStock", ctx, db, skuID, frozenStock)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetFrozenStock indicates an expected call of SetFrozenStock.
+func (mr *MockInventoryRepositoryMockRecorder) SetFrozenStock(ctx, db, skuID, frozenStock any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetFrozenStock", reflect.TypeOf((*MockInventoryRepository)(nil).SetFrozenStock), ctx, db, skuID, frozenStock)
+}
+
+// UpdateInventoryTotalStock mocks base method.
+func (m *MockInventoryRepository) UpdateInventoryTotalStock(ctx context.Context, db database.DBTX, skuID, totalStock int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateInventoryTotalStock", ctx, db, skuID, totalStock)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateInventoryTotalStock indicates an expected call of UpdateInventoryTotalStock.
+func (mr *MockInventoryRepositoryMockRecorder) UpdateInventoryTotalStock(ctx, db, skuID, totalStock any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInventoryTotalStock", reflect.TypeOf((*MockInventoryRepository)(nil).UpdateInventoryTotalStock), ctx, db, skuID, totalStock)
+}
+
+// MockTransactor is a mock of Transactor interface.
+type MockTransactor struct {
+	ctrl     *gomock.Controller
+	recorder *MockTransactorMockRecorder
+	isgomock struct{}
+}
+
+// MockTransactorMockRecorder is the mock recorder for MockTransactor.
+type MockTransactorMockRecorder struct {
+	mock *MockTransactor
+}
+
+// NewMockTransactor creates a new mock instance.
+func NewMockTransactor(ctrl *gomock.Controller) *MockTransactor {
+	mock := &MockTransactor{ctrl: ctrl}
+	mock.recorder = &MockTransactorMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTransactor) EXPECT() *MockTransactorMockRecorder {
+	return m.recorder
+}
+
+// WithinTx mocks base method.
+func (m *MockTransactor) WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithinTx", ctx, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithinTx indicates an expected call of WithinTx.
+func (mr *MockTransactorMockRecorder) WithinTx(ctx, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithinTx", reflect.TypeOf((*MockTransactor)(nil).WithinTx), ctx, fn)
 }

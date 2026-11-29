@@ -51,8 +51,26 @@ func newTestOrderController(t *testing.T) (*controller.OrderController, *mocks.M
 
 	orderService := mocks.NewMockOrderService(gomock.NewController(t))
 	orderController := controller.NewOrderController(orderService)
-	orderController.SetCanceller(orderService)
+	orderController.SetCanceller(noopOrderCanceller{})
 	return orderController, orderService
+}
+
+type noopOrderCanceller struct{}
+
+func (noopOrderCanceller) Cancel(context.Context, int, int) (*model.Order, error) {
+	return nil, apperr.ErrOrderCannotCancel
+}
+
+func newTestCancellableOrderController(
+	t *testing.T,
+) (*controller.OrderController, *mocks.MockOrderCanceller) {
+	t.Helper()
+
+	orderService := mocks.NewMockOrderService(gomock.NewController(t))
+	canceller := mocks.NewMockOrderCanceller(gomock.NewController(t))
+	orderController := controller.NewOrderController(orderService)
+	orderController.SetCanceller(canceller)
+	return orderController, canceller
 }
 
 func newOrderRouter(t *testing.T, orderController *controller.OrderController, user *usermodel.User) *gin.Engine {
@@ -311,8 +329,8 @@ func TestOrderCancelMapsErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			orderController, orderService := newTestOrderController(t)
-			orderService.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(nil, tt.err)
+			orderController, canceller := newTestCancellableOrderController(t)
+			canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(nil, tt.err)
 
 			rec := doRequest(newOrderRouter(t, orderController, user), http.MethodPost, "/orders/1/cancel", "Bearer session-token", "")
 			requireOrderStatus(t, rec, tt.wantStatus)
@@ -321,10 +339,10 @@ func TestOrderCancelMapsErrors(t *testing.T) {
 	}
 
 	t.Run("cancels an order", func(t *testing.T) {
-		orderController, orderService := newTestOrderController(t)
+		orderController, canceller := newTestCancellableOrderController(t)
 		order := newTestOrder()
 		order.Status = model.OrderStatusCancelled
-		orderService.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(order, nil)
+		canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(order, nil)
 
 		rec := doRequest(newOrderRouter(t, orderController, user), http.MethodPost, "/orders/1/cancel", "Bearer session-token", "")
 		requireOrderStatus(t, rec, http.StatusOK)

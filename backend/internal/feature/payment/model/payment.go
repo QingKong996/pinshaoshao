@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"pinshaoshao/internal/feature/payment/apperr"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -92,6 +94,32 @@ type PaidCallback struct {
 	AmountCents           int64
 	Currency              string
 	PaidAt                time.Time
+}
+
+type DuplicateRefund struct {
+	PaymentID             int64
+	PaymentNo             string
+	ProviderTransactionID string
+	RefundNo              string
+	AmountCents           int64
+	Currency              string
+}
+
+func NewDuplicateRefund(
+	payment *Payment,
+	providerTransactionID string,
+) DuplicateRefund {
+	return DuplicateRefund{
+		PaymentID:             payment.ID,
+		PaymentNo:             payment.PaymentNo,
+		ProviderTransactionID: providerTransactionID,
+		RefundNo: uuid.NewSHA1(
+			uuid.NameSpaceURL,
+			[]byte("pinshaoshao:duplicate-refund:"+payment.PaymentNo+":"+providerTransactionID),
+		).String(),
+		AmountCents: payment.AmountCents,
+		Currency:    CurrencyCNY,
+	}
 }
 
 type ProviderPaymentRequest struct {

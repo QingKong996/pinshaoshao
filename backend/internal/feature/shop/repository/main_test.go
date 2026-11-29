@@ -117,8 +117,12 @@ func insertShopWithUsername(t *testing.T, ctx context.Context, username, email s
 		PasswordHash: testShopPassword,
 		Email:        email,
 	}
-	if err := shoprepository.NewShopRepository(testPool).CreateShopWithSession(ctx, shop, testTokenHash(shop.Username)); err != nil {
+	repository := shoprepository.NewShopRepository(testPool)
+	if err := repository.CreateShop(ctx, testPool, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
+	}
+	if err := repository.CreateSession(ctx, testPool, shop, testTokenHash(shop.Username)); err != nil {
+		t.Fatalf("create shop session: %v", err)
 	}
 	return shop
 }

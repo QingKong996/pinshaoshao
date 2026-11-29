@@ -1,6 +1,7 @@
 package address
 
 import (
+	"pinshaoshao/internal/database"
 	addresscontroller "pinshaoshao/internal/feature/address/controller"
 	addressrepository "pinshaoshao/internal/feature/address/repository"
 	addressservice "pinshaoshao/internal/feature/address/service"
@@ -15,7 +16,10 @@ type Module struct {
 
 func NewModule(pool *pgxpool.Pool) *Module {
 	addressRepository := addressrepository.NewAddressRepository(pool)
-	addressService := addressservice.NewAddressService(addressRepository)
+	addressService := addressservice.NewAddressService(
+		addressRepository,
+		database.NewTransactor(pool),
+	)
 	return &Module{
 		controller: addresscontroller.NewAddressController(addressService),
 	}

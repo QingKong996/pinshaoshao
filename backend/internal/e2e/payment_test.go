@@ -21,6 +21,7 @@ import (
 
 	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
+	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
 	logisticsmodule "pinshaoshao/internal/feature/logistics"
 	ordermodule "pinshaoshao/internal/feature/order"
@@ -996,6 +997,7 @@ func startTestAppWithReconciliation(
 	inventoryModule := inventorymodule.NewModule(testPool)
 	orderModule := ordermodule.NewModule(
 		testPool,
+		cartrepository.NewCartRepository(testPool),
 		inventoryModule.Reservation(),
 	)
 	paymentModule, err := paymentmodule.NewModule(
@@ -1020,7 +1022,7 @@ func startTestAppWithReconciliation(
 		t.Fatalf("create payment module: %v", err)
 	}
 	cancellationService := cancellation.NewService(
-		orderModule.OrderRepository(),
+		orderModule.CancellationStore(),
 		inventoryModule.Reservation(),
 		paymentModule.PaymentCloser(),
 		paymentModule.PaymentProviderCloser(),

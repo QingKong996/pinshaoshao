@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"pinshaoshao/internal/database"
 	inventorycontroller "pinshaoshao/internal/feature/inventory/controller"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	inventoryservice "pinshaoshao/internal/feature/inventory/service"
@@ -19,11 +20,14 @@ type Module struct {
 // NewModule builds the inventory feature from its dependencies.
 func NewModule(pool *pgxpool.Pool) *Module {
 	inventoryRepository := inventoryrepository.NewInventoryRepository(pool)
-	inventoryService := inventoryservice.NewInventoryService(inventoryRepository)
+	inventoryService := inventoryservice.NewInventoryService(
+		inventoryRepository,
+		database.NewTransactor(pool),
+	)
 	return &Module{
 		controller:  inventorycontroller.NewInventoryController(inventoryService),
-		lifecycle:   inventoryRepository,
-		reservation: inventoryRepository,
+		lifecycle:   inventoryService,
+		reservation: inventoryService,
 	}
 }
 

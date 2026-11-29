@@ -25,63 +25,21 @@ func NewProductSKURepository(pool *pgxpool.Pool) *ProductSKURepository {
 	return &ProductSKURepository{pool: pool}
 }
 
-// CreateProductSKU inserts a SKU while holding the product row lock, so another
-// concurrent SKU creation cannot change the spec key set in between.
 func (r *ProductSKURepository) CreateProductSKU(ctx context.Context, db database.DBTX, sku *model.ProductSKU) error {
-	if err := lockProduct(ctx, db, sku.ProductID); err != nil {
-		return fmt.Errorf("repository.CreateProductSKU: %w", err)
-	}
-
-	skus, err := listProductSKUs(ctx, db, sku.ProductID)
-	if err != nil {
-		return fmt.Errorf("repository.CreateProductSKU: %w", err)
-	}
-	for i := range skus {
-		if !hasSameSpecKeys(skus[i].Specs, sku.Specs) {
-			return fmt.Errorf("repository.CreateProductSKU: %w", apperr.ErrProductSKUSpecsMismatch)
-		}
-	}
-
 	if err := insertProductSKU(ctx, db, sku); err != nil {
 		return fmt.Errorf("repository.CreateProductSKU: %w", err)
 	}
 	return nil
 }
 
-// UpdateProductSKU applies a partial update while holding the product row lock, so
-// the spec key set cannot change between validation and write. Only the provided
-// fields are written, so concurrent updates of other fields are not overwritten.
-// Updating the only SKU of a product is allowed to change the spec keys.
-func (r *ProductSKURepository) UpdateProductSKU(ctx context.Context, productID int, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
-	var sku *model.ProductSKU
-
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		if err := lockProduct(ctx, tx, productID); err != nil {
-			return err
-		}
-
-		skus, err := listProductSKUs(ctx, tx, productID)
-		if err != nil {
-			return fmt.Errorf("list product skus: %w", err)
-		}
-
-		found := false
-		for i := range skus {
-			if skus[i].ID == skuID {
-				found = true
-				continue
-			}
-			if update.Specs != nil && !hasSameSpecKeys(skus[i].Specs, update.Specs) {
-				return apperr.ErrProductSKUSpecsMismatch
-			}
-		}
-		if !found {
-			return apperr.ErrProductSKUNotFound
-		}
-
-		sku, err = updateProductSKU(ctx, tx, productID, skuID, update)
-		return err
-	})
+func (r *ProductSKURepository) UpdateProductSKU(
+	ctx context.Context,
+	db database.DBTX,
+	productID int,
+	skuID int,
+	update *model.ProductSKUUpdate,
+) (*model.ProductSKU, error) {
+	sku, err := updateProductSKU(ctx, db, productID, skuID, update)
 	if err != nil {
 		return nil, fmt.Errorf("repository.UpdateProductSKU: %w", err)
 	}
@@ -125,6 +83,18 @@ func (r *ProductSKURepository) ListProductSKUsByProductID(ctx context.Context, p
 	skus, err := listProductSKUs(ctx, r.pool, productID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListProductSKUsByProductID: %w", err)
+	}
+	return skus, nil
+}
+
+func (r *ProductSKURepository) ListProductSKUs(
+	ctx context.Context,
+	db database.DBTX,
+	productID int,
+) ([]model.ProductSKU, error) {
+	skus, err := listProductSKUs(ctx, db, productID)
+	if err != nil {
+		return nil, fmt.Errorf("repository.ListProductSKUs: %w", err)
 	}
 	return skus, nil
 }
@@ -201,18 +171,6 @@ RETURNING ` + productSKUColumns
 		return nil, err
 	}
 	return sku, nil
-}
-
-func hasSameSpecKeys(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for name := range a {
-		if _, ok := b[name]; !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func scanProductSKU(row pgx.Row) (*model.ProductSKU, error) {
