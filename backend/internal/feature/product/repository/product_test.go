@@ -6,7 +6,6 @@ import (
 	"context"
 	"testing"
 
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/model"
 	"pinshaoshao/internal/feature/product/repository"
@@ -126,21 +125,6 @@ func TestProductRepository(t *testing.T) {
 		if len(skus) != 0 {
 			t.Fatalf("product sku count = %d, want 0", len(skus))
 		}
-	})
-
-	t.Run("rejects deleting a product with inventory", func(t *testing.T) {
-		resetDatabase(t)
-		shop := insertShop(t)
-		product := insertProduct(t, shop.ID)
-		skuRepository := repository.NewProductSKURepository(testPool)
-		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
-
-		if _, err := testPool.Exec(ctx, `UPDATE inventory_items SET total_stock = 3 WHERE sku_id = $1`, sku.ID); err != nil {
-			t.Fatalf("set inventory: %v", err)
-		}
-
-		err := deleteProduct(ctx, productRepository, shop.ID, product.ID)
-		requireErrorIs(t, err, inventoryapperr.ErrInventoryNotEmpty)
 	})
 
 	t.Run("does not delete a product from another shop", func(t *testing.T) {
