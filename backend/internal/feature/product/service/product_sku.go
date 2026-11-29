@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory"
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/model"
 	"strings"
@@ -199,9 +198,9 @@ func (s *ProductSKUService) Delete(ctx context.Context, shopID int, productID in
 		}
 		if err := s.inventory.DeleteEmptyForSKU(ctx, db, productID, skuID); err != nil {
 			switch {
-			case errors.Is(err, inventoryapperr.ErrInventoryNotEmpty):
+			case errors.Is(err, inventory.ErrInventoryNotEmpty):
 				return apperr.ErrProductSKUHasInventory
-			case errors.Is(err, inventoryapperr.ErrInventoryItemNotFound):
+			case errors.Is(err, inventory.ErrInventoryItemNotFound):
 				return apperr.ErrProductSKUNotFound
 			default:
 				return err

@@ -2,13 +2,12 @@ package order
 
 import (
 	"context"
-	"time"
 
+	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/cart/checkoutport"
 	inventoryfeature "pinshaoshao/internal/feature/inventory"
 	ordercontroller "pinshaoshao/internal/feature/order/controller"
-	ordermodel "pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	orderservice "pinshaoshao/internal/feature/order/service"
@@ -18,32 +17,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type CancellationStore interface {
-	LockForCancel(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		orderID int,
-	) (*ordermodel.CancelTarget, error)
-	LockDueForCancel(
-		ctx context.Context,
-		db database.DBTX,
-		orderID int,
-		dueBefore time.Time,
-	) (*ordermodel.CancelTarget, error)
-	MarkCancelled(ctx context.Context, db database.DBTX, orderID int) error
-	Load(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		orderID int,
-	) (*ordermodel.Order, error)
-	ListDueOrderIDs(ctx context.Context, dueBefore time.Time, limit int) ([]int, error)
+type CancellationService interface {
+	Cancel(ctx context.Context, userID int, orderID int) error
 }
 
 type Module struct {
 	controller        *ordercontroller.OrderController
-	cancellationStore CancellationStore
+	orderService      *orderservice.OrderService
+	cancellationStore cancelport.OrderStore
 	paymentLifecycle  paymentport.Lifecycle
 	shippingLifecycle shippingport.Lifecycle
 	canceller         ordercontroller.OrderCanceller
@@ -64,23 +45,25 @@ func NewModule(
 	)
 	return &Module{
 		controller:        ordercontroller.NewOrderController(orderService),
-		cancellationStore: orderRepository,
+		orderService:      orderService,
+		cancellationStore: newCancellationOrderStore(orderRepository),
 		paymentLifecycle:  orderService,
 		shippingLifecycle: orderService,
 	}
 }
 
-func (m *Module) SetCancellation(canceller ordercontroller.OrderCanceller) {
-	m.canceller = canceller
-	m.controller.SetCanceller(canceller)
+func (m *Module) SetCancellation(canceller CancellationService) {
+	adapter := orderCancellationAdapter{service: canceller}
+	m.canceller = adapter
+	m.controller.SetCanceller(adapter)
 }
 
-func (m *Module) SetPaymentReconciler(reconciler ordercontroller.PaymentReconciler) {
-	m.controller.SetPaymentReconciler(reconciler)
+func (m *Module) SetPaymentReconciler(reconciler orderservice.PaymentReconciler) {
+	m.orderService.SetPaymentReconciler(reconciler)
 }
 
-// CancellationStore returns the order-owned persistence needed by cancellation.
-func (m *Module) CancellationStore() CancellationStore {
+// CancellationOrderPort returns the order operations needed by cancellation.
+func (m *Module) CancellationOrderPort() cancelport.OrderStore {
 	return m.cancellationStore
 }
 

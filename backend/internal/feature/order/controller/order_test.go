@@ -27,21 +27,6 @@ type stubUserAuthenticator struct {
 	user *usermodel.User
 }
 
-type paymentReconcilerStub struct {
-	changed bool
-	err     error
-	calls   int
-}
-
-func (s *paymentReconcilerStub) ReconcileOrder(
-	context.Context,
-	int,
-	int,
-) (bool, error) {
-	s.calls++
-	return s.changed, s.err
-}
-
 func (s stubUserAuthenticator) Authenticate(context.Context, string) (*usermodel.User, error) {
 	return s.user, nil
 }
@@ -57,20 +42,20 @@ func newTestOrderController(t *testing.T) (*controller.OrderController, *mocks.M
 
 type noopOrderCanceller struct{}
 
-func (noopOrderCanceller) Cancel(context.Context, int, int) (*model.Order, error) {
-	return nil, apperr.ErrOrderCannotCancel
+func (noopOrderCanceller) Cancel(context.Context, int, int) error {
+	return apperr.ErrOrderCannotCancel
 }
 
 func newTestCancellableOrderController(
 	t *testing.T,
-) (*controller.OrderController, *mocks.MockOrderCanceller) {
+) (*controller.OrderController, *mocks.MockOrderCanceller, *mocks.MockOrderService) {
 	t.Helper()
 
 	orderService := mocks.NewMockOrderService(gomock.NewController(t))
 	canceller := mocks.NewMockOrderCanceller(gomock.NewController(t))
 	orderController := controller.NewOrderController(orderService)
 	orderController.SetCanceller(canceller)
-	return orderController, canceller
+	return orderController, canceller, orderService
 }
 
 func newOrderRouter(t *testing.T, orderController *controller.OrderController, user *usermodel.User) *gin.Engine {
@@ -287,29 +272,6 @@ func TestOrderListAndGet(t *testing.T) {
 		requireOrderStatus(t, rec, http.StatusBadRequest)
 	})
 
-	t.Run("reconciles a pending payment", func(t *testing.T) {
-		orderController, orderService := newTestOrderController(t)
-		reconciler := &paymentReconcilerStub{changed: true}
-		orderController.SetPaymentReconciler(reconciler)
-		getCalls := 0
-		orderService.EXPECT().
-			Get(gomock.Any(), user.ID, 1).
-			Times(2).
-			DoAndReturn(func(context.Context, int, int) (*model.Order, error) {
-				getCalls++
-				status := model.OrderStatusPendingPayment
-				if getCalls == 2 {
-					status = model.OrderStatusPaid
-				}
-				return &model.Order{ID: 1, Status: status}, nil
-			})
-
-		rec := doRequest(newOrderRouter(t, orderController, user), http.MethodGet, "/orders/1", "Bearer session-token", "")
-		requireOrderStatus(t, rec, http.StatusOK)
-		if reconciler.calls != 1 {
-			t.Fatalf("reconcile calls = %d, want 1", reconciler.calls)
-		}
-	})
 }
 
 func TestOrderCancelMapsErrors(t *testing.T) {
@@ -329,8 +291,8 @@ func TestOrderCancelMapsErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			orderController, canceller := newTestCancellableOrderController(t)
-			canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(nil, tt.err)
+			orderController, canceller, _ := newTestCancellableOrderController(t)
+			canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(tt.err)
 
 			rec := doRequest(newOrderRouter(t, orderController, user), http.MethodPost, "/orders/1/cancel", "Bearer session-token", "")
 			requireOrderStatus(t, rec, tt.wantStatus)
@@ -339,10 +301,11 @@ func TestOrderCancelMapsErrors(t *testing.T) {
 	}
 
 	t.Run("cancels an order", func(t *testing.T) {
-		orderController, canceller := newTestCancellableOrderController(t)
+		orderController, canceller, orderService := newTestCancellableOrderController(t)
 		order := newTestOrder()
 		order.Status = model.OrderStatusCancelled
-		canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(order, nil)
+		canceller.EXPECT().Cancel(gomock.Any(), user.ID, 1).Return(nil)
+		orderService.EXPECT().Get(gomock.Any(), user.ID, 1).Return(order, nil)
 
 		rec := doRequest(newOrderRouter(t, orderController, user), http.MethodPost, "/orders/1/cancel", "Bearer session-token", "")
 		requireOrderStatus(t, rec, http.StatusOK)

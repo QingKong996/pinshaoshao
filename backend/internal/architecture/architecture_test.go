@@ -89,6 +89,69 @@ func TestFeaturesDoNotImportOtherFeatureImplementations(t *testing.T) {
 	}
 }
 
+func TestCoordinationDoesNotImportFeatureInternals(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "internal", "coordination"))
+	if err != nil {
+		t.Fatalf("resolve coordination root: %v", err)
+	}
+
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") ||
+			strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imported := range file.Imports {
+			value, err := strconv.Unquote(imported.Path.Value)
+			if err != nil {
+				return err
+			}
+			targetFeature, subpackage, ok := splitFeatureImport(value)
+			if !ok || !isFeatureImplementation(subpackage) {
+				continue
+			}
+			relative, relErr := filepath.Rel(filepath.Dir(root), path)
+			if relErr != nil {
+				relative = path
+			}
+			t.Errorf(
+				"%s imports %s internal package %s",
+				relative,
+				targetFeature,
+				value,
+			)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("inspect coordination imports: %v", err)
+	}
+}
+
+func TestCancellationDoesNotOwnOutboxEvents(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "internal", "coordination", "cancellation"))
+	if err != nil {
+		t.Fatalf("resolve cancellation root: %v", err)
+	}
+
+	requireNoImports(t, root, "pinshaoshao/internal/outbox")
+}
+
+func TestCancellationDoesNotImportFeatures(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "internal", "coordination", "cancellation"))
+	if err != nil {
+		t.Fatalf("resolve cancellation root: %v", err)
+	}
+
+	requireNoImports(t, root, "pinshaoshao/internal/feature")
+}
+
 func TestModulesWriteOnlyOwnedTables(t *testing.T) {
 	backendRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -252,12 +315,14 @@ func splitFeatureImport(value string) (string, string, bool) {
 
 func isFeatureImplementation(subpackage string) bool {
 	for _, implementation := range []string{
+		"apperr",
 		"controller",
-		"service",
-		"repository",
 		"dto",
-		"mocks",
 		"gateway",
+		"mocks",
+		"model",
+		"repository",
+		"service",
 	} {
 		if subpackage == implementation ||
 			strings.HasPrefix(subpackage, implementation+"/") {

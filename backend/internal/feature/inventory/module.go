@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
 	inventorycontroller "pinshaoshao/internal/feature/inventory/controller"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
@@ -39,6 +40,11 @@ func (m *Module) Lifecycle() Lifecycle {
 // Reservation returns the stock operations used by order placement and cancellation.
 func (m *Module) Reservation() Reservation {
 	return m.reservation
+}
+
+// CancellationReservation returns the stock release operation used by cancellation.
+func (m *Module) CancellationReservation() cancelport.Reservation {
+	return cancellationReservation{reservation: m.reservation}
 }
 
 // Register mounts the inventory routes on the engine.

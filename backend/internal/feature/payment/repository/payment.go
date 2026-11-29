@@ -216,6 +216,44 @@ func (r *PaymentRepository) EnqueueProviderClose(
 		return fmt.Errorf("read payment id for close event: %w", err)
 	}
 
+	return enqueueProviderClose(
+		ctx,
+		r.outbox,
+		r.pool,
+		paymentID,
+		paymentNo,
+		providerTransactionID,
+	)
+}
+
+func (r *PaymentRepository) EnqueueProviderCloseTx(
+	ctx context.Context,
+	db database.DBTX,
+	paymentID int64,
+	paymentNo string,
+	providerTransactionID string,
+) error {
+	return enqueueProviderClose(
+		ctx,
+		r.outbox,
+		db,
+		paymentID,
+		paymentNo,
+		providerTransactionID,
+	)
+}
+
+func enqueueProviderClose(
+	ctx context.Context,
+	outboxWriter PaymentOutboxWriter,
+	db database.DBTX,
+	paymentID int64,
+	paymentNo string,
+	providerTransactionID string,
+) error {
+	if outboxWriter == nil {
+		return apperr.ErrInternalServer
+	}
 	payload, err := json.Marshal(struct {
 		PaymentNo             string `json:"payment_no"`
 		ProviderTransactionID string `json:"provider_transaction_id"`
@@ -226,7 +264,7 @@ func (r *PaymentRepository) EnqueueProviderClose(
 	if err != nil {
 		return fmt.Errorf("encode payment close event: %w", err)
 	}
-	return r.outbox.Enqueue(ctx, r.pool, outbox.Event{
+	return outboxWriter.Enqueue(ctx, db, outbox.Event{
 		Key:           "payment.close:" + paymentNo,
 		Topic:         outbox.TopicPaymentCloseProvider,
 		AggregateType: "payment",

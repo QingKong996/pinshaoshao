@@ -172,12 +172,11 @@ func (m *MockOrderCanceller) EXPECT() *MockOrderCancellerMockRecorder {
 }
 
 // Cancel mocks base method.
-func (m *MockOrderCanceller) Cancel(ctx context.Context, userID, orderID int) (*model.Order, error) {
+func (m *MockOrderCanceller) Cancel(ctx context.Context, userID, orderID int) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Cancel", ctx, userID, orderID)
-	ret0, _ := ret[0].(*model.Order)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // Cancel indicates an expected call of Cancel.

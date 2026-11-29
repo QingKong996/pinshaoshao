@@ -111,6 +111,21 @@ func (f *fakeReservation) Commit(
 	return f.commitErr
 }
 
+type fakePaymentReconciler struct {
+	changed bool
+	err     error
+	calls   int
+}
+
+func (f *fakePaymentReconciler) ReconcileOrder(
+	context.Context,
+	int,
+	int,
+) (bool, error) {
+	f.calls++
+	return f.changed, f.err
+}
+
 func TestOrderServiceCreateFromCart(t *testing.T) {
 	ctx := context.Background()
 	orderService, repository, checkout, reservation := newTestServiceWithCheckout(t)
@@ -587,6 +602,28 @@ func TestOrderServiceListAndGet(t *testing.T) {
 	}
 	if _, err := orderService.Get(ctx, 7, 0); !errors.Is(err, apperr.ErrInvalidOrderID) {
 		t.Fatalf("error = %v, want %v", err, apperr.ErrInvalidOrderID)
+	}
+}
+
+func TestOrderServiceGetReconcilesPendingPayment(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository := newTestService(t)
+	reconciler := &fakePaymentReconciler{changed: true}
+	orderService.SetPaymentReconciler(reconciler)
+
+	repository.EXPECT().
+		Get(ctx, 7, 42).
+		Return(&model.Order{ID: 42, Status: model.OrderStatusPendingPayment}, nil)
+	repository.EXPECT().
+		Get(ctx, 7, 42).
+		Return(&model.Order{ID: 42, Status: model.OrderStatusPaid}, nil)
+
+	order, err := orderService.Get(ctx, 7, 42)
+	if err != nil {
+		t.Fatalf("get order: %v", err)
+	}
+	if order.Status != model.OrderStatusPaid || reconciler.calls != 1 {
+		t.Fatalf("order/reconcile calls = %+v/%d", order, reconciler.calls)
 	}
 }
 

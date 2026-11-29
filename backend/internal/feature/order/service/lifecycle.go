@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"pinshaoshao/internal/database"
-	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
-	inventorymodel "pinshaoshao/internal/feature/inventory/model"
+	"pinshaoshao/internal/feature/inventory"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
@@ -26,6 +25,9 @@ func (s *OrderService) LockForPayment(
 ) (*paymentport.Order, error) {
 	target, err := s.orderRepository.LockPaymentTarget(ctx, db, userID, orderID)
 	if err != nil {
+		if errors.Is(err, apperr.ErrOrderNotFound) {
+			return nil, paymentport.ErrOrderNotFound
+		}
 		return nil, fmt.Errorf("service.LockOrderForPayment: %w", err)
 	}
 	return &paymentport.Order{
@@ -116,16 +118,16 @@ func (s *OrderService) ShipSubOrder(
 	if len(target.Items) == 0 {
 		return nil, false, apperr.ErrOrderStateInvalid
 	}
-	reservations := make([]inventorymodel.ReservationItem, 0, len(target.Items))
+	reservations := make([]inventory.ReservationItem, 0, len(target.Items))
 	for _, item := range target.Items {
-		reservations = append(reservations, inventorymodel.ReservationItem{
+		reservations = append(reservations, inventory.ReservationItem{
 			SKUID:    item.SKUID,
 			Quantity: item.Quantity,
 		})
 	}
 	if err := s.reservation.Commit(ctx, db, reservations); err != nil {
-		if errors.Is(err, inventoryapperr.ErrReservationInvalid) ||
-			errors.Is(err, inventoryapperr.ErrInventoryItemNotFound) {
+		if errors.Is(err, inventory.ErrReservationInvalid) ||
+			errors.Is(err, inventory.ErrInventoryItemNotFound) {
 			return nil, false, apperr.ErrOrderStateInvalid
 		}
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", err)
