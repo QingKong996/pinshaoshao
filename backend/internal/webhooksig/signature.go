@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const signatureVersion = "v1="
+const (
+	signatureVersion = "v1="
+	MinSecretBytes   = 32
+)
 
 var (
 	ErrInvalidSignature = errors.New("invalid webhook signature")

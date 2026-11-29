@@ -19,11 +19,13 @@ var ErrTooManyRequests = errors.New("too many requests")
 type EntryLimiter interface {
 	TotalLimiter
 	PublicLimiter
+	WebhookLimiter
 }
 
 func APIEntryMiddleware(
 	limiter EntryLimiter,
 	isPublicRoute func(method, route string) bool,
+	isWebhookRoute func(method, route string) bool,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
@@ -31,7 +33,15 @@ func APIEntryMiddleware(
 		}
 
 		route := c.FullPath()
-		if route == "" || isPublicRoute(c.Request.Method, route) {
+		if route == "" {
+			applyPublicAccess(c, limiter)
+			return
+		}
+		if isWebhookRoute != nil && isWebhookRoute(c.Request.Method, route) {
+			applyWebhookAccess(c, limiter)
+			return
+		}
+		if isPublicRoute(c.Request.Method, route) {
 			applyPublicAccess(c, limiter)
 			return
 		}
@@ -184,6 +194,40 @@ func applyPublicAccess(c *gin.Context, limiter PublicLimiter) {
 	}
 
 	abortTooManyRequests(c, decision.RetryAfter, "unauthenticated-ip")
+}
+
+func applyWebhookAccess(c *gin.Context, limiter WebhookLimiter) {
+	if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		return
+	}
+
+	decision, err := limiter.AcquireWebhook(c.Request.Context(), c.ClientIP())
+	if err != nil {
+		slog.ErrorContext(
+			c.Request.Context(),
+			"apply webhook rate limit",
+			"client_ip",
+			c.ClientIP(),
+			"error",
+			err,
+		)
+		return
+	}
+
+	c.Header("X-RateLimit-Api-Total-Limit", strconv.Itoa(decision.APITotalLimit))
+	c.Header("X-RateLimit-Api-Total-Remaining", strconv.Itoa(decision.APITotalRemaining))
+	if decision.Layer == PublicLayerAPI {
+		abortTooManyRequests(c, decision.RetryAfter, "api-total")
+		return
+	}
+
+	c.Header("X-RateLimit-Webhook-Limit", strconv.Itoa(decision.WebhookLimit))
+	c.Header("X-RateLimit-Webhook-Remaining", strconv.Itoa(decision.WebhookRemaining))
+	if decision.Allowed {
+		return
+	}
+
+	abortTooManyRequests(c, decision.RetryAfter, "webhook-ip")
 }
 
 func abortTooManyRequests(c *gin.Context, retryAfter time.Duration, policy string) {

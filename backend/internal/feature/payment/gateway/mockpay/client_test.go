@@ -19,6 +19,15 @@ const (
 	testToken    = "mockpay-session-token"
 )
 
+func TestNewClientRejectsCleartextRemoteGateway(t *testing.T) {
+	if _, err := NewClient("http://payments.example.com", testUsername, testPassword, nil); err == nil {
+		t.Fatal("cleartext remote gateway must be rejected")
+	}
+	if _, err := NewClient("https://payments.example.com", testUsername, testPassword, nil); err != nil {
+		t.Fatalf("HTTPS gateway: %v", err)
+	}
+}
+
 func TestClientCreatePayment(t *testing.T) {
 	const merchantNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
 	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"

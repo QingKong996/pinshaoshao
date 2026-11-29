@@ -41,7 +41,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
-const testWebhookSecret = "payment-e2e-webhook-secret"
+var testWebhookSecret = strings.Repeat("s", 32)
 
 const (
 	testMockUsername = "mock-operator"
@@ -527,14 +527,18 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 		t.Fatalf("provider payment = %+v, want closed", providerPayment)
 	}
 
+	var repeated paymentdto.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
 		"/api/v1/payments",
 		map[string]int{"order_id": order.ID},
-		http.StatusConflict,
-		nil,
+		http.StatusOK,
+		&repeated,
 	)
+	if repeated.PaymentNo != payment.PaymentNo || repeated.Status != "closed" {
+		t.Fatalf("repeated payment = %+v, want existing closed payment", repeated)
+	}
 
 	var replayed orderdto.OrderResponse
 	app.doJSON(

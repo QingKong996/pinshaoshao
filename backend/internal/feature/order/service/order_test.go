@@ -713,6 +713,44 @@ func TestOrderServiceCancelClosesProviderFirstWithoutOutbox(t *testing.T) {
 	}
 }
 
+func TestOrderServiceCancelKeepsReconciliationWhenProviderCloseIsUnconfirmed(t *testing.T) {
+	orderService, repository, reservation, paymentCloser, outboxWriter :=
+		newTestServiceWithDependencies(t)
+	providerCloser := &fakePaymentProviderCloser{
+		userOutcome: paymentport.ProviderCloseUnconfirmed,
+	}
+	orderService.SetPaymentProviderCloser(providerCloser)
+	providerTransactionID := "provider-1"
+	paymentCloser.result = &paymentport.CloseResult{
+		PaymentID:             9,
+		PaymentNo:             "payment-1",
+		ProviderTransactionID: &providerTransactionID,
+		Closed:                true,
+		Transitioned:          true,
+	}
+
+	repository.EXPECT().
+		LockForCancel(gomock.Any(), gomock.Any(), 7, 3).
+		Return(&ordermodel.CancelTarget{
+			OrderID: 3,
+			Status:  ordermodel.OrderStatusPendingPayment,
+			Items:   []ordermodel.ReservationItem{{SKUID: 5, Quantity: 2}},
+		}, nil)
+	repository.EXPECT().MarkCancelled(gomock.Any(), gomock.Any(), 3).Return(nil)
+	repository.EXPECT().Load(gomock.Any(), gomock.Any(), 7, 3).
+		Return(&ordermodel.Order{ID: 3, Status: ordermodel.OrderStatusCancelled}, nil)
+
+	if _, err := orderService.Cancel(context.Background(), 7, 3); err != nil {
+		t.Fatalf("cancel order: %v", err)
+	}
+	if len(reservation.released) != 1 || len(outboxWriter.events) != 1 {
+		t.Fatalf("released/outbox = %d/%d, want 1/1", len(reservation.released), len(outboxWriter.events))
+	}
+	if len(paymentCloser.confirmed) != 1 || paymentCloser.confirmed[0] {
+		t.Fatalf("stop reconciliation flags = %v, want [false]", paymentCloser.confirmed)
+	}
+}
+
 func TestOrderServiceCancelRejectsWhenProviderAlreadyPaid(t *testing.T) {
 	orderService, _, reservation, _, _ := newTestServiceWithDependencies(t)
 	orderService.SetPaymentProviderCloser(&fakePaymentProviderCloser{
@@ -754,6 +792,38 @@ func TestOrderServiceExpireSkipsCancelWhenProviderAlreadyPaid(t *testing.T) {
 	}
 	if len(reservation.released) != 0 {
 		t.Fatalf("released stock = %+v, want none", reservation.released)
+	}
+}
+
+func TestOrderServiceExpireForLatePaymentPreservesReconciliation(t *testing.T) {
+	orderService, repository, reservation, paymentCloser, outboxWriter :=
+		newTestServiceWithDependencies(t)
+	providerTransactionID := "provider-1"
+	paymentCloser.result = &paymentport.CloseResult{
+		PaymentID:             9,
+		PaymentNo:             "payment-1",
+		ProviderTransactionID: &providerTransactionID,
+		Closed:                true,
+		Transitioned:          true,
+	}
+
+	repository.EXPECT().
+		LockDueForCancel(gomock.Any(), gomock.Any(), 4).
+		Return(&ordermodel.CancelTarget{
+			OrderID: 4,
+			Status:  ordermodel.OrderStatusPendingPayment,
+			Items:   []ordermodel.ReservationItem{{SKUID: 5, Quantity: 1}},
+		}, nil)
+	repository.EXPECT().MarkCancelled(gomock.Any(), gomock.Any(), 4).Return(nil)
+
+	if err := orderService.ExpireForLatePayment(context.Background(), 4); err != nil {
+		t.Fatalf("expire late payment order: %v", err)
+	}
+	if len(reservation.released) != 1 || len(outboxWriter.events) != 0 {
+		t.Fatalf("released/outbox = %d/%d, want 1/0", len(reservation.released), len(outboxWriter.events))
+	}
+	if len(paymentCloser.confirmed) != 1 || paymentCloser.confirmed[0] {
+		t.Fatalf("stop reconciliation flags = %v, want [false]", paymentCloser.confirmed)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	orderapperr "pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
@@ -40,6 +41,7 @@ type PaymentRepository interface {
 	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
 	EnqueueProviderClose(ctx context.Context, paymentNo string, providerTransactionID string) error
 	ApplyPaidCallback(ctx context.Context, callback model.PaidCallback) (*model.Payment, error)
+	PrepareLatePayment(ctx context.Context, paymentNo string, providerTransactionID string) error
 	GetProviderCloseTargetForUser(ctx context.Context, userID int, orderID int) (*model.ProviderCloseTarget, error)
 	GetProviderCloseTarget(ctx context.Context, orderID int) (*model.ProviderCloseTarget, error)
 	ClaimReconciliationForOrder(
@@ -59,12 +61,6 @@ type PaymentRepository interface {
 		lastError string,
 	) error
 	StopReconciliation(ctx context.Context, paymentNo string, lastError string) error
-	CloseReconciledPayment(
-		ctx context.Context,
-		paymentNo string,
-		providerTransactionID string,
-		closedAt time.Time,
-	) (bool, error)
 }
 
 type PaymentGateway interface {
@@ -271,6 +267,9 @@ func (s *PaymentService) Close(
 		return nil, fmt.Errorf("service.ClosePayment: %w", apperr.ErrInternalServer)
 	}
 	if err := s.orderCanceller.CancelForPayment(ctx, userID, payment.OrderID); err != nil {
+		if errors.Is(err, orderapperr.ErrOrderCannotCancel) {
+			return nil, fmt.Errorf("service.ClosePayment: %w", apperr.ErrPaymentConflict)
+		}
 		return nil, fmt.Errorf("service.ClosePayment: %w", err)
 	}
 
@@ -338,7 +337,7 @@ func (s *PaymentService) closeProviderTarget(
 				time.Since(*target.ProviderCreateAttemptedAt) < inFlightCreateGrace {
 				return paymentport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderUnavailable
 			}
-			return paymentport.ProviderCloseConfirmed, nil
+			return paymentport.ProviderCloseUnconfirmed, nil
 		}
 		return paymentport.ProviderCloseNotNeeded, err
 	}
@@ -353,10 +352,20 @@ func (s *PaymentService) closeProviderTarget(
 		}
 		return paymentport.ProviderCloseAlreadyPaid, nil
 	case providerClosedStatus:
-		_ = s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo)
+		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil {
+			return paymentport.ProviderCloseNotNeeded, fmt.Errorf(
+				"record closed provider payment: %w",
+				err,
+			)
+		}
 		return paymentport.ProviderCloseConfirmed, nil
 	case providerPendingStatus:
-		_ = s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo)
+		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil {
+			return paymentport.ProviderCloseNotNeeded, fmt.Errorf(
+				"record pending provider payment: %w",
+				err,
+			)
+		}
 		return s.closeKnownProviderTransaction(ctx, target, result.PaymentNo)
 	default:
 		return paymentport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderInvalid
@@ -372,8 +381,10 @@ func (s *PaymentService) closeKnownProviderTransaction(
 	err := s.gateway.ClosePayment(closeCtx, providerTransactionID)
 	cancel()
 	switch {
-	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
+	case err == nil:
 		return paymentport.ProviderCloseConfirmed, nil
+	case errors.Is(err, apperr.ErrPaymentProviderNotFound):
+		return paymentport.ProviderCloseUnconfirmed, nil
 	case errors.Is(err, apperr.ErrPaymentConflict):
 		queryCtx, queryCancel := context.WithTimeout(ctx, reconciliationTimeout)
 		result, queryErr := s.gateway.GetPayment(queryCtx, providerTransactionID)
@@ -432,7 +443,38 @@ func (s *PaymentService) HandlePaidCallback(
 
 	payment, err := s.settlePaid(ctx, request)
 	if err != nil {
+		if errors.Is(err, apperr.ErrPaymentConflict) {
+			slog.ErrorContext(
+				ctx,
+				"payment callback conflicts with stored payment",
+				"alert",
+				"payment_callback_conflict",
+				"payment_no",
+				request.PaymentNo,
+				"provider_transaction_id",
+				request.ProviderTransactionID,
+				"amount_cents",
+				request.AmountCents,
+				"error",
+				err,
+			)
+		}
 		return nil, fmt.Errorf("service.HandlePaidCallback: %w", err)
+	}
+	if payment.ProviderTransactionID != nil &&
+		*payment.ProviderTransactionID != request.ProviderTransactionID {
+		slog.ErrorContext(
+			ctx,
+			"duplicate provider payment scheduled for refund",
+			"alert",
+			"payment_duplicate_refund_scheduled",
+			"payment_no",
+			request.PaymentNo,
+			"settled_provider_transaction_id",
+			*payment.ProviderTransactionID,
+			"duplicate_provider_transaction_id",
+			request.ProviderTransactionID,
+		)
 	}
 	return payment, nil
 }
@@ -571,10 +613,11 @@ func (s *PaymentService) handleUncreatedProviderPayment(
 	if target.OrderStatus == string(paymentport.OrderStatusCancelled) &&
 		(target.ProviderCreateAttemptedAt == nil ||
 			time.Since(*target.ProviderCreateAttemptedAt) >= inFlightCreateGrace) {
-		if err := s.repository.StopReconciliation(ctx, target.PaymentNo, ""); err != nil {
-			return false, err
-		}
-		return false, nil
+		return false, s.recordReconciliationFailure(
+			ctx,
+			target,
+			apperr.ErrPaymentProviderNotFound,
+		)
 	}
 	nextAt := time.Now().Add(reconciliationBackoff(target.Attempts))
 	if err := s.repository.RescheduleReconciliation(ctx, target.PaymentNo, nextAt, ""); err != nil {
@@ -639,26 +682,24 @@ func (s *PaymentService) handleProviderClosed(
 	paymentNo string,
 	providerTransactionID string,
 ) (bool, error) {
-	paymentChanged, err := s.repository.CloseReconciledPayment(
+	if err := s.repository.SetProviderTransaction(
 		ctx,
 		paymentNo,
 		providerTransactionID,
-		time.Now(),
-	)
+	); err != nil && !errors.Is(err, apperr.ErrPaymentClosed) {
+		return false, err
+	}
+	if s.orderCanceller == nil {
+		return false, apperr.ErrInternalServer
+	}
+	changed, err := s.orderCanceller.CancelForClosedPayment(ctx, userID, orderID)
 	if err != nil {
 		return false, err
 	}
-	orderChanged := false
-	if s.orderCanceller != nil {
-		orderChanged, err = s.orderCanceller.CancelForClosedPayment(ctx, userID, orderID)
-		if err != nil {
-			return paymentChanged, err
-		}
-	}
 	if err := s.repository.StopReconciliation(ctx, paymentNo, ""); err != nil {
-		return paymentChanged || orderChanged, err
+		return changed, err
 	}
-	return paymentChanged || orderChanged, nil
+	return changed, nil
 }
 
 func (s *PaymentService) closeOrphanProviderPayment(
@@ -775,6 +816,13 @@ func (s *PaymentService) settlePaid(
 		}
 		if s.orderExpirer == nil {
 			return nil, apperr.ErrInternalServer
+		}
+		if err := s.repository.PrepareLatePayment(
+			ctx,
+			request.PaymentNo,
+			request.ProviderTransactionID,
+		); err != nil {
+			return nil, fmt.Errorf("prepare late payment: %w", err)
 		}
 		if err := s.orderExpirer.ExpireForLatePayment(ctx, expired.OrderID); err != nil {
 			return nil, fmt.Errorf("expire order: %w", err)

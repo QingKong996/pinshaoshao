@@ -75,6 +75,16 @@ type PublicDecision struct {
 	RetryAfter               time.Duration
 }
 
+type WebhookDecision struct {
+	Allowed           bool
+	Layer             PublicLayer
+	APITotalLimit     int
+	APITotalRemaining int
+	WebhookLimit      int
+	WebhookRemaining  int
+	RetryAfter        time.Duration
+}
+
 type Limiter interface {
 	Acquire(ctx context.Context, principal Principal) (Decision, error)
 }
@@ -89,6 +99,10 @@ type UnauthenticatedLimiter interface {
 
 type PublicLimiter interface {
 	AcquirePublic(ctx context.Context, ip string) (PublicDecision, error)
+}
+
+type WebhookLimiter interface {
+	AcquireWebhook(ctx context.Context, ip string) (WebhookDecision, error)
 }
 
 type RedisLimiter struct {
@@ -247,6 +261,42 @@ func (l *RedisLimiter) AcquirePublic(ctx context.Context, ip string) (PublicDeci
 		UnauthenticatedLimit:     l.config.UnauthenticatedLimit,
 		UnauthenticatedRemaining: max(0, l.config.UnauthenticatedLimit-int(values[3])),
 		RetryAfter:               time.Duration(values[4]) * time.Millisecond,
+	}, nil
+}
+
+func (l *RedisLimiter) AcquireWebhook(ctx context.Context, ip string) (WebhookDecision, error) {
+	normalizedIP, err := normalizeIP(ip)
+	if err != nil {
+		return WebhookDecision{}, err
+	}
+
+	values, err := publicSlidingWindowScript.Run(
+		ctx,
+		l.client,
+		[]string{
+			"rate_limit:api:total",
+			"rate_limit:webhook:" + normalizedIP,
+		},
+		l.config.Window.Milliseconds(),
+		l.config.APITotalLimit,
+		l.config.WebhookLimit,
+		uuid.NewString(),
+	).Int64Slice()
+	if err != nil {
+		return WebhookDecision{}, fmt.Errorf("run webhook sliding window: %w", err)
+	}
+	if len(values) != 5 {
+		return WebhookDecision{}, fmt.Errorf("webhook sliding window returned %d values", len(values))
+	}
+
+	return WebhookDecision{
+		Allowed:           values[0] == 1,
+		Layer:             PublicLayer(values[1]),
+		APITotalLimit:     l.config.APITotalLimit,
+		APITotalRemaining: max(0, l.config.APITotalLimit-int(values[2])),
+		WebhookLimit:      l.config.WebhookLimit,
+		WebhookRemaining:  max(0, l.config.WebhookLimit-int(values[3])),
+		RetryAfter:        time.Duration(values[4]) * time.Millisecond,
 	}, nil
 }
 

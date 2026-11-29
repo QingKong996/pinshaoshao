@@ -132,7 +132,7 @@ func main() {
 		}
 	}()
 	r.Use(middleware.CORS(corsOrigins, ratelimit.PreflightMiddleware(rateLimiter)))
-	r.Use(ratelimit.APIEntryMiddleware(rateLimiter, router.IsPublicAPI))
+	r.Use(ratelimit.APIEntryMiddleware(rateLimiter, router.IsPublicAPI, router.IsWebhookAPI))
 	r.Use(middleware.RequestBodyLimit(middleware.DefaultRequestBodyLimit))
 
 	userModule := usermodule.NewModule(pool)

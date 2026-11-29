@@ -31,6 +31,8 @@ const (
 	ProviderCloseNotNeeded ProviderCloseOutcome = iota
 	ProviderCloseConfirmed
 	ProviderCloseAlreadyPaid
+	ProviderCloseUnconfirmed
+	ProviderPaymentPendingSettlement
 )
 
 type CloseResult struct {

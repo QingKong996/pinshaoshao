@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,6 +24,7 @@ const (
 	paymentPathPrefix          = "/mockpay/api/v1/payments/"
 	merchantOrderPaymentPrefix = "/mockpay/api/v1/payments/by-merchant-order/"
 	maxResponseBytes           = 64 << 10
+	maxErrorBodyBytes          = 512
 )
 
 type Client struct {
@@ -39,7 +41,8 @@ func NewClient(
 	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
 	if err != nil ||
 		(parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.Host == "" {
+		parsed.Host == "" ||
+		(parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname())) {
 		return nil, fmt.Errorf("invalid mock payment gateway URL")
 	}
 	session, err := sessionclient.New(
@@ -53,6 +56,22 @@ func NewClient(
 		return nil, fmt.Errorf("create mock payment session: %w", err)
 	}
 	return &Client{baseURL: parsed, session: session}, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func providerErrorBody(body []byte) string {
+	value := strings.Join(strings.Fields(string(body)), " ")
+	if len(value) <= maxErrorBodyBytes {
+		return value
+	}
+	return strings.ToValidUTF8(value[:maxErrorBodyBytes], "") + "..."
 }
 
 type createPaymentRequest struct {
@@ -128,12 +147,20 @@ func (c *Client) CreatePayment(
 	if response.StatusCode == http.StatusConflict {
 		return nil, apperr.ErrPaymentConflict
 	}
+	if response.StatusCode == http.StatusBadRequest {
+		return nil, fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderInvalid,
+			response.StatusCode,
+			providerErrorBody(body),
+		)
+	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderUnavailable,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	}
 
@@ -224,21 +251,21 @@ func (c *Client) getPayment(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderNotFound,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	case http.StatusBadRequest:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderInvalid,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	default:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderUnavailable,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	}
 
@@ -293,28 +320,28 @@ func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) err
 			"%w: status %d: %s",
 			apperr.ErrPaymentConflict,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	case http.StatusNotFound:
 		return fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderNotFound,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	case http.StatusBadRequest:
 		return fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderInvalid,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	default:
 		return fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderUnavailable,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	}
 }
@@ -387,28 +414,28 @@ func (c *Client) RefundPayment(
 			"%w: status %d: %s",
 			apperr.ErrPaymentConflict,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	case http.StatusNotFound:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderNotFound,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	case http.StatusBadRequest:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderInvalid,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	default:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderUnavailable,
 			response.StatusCode,
-			strings.TrimSpace(string(body)),
+			providerErrorBody(body),
 		)
 	}
 

@@ -97,6 +97,9 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 	if strings.TrimSpace(config.WebhookSecret) == "" {
 		return nil, errors.New("MOCKPAY_WEBHOOK_SECRET is required")
 	}
+	if len(config.WebhookSecret) < webhooksig.MinSecretBytes {
+		return nil, errors.New("MOCKPAY_WEBHOOK_SECRET must be at least 32 bytes")
+	}
 	notifyPolicy, err := webhookpolicy.NewAllowlist(config.NotifyAllowedURLs)
 	if err != nil {
 		return nil, fmt.Errorf("MOCKPAY_NOTIFY_ALLOWED_URLS: %w", err)

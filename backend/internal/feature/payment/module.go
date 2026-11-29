@@ -16,6 +16,7 @@ import (
 	paymentrepository "pinshaoshao/internal/feature/payment/repository"
 	paymentservice "pinshaoshao/internal/feature/payment/service"
 	"pinshaoshao/internal/outbox"
+	"pinshaoshao/internal/webhooksig"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,6 +33,8 @@ const (
 
 var (
 	errMissingWebhookSecret = errors.New("MOCKPAY_WEBHOOK_SECRET is required")
+	errWeakWebhookSecret    = errors.New("MOCKPAY_WEBHOOK_SECRET must be at least 32 bytes")
+	errWeakOpsToken         = errors.New("PAYMENT_OPS_TOKEN must be at least 32 bytes")
 	errInvalidNotifyURL     = errors.New("PAYMENT_NOTIFY_URL must be an absolute HTTP URL")
 	errInvalidReturnURL     = errors.New("PAYMENT_RETURN_URL_BASE must be an absolute HTTP URL")
 )
@@ -85,15 +88,16 @@ func ConfigFromEnv() Config {
 }
 
 type Module struct {
-	paymentController *paymentcontroller.PaymentController
-	opsController     *paymentcontroller.OperationsController
-	webhookHandler    *paymentcontroller.WebhookHandler
-	paymentRepository *paymentrepository.PaymentRepository
-	paymentService    *paymentservice.PaymentService
-	reconcileWorker   *paymentservice.ReconciliationWorker
-	refundWorker      *paymentservice.RefundWorker
-	closeHandler      outbox.Handler
-	opsToken          string
+	paymentController      *paymentcontroller.PaymentController
+	opsController          *paymentcontroller.OperationsController
+	webhookHandler         *paymentcontroller.WebhookHandler
+	paymentRepository      *paymentrepository.PaymentRepository
+	paymentService         *paymentservice.PaymentService
+	reconcileWorker        *paymentservice.ReconciliationWorker
+	refundWorker           *paymentservice.RefundWorker
+	closeHandler           outbox.Handler
+	duplicateRefundHandler outbox.Handler
+	opsToken               string
 }
 
 type PaymentCloser interface {
@@ -119,6 +123,12 @@ func NewModule(
 	config = config.withDefaults()
 	if strings.TrimSpace(config.WebhookSecret) == "" {
 		return nil, errMissingWebhookSecret
+	}
+	if len(config.WebhookSecret) < webhooksig.MinSecretBytes {
+		return nil, errWeakWebhookSecret
+	}
+	if config.OpsToken != "" && len(config.OpsToken) < webhooksig.MinSecretBytes {
+		return nil, errWeakOpsToken
 	}
 	if err := config.validate(); err != nil {
 		return nil, err
@@ -164,8 +174,9 @@ func NewModule(
 			config.RefundInterval,
 			config.RefundBatch,
 		),
-		closeHandler: &providerCloseHandler{gateway: gateway},
-		opsToken:     config.OpsToken,
+		closeHandler:           &providerCloseHandler{gateway: gateway},
+		duplicateRefundHandler: &duplicateRefundHandler{gateway: gateway},
+		opsToken:               config.OpsToken,
 	}, nil
 }
 
@@ -193,7 +204,8 @@ func (m *Module) StopBackgroundWorkers() {
 
 func (m *Module) OutboxHandlers() map[string]outbox.Handler {
 	return map[string]outbox.Handler{
-		outbox.TopicPaymentCloseProvider: m.closeHandler,
+		outbox.TopicPaymentCloseProvider:   m.closeHandler,
+		outbox.TopicPaymentRefundDuplicate: m.duplicateRefundHandler,
 	}
 }
 

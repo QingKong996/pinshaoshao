@@ -11,6 +11,7 @@ const (
 	defaultWindow               = time.Minute
 	defaultAPITotalLimit        = 3000
 	defaultUnauthenticatedLimit = 60
+	defaultWebhookLimit         = 3000
 	defaultAPILimit             = 60
 	defaultSubjectLimit         = 300
 )
@@ -20,6 +21,7 @@ type Config struct {
 	Window               time.Duration
 	APITotalLimit        int
 	UnauthenticatedLimit int
+	WebhookLimit         int
 	APILimit             int
 	SubjectLimit         int
 }
@@ -30,6 +32,7 @@ func ConfigFromEnv() (Config, error) {
 		Window:               defaultWindow,
 		APITotalLimit:        defaultAPITotalLimit,
 		UnauthenticatedLimit: defaultUnauthenticatedLimit,
+		WebhookLimit:         defaultWebhookLimit,
 		APILimit:             defaultAPILimit,
 		SubjectLimit:         defaultSubjectLimit,
 	}
@@ -49,6 +52,12 @@ func ConfigFromEnv() (Config, error) {
 	if config.UnauthenticatedLimit, err = positiveIntEnv(
 		"RATE_LIMIT_UNAUTHENTICATED_LIMIT",
 		defaultUnauthenticatedLimit,
+	); err != nil {
+		return Config{}, err
+	}
+	if config.WebhookLimit, err = positiveIntEnv(
+		"RATE_LIMIT_WEBHOOK_LIMIT",
+		defaultWebhookLimit,
 	); err != nil {
 		return Config{}, err
 	}
@@ -73,6 +82,9 @@ func (c Config) validate() error {
 	}
 	if c.UnauthenticatedLimit <= 0 {
 		return fmt.Errorf("RATE_LIMIT_UNAUTHENTICATED_LIMIT must be positive")
+	}
+	if c.WebhookLimit <= 0 {
+		return fmt.Errorf("RATE_LIMIT_WEBHOOK_LIMIT must be positive")
 	}
 	if c.APILimit <= 0 {
 		return fmt.Errorf("RATE_LIMIT_API_LIMIT must be positive")
