@@ -113,6 +113,7 @@ var routeCases = []routeCase{
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/login", requestPath: "/mockpay/api/v1/auth/login", public: true},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/logout", requestPath: "/mockpay/api/v1/auth/logout", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/payments", requestPath: "/mockpay/api/v1/payments", authError: mockauth.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/mockpay/api/v1/payments/by-merchant-order/:merchantOrderNo", requestPath: "/mockpay/api/v1/payments/by-merchant-order/1", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodGet, pattern: "/mockpay/api/v1/payments/:paymentNo", requestPath: "/mockpay/api/v1/payments/1", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/payments/:paymentNo/close", requestPath: "/mockpay/api/v1/payments/1/close", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/payments/:paymentNo/refunds", requestPath: "/mockpay/api/v1/payments/1/refunds", authError: mockauth.ErrInvalidSession.Error()},
@@ -156,6 +157,8 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("create payment module: %v", err)
 	}
 	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
+	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	logisticsModule, err := logisticsmodule.NewModule(
 		nil,
 		orderModule.ShippingLifecycle(),

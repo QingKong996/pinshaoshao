@@ -82,6 +82,166 @@ func TestClientCreatePayment(t *testing.T) {
 	}
 }
 
+func TestClientCreatePaymentDecodesPaidAtWithoutCheckoutURL(t *testing.T) {
+	const merchantNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
+	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+	paidAt := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == loginPath {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": testToken})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"payment_no":        providerNo,
+			"merchant_order_no": merchantNo,
+			"status":            "paid",
+			"amount_cents":      3998,
+			"currency":          "CNY",
+			"paid_at":           paidAt,
+			"expires_at":        paidAt.Add(30 * time.Minute),
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, testUsername, testPassword, nil)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	result, err := client.CreatePayment(context.Background(), model.ProviderPaymentRequest{
+		MerchantOrderNo: merchantNo,
+		AmountCents:     3998,
+		Currency:        model.CurrencyCNY,
+		Subject:         "Order #7",
+		NotifyURL:       "http://localhost:8080/api/v1/payment/webhook",
+		ExpiresIn:       20 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	if result.Status != "paid" || !result.PaidAt.Equal(paidAt) || result.CheckoutURL != "" {
+		t.Fatalf("result = %+v, want paid with paid_at %s", result, paidAt)
+	}
+}
+
+func TestClientGetPayment(t *testing.T) {
+	const (
+		merchantNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
+		providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+	)
+	paidAt := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		status   string
+		paidAt   *time.Time
+		wantPaid bool
+	}{
+		{name: "paid", status: "paid", paidAt: &paidAt, wantPaid: true},
+		{name: "closed", status: "closed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == loginPath {
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]string{"token": testToken})
+					return
+				}
+				if r.Method != http.MethodGet ||
+					r.URL.Path != paymentPathPrefix+providerNo {
+					t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+				}
+				if got := r.Header.Get("Authorization"); got != "Bearer "+testToken {
+					t.Fatalf("authorization = %q", got)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"payment_no":        providerNo,
+					"merchant_order_no": merchantNo,
+					"status":            tt.status,
+					"amount_cents":      3998,
+					"currency":          "CNY",
+					"paid_at":           tt.paidAt,
+				})
+			}))
+			defer server.Close()
+
+			client, err := NewClient(server.URL, testUsername, testPassword, nil)
+			if err != nil {
+				t.Fatalf("new client: %v", err)
+			}
+			result, err := client.GetPayment(context.Background(), providerNo)
+			if err != nil {
+				t.Fatalf("get payment: %v", err)
+			}
+			if result.PaymentNo != providerNo ||
+				result.MerchantNo != merchantNo ||
+				result.Status != tt.status ||
+				result.AmountCents != 3998 ||
+				result.Currency != model.CurrencyCNY {
+				t.Fatalf("result = %+v", result)
+			}
+			if tt.wantPaid && !result.PaidAt.Equal(paidAt) {
+				t.Fatalf("paid_at = %s, want %s", result.PaidAt, paidAt)
+			}
+			if !tt.wantPaid && !result.PaidAt.IsZero() {
+				t.Fatalf("paid_at = %s, want zero", result.PaidAt)
+			}
+		})
+	}
+}
+
+func TestClientGetPaymentByMerchantNoAndNotFound(t *testing.T) {
+	const merchantNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
+	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+
+	found := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == loginPath {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"token": testToken})
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != merchantOrderPaymentPrefix+merchantNo {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if !found {
+			http.Error(w, "payment not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"payment_no":        providerNo,
+			"merchant_order_no": merchantNo,
+			"status":            "pending",
+			"amount_cents":      3998,
+			"currency":          "CNY",
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, testUsername, testPassword, nil)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	result, err := client.GetPaymentByMerchantNo(context.Background(), merchantNo)
+	if err != nil {
+		t.Fatalf("get payment by merchant no: %v", err)
+	}
+	if result.PaymentNo != providerNo || result.MerchantNo != merchantNo {
+		t.Fatalf("result = %+v", result)
+	}
+
+	found = false
+	_, err = client.GetPaymentByMerchantNo(context.Background(), merchantNo)
+	if !errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentProviderNotFound)
+	}
+}
+
 func TestClientClosePayment(t *testing.T) {
 	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
 
@@ -94,7 +254,7 @@ func TestClientClosePayment(t *testing.T) {
 		}
 		calls++
 		if r.Method != http.MethodPost ||
-			r.URL.Path != closePaymentPathPrefix+providerNo+"/close" {
+			r.URL.Path != paymentPathPrefix+providerNo+"/close" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer "+testToken {
@@ -116,14 +276,15 @@ func TestClientClosePayment(t *testing.T) {
 	}
 }
 
-func TestClientClosePaymentMapsConflict(t *testing.T) {
+func TestClientClosePaymentMapsConflictNotFoundAndBadRequest(t *testing.T) {
+	statusCode := http.StatusConflict
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == loginPath {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"token": testToken})
 			return
 		}
-		http.Error(w, "payment is paid", http.StatusConflict)
+		http.Error(w, "error", statusCode)
 	}))
 	defer server.Close()
 
@@ -131,9 +292,22 @@ func TestClientClosePaymentMapsConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
+
 	err = client.ClosePayment(context.Background(), "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98")
 	if !errors.Is(err, apperr.ErrPaymentConflict) {
-		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentConflict)
+		t.Fatalf("409 error = %v, want %v", err, apperr.ErrPaymentConflict)
+	}
+
+	statusCode = http.StatusNotFound
+	err = client.ClosePayment(context.Background(), "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98")
+	if !errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+		t.Fatalf("404 error = %v, want %v", err, apperr.ErrPaymentProviderNotFound)
+	}
+
+	statusCode = http.StatusBadRequest
+	err = client.ClosePayment(context.Background(), "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98")
+	if !errors.Is(err, apperr.ErrPaymentProviderInvalid) {
+		t.Fatalf("400 error = %v, want %v", err, apperr.ErrPaymentProviderInvalid)
 	}
 }
 
@@ -153,7 +327,7 @@ func TestClientRefundPayment(t *testing.T) {
 			return
 		}
 		if r.Method != http.MethodPost ||
-			r.URL.Path != closePaymentPathPrefix+providerNo+"/refunds" {
+			r.URL.Path != paymentPathPrefix+providerNo+"/refunds" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
 		}
 		if got := r.Header.Get("Authorization"); got != "Bearer "+testToken {
@@ -199,15 +373,16 @@ func TestClientRefundPayment(t *testing.T) {
 	}
 }
 
-func TestClientRefundPaymentMapsConflict(t *testing.T) {
+func TestClientRefundPaymentMapsConflictAndNotFound(t *testing.T) {
 	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+	statusCode := http.StatusConflict
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == loginPath {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]string{"token": testToken})
 			return
 		}
-		http.Error(w, "refund conflicts", http.StatusConflict)
+		http.Error(w, "refund error", statusCode)
 	}))
 	defer server.Close()
 
@@ -215,16 +390,20 @@ func TestClientRefundPaymentMapsConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
-	_, err = client.RefundPayment(
-		context.Background(),
-		providerNo,
-		model.ProviderRefundRequest{
-			RefundNo:    "dfa6b2df-e55d-47fa-97f9-0fe58e02e99e",
-			AmountCents: 3998,
-			Reason:      "order_cancelled_after_payment",
-		},
-	)
+	req := model.ProviderRefundRequest{
+		RefundNo:    "dfa6b2df-e55d-47fa-97f9-0fe58e02e99e",
+		AmountCents: 3998,
+		Reason:      "order_cancelled_after_payment",
+	}
+
+	_, err = client.RefundPayment(context.Background(), providerNo, req)
 	if !errors.Is(err, apperr.ErrPaymentConflict) {
-		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentConflict)
+		t.Fatalf("409 error = %v, want %v", err, apperr.ErrPaymentConflict)
+	}
+
+	statusCode = http.StatusNotFound
+	_, err = client.RefundPayment(context.Background(), providerNo, req)
+	if !errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+		t.Fatalf("404 error = %v, want %v", err, apperr.ErrPaymentProviderNotFound)
 	}
 }

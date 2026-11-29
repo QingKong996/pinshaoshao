@@ -243,7 +243,8 @@ func writePaymentError(ctx *gin.Context, operation string, err error) {
 	case errors.Is(err, apperr.ErrPaymentConflict):
 		ctx.JSON(http.StatusConflict, httpx.ErrorResponse{Error: apperr.ErrPaymentConflict.Error()})
 	case errors.Is(err, apperr.ErrPaymentProviderUnavailable),
-		errors.Is(err, apperr.ErrPaymentProviderInvalid):
+		errors.Is(err, apperr.ErrPaymentProviderInvalid),
+		errors.Is(err, apperr.ErrPaymentProviderNotFound):
 		slog.ErrorContext(ctx.Request.Context(), operation, "error", err)
 		ctx.JSON(http.StatusBadGateway, httpx.ErrorResponse{Error: apperr.ErrPaymentProviderUnavailable.Error()})
 	default:

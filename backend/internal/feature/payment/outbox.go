@@ -33,7 +33,7 @@ func (h *providerCloseHandler) Handle(ctx context.Context, event outbox.Event) e
 
 	err := h.gateway.ClosePayment(ctx, providerTransactionID)
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
 		return nil
 	case errors.Is(err, apperr.ErrPaymentConflict),
 		errors.Is(err, apperr.ErrPaymentProviderInvalid):

@@ -20,18 +20,19 @@ const (
 )
 
 type Payment struct {
-	ID                    int64
-	PaymentNo             string
-	OrderID               int
-	Provider              string
-	ProviderTransactionID *string
-	Status                PaymentStatus
-	AmountCents           int64
-	OrderExpiresAt        time.Time
-	PaidAt                *time.Time
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-	Refund                *Refund
+	ID                        int64
+	PaymentNo                 string
+	OrderID                   int
+	Provider                  string
+	ProviderTransactionID     *string
+	ProviderCreateAttemptedAt *time.Time
+	Status                    PaymentStatus
+	AmountCents               int64
+	OrderExpiresAt            time.Time
+	PaidAt                    *time.Time
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
+	Refund                    *Refund
 }
 
 func (p *Payment) MarkSucceeded(providerTransactionID string, paidAt time.Time) error {
@@ -111,4 +112,30 @@ type ProviderPaymentResult struct {
 	Currency    string
 	CheckoutURL string
 	ExpiresAt   time.Time
+	PaidAt      time.Time
+}
+
+type ReconciliationTarget struct {
+	PaymentNo                 string
+	OrderID                   int
+	UserID                    int
+	OrderStatus               string
+	ProviderTransactionID     string
+	ProviderCreateAttemptedAt *time.Time
+	Status                    PaymentStatus
+	AmountCents               int64
+	Attempts                  int
+	CreatedAt                 time.Time
+}
+
+type ProviderCloseTarget struct {
+	PaymentNo                 string
+	OrderID                   int
+	UserID                    int
+	Status                    PaymentStatus
+	OrderStatus               string
+	OrderCreatedAt            time.Time
+	AmountCents               int64
+	ProviderTransactionID     *string
+	ProviderCreateAttemptedAt *time.Time
 }

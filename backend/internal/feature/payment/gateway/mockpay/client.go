@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	loginPath              = "/mockpay/api/v1/auth/login"
-	createPaymentPath      = "/mockpay/api/v1/payments"
-	closePaymentPathPrefix = "/mockpay/api/v1/payments/"
-	maxResponseBytes       = 64 << 10
+	loginPath                  = "/mockpay/api/v1/auth/login"
+	createPaymentPath          = "/mockpay/api/v1/payments"
+	paymentPathPrefix          = "/mockpay/api/v1/payments/"
+	merchantOrderPaymentPrefix = "/mockpay/api/v1/payments/by-merchant-order/"
+	maxResponseBytes           = 64 << 10
 )
 
 type Client struct {
@@ -65,13 +66,23 @@ type createPaymentRequest struct {
 }
 
 type createPaymentResponse struct {
-	PaymentNo       string    `json:"payment_no"`
-	MerchantOrderNo string    `json:"merchant_order_no"`
-	Status          string    `json:"status"`
-	AmountCents     int64     `json:"amount_cents"`
-	Currency        string    `json:"currency"`
-	CheckoutURL     string    `json:"checkout_url"`
-	ExpiresAt       time.Time `json:"expires_at"`
+	PaymentNo       string     `json:"payment_no"`
+	MerchantOrderNo string     `json:"merchant_order_no"`
+	Status          string     `json:"status"`
+	AmountCents     int64      `json:"amount_cents"`
+	Currency        string     `json:"currency"`
+	CheckoutURL     string     `json:"checkout_url"`
+	ExpiresAt       time.Time  `json:"expires_at"`
+	PaidAt          *time.Time `json:"paid_at"`
+}
+
+type getPaymentResponse struct {
+	PaymentNo       string     `json:"payment_no"`
+	MerchantOrderNo string     `json:"merchant_order_no"`
+	Status          string     `json:"status"`
+	AmountCents     int64      `json:"amount_cents"`
+	Currency        string     `json:"currency"`
+	PaidAt          *time.Time `json:"paid_at"`
 }
 
 func (c *Client) CreatePayment(
@@ -130,11 +141,17 @@ func (c *Client) CreatePayment(
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("%w: decode response: %v", apperr.ErrPaymentProviderInvalid, err)
 	}
-	checkoutURL, err := c.resolveCheckoutURL(result.CheckoutURL)
-	if err != nil || checkoutURL == "" {
+	var checkoutURL string
+	if strings.TrimSpace(result.CheckoutURL) != "" {
+		resolved, err := c.resolveCheckoutURL(result.CheckoutURL)
+		if err != nil {
+			return nil, apperr.ErrPaymentProviderInvalid
+		}
+		checkoutURL = resolved
+	} else if result.Status != "paid" && result.Status != "closed" {
 		return nil, apperr.ErrPaymentProviderInvalid
 	}
-	return &model.ProviderPaymentResult{
+	payment := &model.ProviderPaymentResult{
 		PaymentNo:   result.PaymentNo,
 		MerchantNo:  result.MerchantOrderNo,
 		Status:      result.Status,
@@ -142,7 +159,104 @@ func (c *Client) CreatePayment(
 		Currency:    result.Currency,
 		CheckoutURL: checkoutURL,
 		ExpiresAt:   result.ExpiresAt,
-	}, nil
+	}
+	if result.PaidAt != nil {
+		payment.PaidAt = result.PaidAt.UTC()
+	}
+	return payment, nil
+}
+
+func (c *Client) GetPayment(
+	ctx context.Context,
+	providerPaymentNo string,
+) (*model.ProviderPaymentResult, error) {
+	providerPaymentNo = strings.TrimSpace(providerPaymentNo)
+	if providerPaymentNo == "" {
+		return nil, apperr.ErrPaymentProviderInvalid
+	}
+
+	endpoint := c.baseURL.ResolveReference(&url.URL{
+		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo),
+	})
+	return c.getPayment(ctx, endpoint)
+}
+
+func (c *Client) GetPaymentByMerchantNo(
+	ctx context.Context,
+	merchantOrderNo string,
+) (*model.ProviderPaymentResult, error) {
+	merchantOrderNo = strings.TrimSpace(merchantOrderNo)
+	if merchantOrderNo == "" {
+		return nil, apperr.ErrPaymentProviderInvalid
+	}
+
+	endpoint := c.baseURL.ResolveReference(&url.URL{
+		Path: merchantOrderPaymentPrefix + url.PathEscape(merchantOrderNo),
+	})
+	return c.getPayment(ctx, endpoint)
+}
+
+func (c *Client) getPayment(
+	ctx context.Context,
+	endpoint *url.URL,
+) (*model.ProviderPaymentResult, error) {
+	response, err := c.session.Do(ctx, func() (*http.Request, error) {
+		request, err := http.NewRequest(http.MethodGet, endpoint.String(), nil)
+		if err != nil {
+			return nil, fmt.Errorf("create mock payment query request: %w", err)
+		}
+		request.Header.Set("Accept", "application/json")
+		return request, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", apperr.ErrPaymentProviderUnavailable, err)
+	}
+	defer response.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
+	}
+	switch response.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderNotFound,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	case http.StatusBadRequest:
+		return nil, fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderInvalid,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	default:
+		return nil, fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderUnavailable,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	}
+
+	var result getPaymentResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("%w: decode response: %v", apperr.ErrPaymentProviderInvalid, err)
+	}
+	payment := &model.ProviderPaymentResult{
+		PaymentNo:   result.PaymentNo,
+		MerchantNo:  result.MerchantOrderNo,
+		Status:      result.Status,
+		AmountCents: result.AmountCents,
+		Currency:    result.Currency,
+	}
+	if result.PaidAt != nil {
+		payment.PaidAt = result.PaidAt.UTC()
+	}
+	return payment, nil
 }
 
 func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) error {
@@ -152,7 +266,7 @@ func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) err
 	}
 
 	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: closePaymentPathPrefix + url.PathEscape(providerPaymentNo) + "/close",
+		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/close",
 	})
 	response, err := c.session.Do(ctx, func() (*http.Request, error) {
 		request, err := http.NewRequest(http.MethodPost, endpoint.String(), nil)
@@ -171,15 +285,31 @@ func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) err
 	if err != nil {
 		return fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
 	}
-	if response.StatusCode == http.StatusConflict {
+	switch response.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusConflict:
 		return fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentConflict,
 			response.StatusCode,
 			strings.TrimSpace(string(body)),
 		)
-	}
-	if response.StatusCode != http.StatusOK {
+	case http.StatusNotFound:
+		return fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderNotFound,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	case http.StatusBadRequest:
+		return fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderInvalid,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	default:
 		return fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderUnavailable,
@@ -187,7 +317,6 @@ func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) err
 			strings.TrimSpace(string(body)),
 		)
 	}
-	return nil
 }
 
 type refundPaymentRequest struct {
@@ -227,7 +356,7 @@ func (c *Client) RefundPayment(
 	}
 
 	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: closePaymentPathPrefix + url.PathEscape(providerPaymentNo) + "/refunds",
+		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/refunds",
 	})
 	response, err := c.session.Do(ctx, func() (*http.Request, error) {
 		request, err := http.NewRequest(
@@ -260,7 +389,14 @@ func (c *Client) RefundPayment(
 			response.StatusCode,
 			strings.TrimSpace(string(body)),
 		)
-	case http.StatusNotFound, http.StatusBadRequest:
+	case http.StatusNotFound:
+		return nil, fmt.Errorf(
+			"%w: status %d: %s",
+			apperr.ErrPaymentProviderNotFound,
+			response.StatusCode,
+			strings.TrimSpace(string(body)),
+		)
+	case http.StatusBadRequest:
 		return nil, fmt.Errorf(
 			"%w: status %d: %s",
 			apperr.ErrPaymentProviderInvalid,

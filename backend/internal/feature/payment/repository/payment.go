@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -11,26 +12,38 @@ import (
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
+	"pinshaoshao/internal/outbox"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const paymentColumns = `id, payment_no::text, order_id, provider, provider_transaction_id,
-status::text, amount_cents, paid_at, created_at, updated_at`
+provider_create_attempted_at, status::text, amount_cents, paid_at, created_at, updated_at`
+
+type PaymentOutboxWriter interface {
+	Enqueue(ctx context.Context, db database.DBTX, event outbox.Event) error
+}
 
 type PaymentRepository struct {
 	pool    *pgxpool.Pool
 	orders  paymentport.Lifecycle
 	refunds *RefundRepository
+	outbox  PaymentOutboxWriter
 }
 
 func NewPaymentRepository(
 	pool *pgxpool.Pool,
 	orders paymentport.Lifecycle,
 	refunds *RefundRepository,
+	outboxWriter PaymentOutboxWriter,
 ) *PaymentRepository {
-	return &PaymentRepository{pool: pool, orders: orders, refunds: refunds}
+	return &PaymentRepository{
+		pool:    pool,
+		orders:  orders,
+		refunds: refunds,
+		outbox:  outboxWriter,
+	}
 }
 
 func (r *PaymentRepository) CreateForOrder(
@@ -198,13 +211,59 @@ func (r *PaymentRepository) GetForPayment(
 	return result, nil
 }
 
+func (r *PaymentRepository) MarkProviderCreateAttempted(
+	ctx context.Context,
+	userID int,
+	paymentNo string,
+) error {
+	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		payment, err := getByPaymentNo(ctx, tx, paymentNo, false)
+		if err != nil {
+			return err
+		}
+		target, err := r.orders.LockForPayment(ctx, tx, userID, payment.OrderID)
+		if err != nil {
+			return mapOrderError(err)
+		}
+		payment, err = getByPaymentNo(ctx, tx, paymentNo, true)
+		if err != nil {
+			return err
+		}
+		if payment.Status == model.PaymentStatusClosed {
+			return apperr.ErrPaymentClosed
+		}
+		if payment.Status != model.PaymentStatusPending {
+			return nil
+		}
+		if target.Expired || target.Status != paymentport.OrderStatusPendingPayment {
+			return apperr.ErrOrderNotPayable
+		}
+		if payment.ProviderCreateAttemptedAt != nil {
+			return nil
+		}
+
+		// Delay first reconciliation slightly so an in-flight create can complete first.
+		const query = `UPDATE payments
+SET provider_create_attempted_at = now(),
+    reconciliation_next_at = GREATEST(reconciliation_next_at, now() + interval '30 seconds'),
+    updated_at = now()
+WHERE id = $1 AND status = 'pending'`
+		if _, err := tx.Exec(ctx, query, payment.ID); err != nil {
+			return fmt.Errorf("mark provider create attempted: %w", err)
+		}
+		return nil
+	})
+}
+
 func (r *PaymentRepository) SetProviderTransaction(
 	ctx context.Context,
 	paymentNo string,
 	providerTransactionID string,
 ) error {
 	const query = `UPDATE payments
-SET provider_transaction_id = $2, updated_at = now()
+SET provider_transaction_id = $2,
+    provider_create_attempted_at = COALESCE(provider_create_attempted_at, now()),
+    updated_at = now()
 WHERE payment_no = $1::uuid
   AND status IN ('pending', 'succeeded')
   AND (provider_transaction_id IS NULL OR provider_transaction_id = $2)`
@@ -232,6 +291,46 @@ WHERE payment_no = $1::uuid
 		return apperr.ErrPaymentClosed
 	}
 	return apperr.ErrPaymentConflict
+}
+
+func (r *PaymentRepository) EnqueueProviderClose(
+	ctx context.Context,
+	paymentNo string,
+	providerTransactionID string,
+) error {
+	if r.outbox == nil {
+		return apperr.ErrInternalServer
+	}
+
+	var paymentID int64
+	if err := r.pool.QueryRow(
+		ctx,
+		`SELECT id FROM payments WHERE payment_no = $1::uuid`,
+		paymentNo,
+	).Scan(&paymentID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.ErrPaymentNotFound
+		}
+		return fmt.Errorf("read payment id for close event: %w", err)
+	}
+
+	payload, err := json.Marshal(struct {
+		PaymentNo             string `json:"payment_no"`
+		ProviderTransactionID string `json:"provider_transaction_id"`
+	}{
+		PaymentNo:             paymentNo,
+		ProviderTransactionID: providerTransactionID,
+	})
+	if err != nil {
+		return fmt.Errorf("encode payment close event: %w", err)
+	}
+	return r.outbox.Enqueue(ctx, r.pool, outbox.Event{
+		Key:           "payment.close:" + paymentNo,
+		Topic:         outbox.TopicPaymentCloseProvider,
+		AggregateType: "payment",
+		AggregateID:   paymentID,
+		Payload:       payload,
+	})
 }
 
 func (r *PaymentRepository) ApplyPaidCallback(
@@ -271,7 +370,13 @@ func (r *PaymentRepository) ApplyPaidCallback(
 			}
 
 			const query = `UPDATE payments
-SET provider_transaction_id = $2, status = 'succeeded', paid_at = $3, updated_at = now()
+SET provider_transaction_id = $2,
+    provider_create_attempted_at = COALESCE(provider_create_attempted_at, now()),
+    status = 'succeeded',
+    paid_at = $3,
+    reconciliation_stopped_at = COALESCE(reconciliation_stopped_at, now()),
+    reconciliation_last_error = NULL,
+    updated_at = now()
 WHERE id = $1 AND status IN ('pending', 'closed')`
 			tag, err := tx.Exec(
 				ctx,
@@ -307,6 +412,58 @@ WHERE id = $1 AND status IN ('pending', 'closed')`
 	return result, nil
 }
 
+func (r *PaymentRepository) GetProviderCloseTargetForUser(
+	ctx context.Context,
+	userID int,
+	orderID int,
+) (*model.ProviderCloseTarget, error) {
+	const query = `SELECT p.payment_no::text, p.order_id, o.user_id, p.status::text,
+       o.status::text, o.created_at, p.amount_cents,
+       p.provider_transaction_id, p.provider_create_attempted_at
+FROM payments p
+JOIN orders o ON o.id = p.order_id
+WHERE p.order_id = $1 AND o.user_id = $2`
+
+	return scanProviderCloseTarget(r.pool.QueryRow(ctx, query, orderID, userID))
+}
+
+func (r *PaymentRepository) GetProviderCloseTarget(
+	ctx context.Context,
+	orderID int,
+) (*model.ProviderCloseTarget, error) {
+	const query = `SELECT p.payment_no::text, p.order_id, o.user_id, p.status::text,
+       o.status::text, o.created_at, p.amount_cents,
+       p.provider_transaction_id, p.provider_create_attempted_at
+FROM payments p
+JOIN orders o ON o.id = p.order_id
+WHERE p.order_id = $1`
+
+	return scanProviderCloseTarget(r.pool.QueryRow(ctx, query, orderID))
+}
+
+func scanProviderCloseTarget(row rowScanner) (*model.ProviderCloseTarget, error) {
+	var target model.ProviderCloseTarget
+	var status string
+	if err := row.Scan(
+		&target.PaymentNo,
+		&target.OrderID,
+		&target.UserID,
+		&status,
+		&target.OrderStatus,
+		&target.OrderCreatedAt,
+		&target.AmountCents,
+		&target.ProviderTransactionID,
+		&target.ProviderCreateAttemptedAt,
+	); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load provider close target: %w", err)
+	}
+	target.Status = model.PaymentStatus(status)
+	return &target, nil
+}
+
 func (r *PaymentRepository) attachRefund(
 	ctx context.Context,
 	db database.DBTX,
@@ -327,6 +484,7 @@ func (r *PaymentRepository) CloseForOrder(
 	ctx context.Context,
 	db database.DBTX,
 	orderID int,
+	providerConfirmed bool,
 ) (*paymentport.CloseResult, error) {
 	payment, err := getByOrderForUpdate(ctx, db, orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -337,12 +495,29 @@ func (r *PaymentRepository) CloseForOrder(
 	}
 
 	result := &paymentport.CloseResult{
-		PaymentID:             payment.ID,
-		PaymentNo:             payment.PaymentNo,
-		ProviderTransactionID: payment.ProviderTransactionID,
+		PaymentID:               payment.ID,
+		PaymentNo:               payment.PaymentNo,
+		ProviderTransactionID:   payment.ProviderTransactionID,
+		ProviderCreateAttempted: payment.ProviderCreateAttemptedAt != nil,
 	}
+	stopReconciliation := providerConfirmed ||
+		(payment.ProviderTransactionID == nil && payment.ProviderCreateAttemptedAt == nil)
+
 	switch payment.Status {
 	case model.PaymentStatusClosed:
+		if stopReconciliation {
+			if _, err := db.Exec(
+				ctx,
+				`UPDATE payments
+SET reconciliation_stopped_at = COALESCE(reconciliation_stopped_at, now()),
+    reconciliation_last_error = NULL,
+    updated_at = now()
+WHERE id = $1 AND status = 'closed' AND reconciliation_stopped_at IS NULL`,
+				payment.ID,
+			); err != nil {
+				return nil, fmt.Errorf("stop closed payment reconciliation: %w", err)
+			}
+		}
 		result.Closed = true
 		return result, nil
 	case model.PaymentStatusSucceeded:
@@ -354,9 +529,18 @@ func (r *PaymentRepository) CloseForOrder(
 		return nil, err
 	}
 	const query = `UPDATE payments
-SET status = 'closed', updated_at = $2
+SET status = 'closed',
+    reconciliation_stopped_at = CASE
+        WHEN $3 THEN COALESCE(reconciliation_stopped_at, now())
+        ELSE reconciliation_stopped_at
+    END,
+    reconciliation_last_error = CASE
+        WHEN $3 THEN NULL
+        ELSE reconciliation_last_error
+    END,
+    updated_at = $2
 WHERE id = $1 AND status = 'pending'`
-	tag, err := db.Exec(ctx, query, payment.ID, payment.UpdatedAt)
+	tag, err := db.Exec(ctx, query, payment.ID, payment.UpdatedAt, stopReconciliation)
 	if err != nil {
 		return nil, fmt.Errorf("close payment for order: %w", err)
 	}
@@ -364,6 +548,7 @@ WHERE id = $1 AND status = 'pending'`
 		return nil, apperr.ErrPaymentConflict
 	}
 	result.Closed = true
+	result.Transitioned = true
 	return result, nil
 }
 
@@ -425,6 +610,7 @@ func scanPayment(row rowScanner) (*model.Payment, error) {
 		&payment.OrderID,
 		&payment.Provider,
 		&payment.ProviderTransactionID,
+		&payment.ProviderCreateAttemptedAt,
 		&status,
 		&payment.AmountCents,
 		&payment.PaidAt,

@@ -60,17 +60,19 @@ func (l *PaymentLifecycle) SettlePayment(
 	paidAt time.Time,
 ) (paymentport.OrderStatus, error) {
 	const lockQuery = `SELECT status::text,
-       created_at <= now() - make_interval(secs => $2) AS expired
+       $2 > created_at + make_interval(secs => $3) AS expired
 FROM orders
 WHERE id = $1
 FOR UPDATE`
 
+	paidAt = paidAt.UTC()
 	var status string
 	var expired bool
 	if err := db.QueryRow(
 		ctx,
 		lockQuery,
 		orderID,
+		paidAt,
 		ordermodel.PendingPaymentTTL.Seconds(),
 	).Scan(&status, &expired); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -86,7 +88,6 @@ FOR UPDATE`
 		return "", &paymentport.OrderExpiredError{OrderID: orderID}
 	}
 
-	paidAt = paidAt.UTC()
 	if _, err := db.Exec(ctx, `
 UPDATE orders
 SET status = 'paid', paid_at = $2, updated_at = now()

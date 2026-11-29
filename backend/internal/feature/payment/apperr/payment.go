@@ -17,4 +17,5 @@ var (
 	ErrPaymentConflict            = errors.New("payment conflicts with the existing transaction")
 	ErrPaymentProviderUnavailable = errors.New("payment provider is unavailable")
 	ErrPaymentProviderInvalid     = errors.New("payment provider returned an invalid response")
+	ErrPaymentProviderNotFound    = errors.New("payment not found at provider")
 )

@@ -25,12 +25,22 @@ type Order struct {
 	Expired          bool
 }
 
+type ProviderCloseOutcome int
+
+const (
+	ProviderCloseNotNeeded ProviderCloseOutcome = iota
+	ProviderCloseConfirmed
+	ProviderCloseAlreadyPaid
+)
+
 type CloseResult struct {
-	PaymentID             int64
-	PaymentNo             string
-	ProviderTransactionID *string
-	Closed                bool
-	AlreadySettled        bool
+	PaymentID               int64
+	PaymentNo               string
+	ProviderTransactionID   *string
+	ProviderCreateAttempted bool
+	Closed                  bool
+	Transitioned            bool
+	AlreadySettled          bool
 }
 
 type OrderExpiredError struct {

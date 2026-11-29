@@ -32,6 +32,7 @@ var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 type PaymentRepository interface {
 	Create(ctx context.Context, payment *model.Payment) (*model.Payment, bool, error)
 	Get(ctx context.Context, paymentNo string) (*model.Payment, error)
+	GetByMerchantOrderNo(ctx context.Context, merchantOrderNo string) (*model.Payment, error)
 	Pay(ctx context.Context, paymentNo string, now time.Time) (*model.Payment, error)
 	Close(ctx context.Context, paymentNo string, now time.Time) (*model.Payment, error)
 	CloseExpired(ctx context.Context, now time.Time, limit int) ([]model.Payment, error)
@@ -115,24 +116,44 @@ func (s *PaymentService) Get(ctx context.Context, paymentNo string) (*model.Paym
 	if err != nil {
 		return nil, fmt.Errorf("service.GetPayment: %w", err)
 	}
+	return s.closeIfExpired(ctx, payment, "service.GetPayment")
+}
 
+func (s *PaymentService) GetByMerchantOrderNo(ctx context.Context, merchantOrderNo string) (*model.Payment, error) {
+	merchantOrderNo = strings.TrimSpace(merchantOrderNo)
+	if merchantOrderNo == "" || utf8.RuneCountInString(merchantOrderNo) > maxMerchantNoLen {
+		return nil, model.ErrInvalidPaymentInput
+	}
+
+	payment, err := s.repository.GetByMerchantOrderNo(ctx, merchantOrderNo)
+	if err != nil {
+		return nil, fmt.Errorf("service.GetPaymentByMerchantOrderNo: %w", err)
+	}
+	return s.closeIfExpired(ctx, payment, "service.GetPaymentByMerchantOrderNo")
+}
+
+func (s *PaymentService) closeIfExpired(
+	ctx context.Context,
+	payment *model.Payment,
+	operation string,
+) (*model.Payment, error) {
 	now := s.now().UTC()
 	if payment.Status != model.PaymentStatusPending || now.Before(payment.ExpiresAt) {
 		return payment, nil
 	}
 
-	closed, err := s.repository.Close(ctx, paymentNo, now)
+	closed, err := s.repository.Close(ctx, payment.PaymentNo, now)
 	if err == nil {
 		return closed, nil
 	}
 	if errors.Is(err, model.ErrPaymentNotClosable) {
-		payment, getErr := s.repository.Get(ctx, paymentNo)
+		latest, getErr := s.repository.Get(ctx, payment.PaymentNo)
 		if getErr != nil {
-			return nil, fmt.Errorf("service.GetPayment: %w", getErr)
+			return nil, fmt.Errorf("%s: %w", operation, getErr)
 		}
-		return payment, nil
+		return latest, nil
 	}
-	return nil, fmt.Errorf("service.GetPayment: %w", err)
+	return nil, fmt.Errorf("%s: %w", operation, err)
 }
 
 func (s *PaymentService) Pay(ctx context.Context, paymentNo string) (*model.Payment, error) {

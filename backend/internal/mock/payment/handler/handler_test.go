@@ -32,6 +32,10 @@ func (s *stubPaymentService) Get(context.Context, string) (*model.Payment, error
 	return s.payment, nil
 }
 
+func (s *stubPaymentService) GetByMerchantOrderNo(context.Context, string) (*model.Payment, error) {
+	return s.payment, nil
+}
+
 func (s *stubPaymentService) Pay(context.Context, string) (*model.Payment, error) {
 	paidAt := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	payment := *s.payment

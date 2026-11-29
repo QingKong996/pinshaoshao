@@ -2,15 +2,14 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
-	"pinshaoshao/internal/outbox"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,19 +17,15 @@ import (
 )
 
 const refundColumns = `id, refund_no::text, payment_id, amount_cents, reason,
-status::text, provider_refund_no, refunded_at, failed_at, last_error, created_at, updated_at`
-
-type RefundOutboxWriter interface {
-	Enqueue(ctx context.Context, db database.DBTX, event outbox.Event) error
-}
+status::text, provider_refund_no, refunded_at, failed_at, last_error,
+attempts, next_attempt_at, created_at, updated_at`
 
 type RefundRepository struct {
-	pool   *pgxpool.Pool
-	outbox RefundOutboxWriter
+	pool *pgxpool.Pool
 }
 
-func NewRefundRepository(pool *pgxpool.Pool, writer RefundOutboxWriter) *RefundRepository {
-	return &RefundRepository{pool: pool, outbox: writer}
+func NewRefundRepository(pool *pgxpool.Pool) *RefundRepository {
+	return &RefundRepository{pool: pool}
 }
 
 func (r *RefundRepository) EnsureForCancelledPayment(
@@ -62,25 +57,6 @@ RETURNING ` + refundColumns
 	}
 	refund.PaymentNo = payment.PaymentNo
 	refund.ProviderTransactionID = payment.ProviderTransactionID
-
-	if r.outbox == nil {
-		return nil, apperr.ErrInternalServer
-	}
-	payload, err := json.Marshal(struct {
-		RefundNo string `json:"refund_no"`
-	}{RefundNo: refund.RefundNo})
-	if err != nil {
-		return nil, fmt.Errorf("encode refund event: %w", err)
-	}
-	if err := r.outbox.Enqueue(ctx, db, outbox.Event{
-		Key:           "payment.refund:" + payment.PaymentNo,
-		Topic:         outbox.TopicPaymentRefundProvider,
-		AggregateType: "refund",
-		AggregateID:   refund.ID,
-		Payload:       payload,
-	}); err != nil {
-		return nil, err
-	}
 	return refund, nil
 }
 
@@ -96,20 +72,41 @@ func (r *RefundRepository) GetByPayment(
 	return refund, nil
 }
 
-func (r *RefundRepository) GetForProcessing(
+func (r *RefundRepository) ClaimDue(
 	ctx context.Context,
-	refundNo string,
+	lease time.Duration,
 ) (*model.Refund, error) {
-	const query = `SELECT r.id, r.refund_no::text, r.payment_id, r.amount_cents, r.reason,
-       r.status::text, r.provider_refund_no, r.refunded_at, r.failed_at, r.last_error,
-       r.created_at, r.updated_at, p.payment_no::text, p.provider_transaction_id
-FROM refunds r
-JOIN payments p ON p.id = r.payment_id
-WHERE r.refund_no = $1::uuid`
+	const query = `
+WITH due AS (
+    SELECT r.id
+    FROM refunds r
+    WHERE r.status = 'pending'
+      AND r.next_attempt_at <= now()
+    ORDER BY r.next_attempt_at, r.id
+    LIMIT 1
+    FOR UPDATE OF r SKIP LOCKED
+),
+claimed AS (
+    UPDATE refunds r
+    SET next_attempt_at = now() + make_interval(secs => $1),
+        attempts = r.attempts + 1,
+        updated_at = now()
+    FROM due
+    WHERE r.id = due.id
+    RETURNING r.id, r.refund_no, r.payment_id, r.amount_cents, r.reason,
+              r.status, r.provider_refund_no, r.refunded_at, r.failed_at,
+              r.last_error, r.attempts, r.next_attempt_at, r.created_at, r.updated_at
+)
+SELECT c.id, c.refund_no::text, c.payment_id, c.amount_cents, c.reason,
+       c.status::text, c.provider_refund_no, c.refunded_at, c.failed_at,
+       c.last_error, c.attempts, c.next_attempt_at, c.created_at, c.updated_at,
+       p.payment_no::text, p.provider_transaction_id
+FROM claimed c
+JOIN payments p ON p.id = c.payment_id`
 
 	var refund model.Refund
 	var status string
-	if err := r.pool.QueryRow(ctx, query, refundNo).Scan(
+	if err := r.pool.QueryRow(ctx, query, lease.Seconds()).Scan(
 		&refund.ID,
 		&refund.RefundNo,
 		&refund.PaymentID,
@@ -120,18 +117,44 @@ WHERE r.refund_no = $1::uuid`
 		&refund.RefundedAt,
 		&refund.FailedAt,
 		&refund.LastError,
+		&refund.Attempts,
+		&refund.NextAttemptAt,
 		&refund.CreatedAt,
 		&refund.UpdatedAt,
 		&refund.PaymentNo,
 		&refund.ProviderTransactionID,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperr.ErrRefundNotFound
+			return nil, nil
 		}
-		return nil, fmt.Errorf("get refund for processing: %w", err)
+		return nil, fmt.Errorf("claim due refund: %w", err)
 	}
 	refund.Status = model.RefundStatus(status)
 	return &refund, nil
+}
+
+func (r *RefundRepository) Reschedule(
+	ctx context.Context,
+	refundNo string,
+	nextAt time.Time,
+	lastError string,
+) error {
+	const query = `UPDATE refunds
+SET next_attempt_at = $2,
+    last_error = $3,
+    updated_at = now()
+WHERE refund_no = $1::uuid AND status = 'pending'`
+
+	if _, err := r.pool.Exec(
+		ctx,
+		query,
+		refundNo,
+		nextAt.UTC(),
+		nullableRefundError(lastError),
+	); err != nil {
+		return fmt.Errorf("reschedule refund: %w", err)
+	}
+	return nil
 }
 
 func (r *RefundRepository) MarkSucceeded(
@@ -214,6 +237,44 @@ WHERE refund_no = $1::uuid AND status = 'pending'`
 	return apperr.ErrPaymentConflict
 }
 
+func (r *RefundRepository) RetryFailed(
+	ctx context.Context,
+	refundNo string,
+) error {
+	const query = `UPDATE refunds
+SET status = 'pending',
+    failed_at = NULL,
+    last_error = NULL,
+    attempts = 0,
+    next_attempt_at = now(),
+    updated_at = now()
+WHERE refund_no = $1::uuid AND status = 'failed'`
+
+	tag, err := r.pool.Exec(ctx, query, refundNo)
+	if err != nil {
+		return fmt.Errorf("retry failed refund: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+
+	var status string
+	if err := r.pool.QueryRow(
+		ctx,
+		`SELECT status::text FROM refunds WHERE refund_no = $1::uuid`,
+		refundNo,
+	).Scan(&status); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.ErrRefundNotFound
+		}
+		return fmt.Errorf("check refund before retry: %w", err)
+	}
+	if model.RefundStatus(status) == model.RefundStatusPending {
+		return nil
+	}
+	return apperr.ErrPaymentConflict
+}
+
 func (r *RefundRepository) getByPaymentID(
 	ctx context.Context,
 	db database.DBTX,
@@ -244,6 +305,8 @@ func scanRefund(row rowScanner) (*model.Refund, error) {
 		&refund.RefundedAt,
 		&refund.FailedAt,
 		&refund.LastError,
+		&refund.Attempts,
+		&refund.NextAttemptAt,
 		&refund.CreatedAt,
 		&refund.UpdatedAt,
 	); err != nil {
@@ -251,4 +314,12 @@ func scanRefund(row rowScanner) (*model.Refund, error) {
 	}
 	refund.Status = model.RefundStatus(status)
 	return &refund, nil
+}
+
+func nullableRefundError(value string) any {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	return value
 }

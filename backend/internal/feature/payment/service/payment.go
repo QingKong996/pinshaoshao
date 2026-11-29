@@ -16,9 +16,19 @@ import (
 )
 
 const (
-	eventTypePaymentPaid  = "payment.paid"
-	providerPaidStatus    = "paid"
-	minProviderPaymentTTL = 60 * time.Second
+	eventTypePaymentPaid         = "payment.paid"
+	providerPendingStatus        = "pending"
+	providerPaidStatus           = "paid"
+	providerClosedStatus         = "closed"
+	minProviderPaymentTTL        = 60 * time.Second
+	inFlightCreateGrace          = 15 * time.Second
+	reconciliationLease          = 2 * time.Minute
+	reconciliationTimeout        = 3 * time.Second
+	reconciliationBaseWait       = 30 * time.Second
+	reconciliationFastMaxWait    = 5 * time.Minute
+	reconciliationSlowWait       = 30 * time.Minute
+	reconciliationAlertThreshold = 5
+	reconciliationMaxAge         = 7 * 24 * time.Hour
 )
 
 type PaymentRepository interface {
@@ -26,21 +36,51 @@ type PaymentRepository interface {
 	GetForUser(ctx context.Context, userID int, paymentNo string) (*model.Payment, error)
 	GetForOrder(ctx context.Context, userID int, orderID int) (*model.Payment, error)
 	GetForPayment(ctx context.Context, userID int, paymentNo string) (*model.Payment, error)
+	MarkProviderCreateAttempted(ctx context.Context, userID int, paymentNo string) error
 	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
+	EnqueueProviderClose(ctx context.Context, paymentNo string, providerTransactionID string) error
 	ApplyPaidCallback(ctx context.Context, callback model.PaidCallback) (*model.Payment, error)
+	GetProviderCloseTargetForUser(ctx context.Context, userID int, orderID int) (*model.ProviderCloseTarget, error)
+	GetProviderCloseTarget(ctx context.Context, orderID int) (*model.ProviderCloseTarget, error)
+	ClaimReconciliationForOrder(
+		ctx context.Context,
+		userID int,
+		orderID int,
+		lease time.Duration,
+	) (*model.ReconciliationTarget, error)
+	ClaimDueReconciliation(
+		ctx context.Context,
+		lease time.Duration,
+	) (*model.ReconciliationTarget, error)
+	RescheduleReconciliation(
+		ctx context.Context,
+		paymentNo string,
+		nextAt time.Time,
+		lastError string,
+	) error
+	StopReconciliation(ctx context.Context, paymentNo string, lastError string) error
+	CloseReconciledPayment(
+		ctx context.Context,
+		paymentNo string,
+		providerTransactionID string,
+		closedAt time.Time,
+	) (bool, error)
 }
 
 type PaymentGateway interface {
 	CreatePayment(ctx context.Context, input model.ProviderPaymentRequest) (*model.ProviderPaymentResult, error)
+	GetPayment(ctx context.Context, providerPaymentNo string) (*model.ProviderPaymentResult, error)
+	GetPaymentByMerchantNo(ctx context.Context, merchantOrderNo string) (*model.ProviderPaymentResult, error)
 	ClosePayment(ctx context.Context, providerPaymentNo string) error
 }
 
 type OrderCanceller interface {
 	CancelForPayment(ctx context.Context, userID int, orderID int) error
+	CancelForClosedPayment(ctx context.Context, userID int, orderID int) (bool, error)
 }
 
 type OrderExpirer interface {
-	Expire(ctx context.Context, orderID int) error
+	ExpireForLatePayment(ctx context.Context, orderID int) error
 }
 
 type OrderLifecycle interface {
@@ -151,6 +191,10 @@ func (s *PaymentService) Pay(
 	if time.Until(payment.OrderExpiresAt) < minProviderPaymentTTL {
 		return nil, fmt.Errorf("service.PayPayment: %w", apperr.ErrOrderNotPayable)
 	}
+	if err := s.repository.MarkProviderCreateAttempted(ctx, userID, normalized); err != nil {
+		return nil, fmt.Errorf("service.PayPayment: %w", err)
+	}
+
 	providerExpiresIn := time.Until(payment.OrderExpiresAt)
 	result, err := s.gateway.CreatePayment(ctx, model.ProviderPaymentRequest{
 		MerchantOrderNo: payment.PaymentNo,
@@ -168,21 +212,30 @@ func (s *PaymentService) Pay(
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
 
+	switch result.Status {
+	case providerPaidStatus:
+		settled, err := s.settleProviderResult(ctx, payment.PaymentNo, result)
+		if err != nil {
+			return nil, fmt.Errorf("service.PayPayment: %w", err)
+		}
+		return &PaymentSession{Payment: settled}, nil
+	case providerClosedStatus:
+		if _, err := s.handleProviderClosed(
+			ctx,
+			userID,
+			payment.OrderID,
+			normalized,
+			result.PaymentNo,
+		); err != nil {
+			return nil, fmt.Errorf("service.PayPayment: %w", err)
+		}
+		return nil, fmt.Errorf("service.PayPayment: %w", apperr.ErrPaymentClosed)
+	}
+
 	if err := s.repository.SetProviderTransaction(ctx, normalized, result.PaymentNo); err != nil {
 		if errors.Is(err, apperr.ErrPaymentConflict) ||
 			errors.Is(err, apperr.ErrPaymentClosed) {
-			if closeErr := s.gateway.ClosePayment(ctx, result.PaymentNo); closeErr != nil {
-				slog.ErrorContext(
-					ctx,
-					"close provider payment after local conflict",
-					"payment_no",
-					normalized,
-					"provider_transaction_id",
-					result.PaymentNo,
-					"error",
-					closeErr,
-				)
-			}
+			s.closeOrphanProviderPayment(ctx, normalized, result.PaymentNo)
 		}
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
@@ -210,10 +263,7 @@ func (s *PaymentService) Close(
 	if err != nil {
 		return nil, fmt.Errorf("service.ClosePayment: %w", err)
 	}
-	switch payment.Status {
-	case model.PaymentStatusClosed:
-		return payment, nil
-	case model.PaymentStatusSucceeded:
+	if payment.Status == model.PaymentStatusSucceeded {
 		return nil, fmt.Errorf("service.ClosePayment: %w", apperr.ErrPaymentConflict)
 	}
 
@@ -229,6 +279,129 @@ func (s *PaymentService) Close(
 		return nil, fmt.Errorf("service.ClosePayment: %w", err)
 	}
 	return closed, nil
+}
+
+func (s *PaymentService) CloseProviderForUserOrder(
+	ctx context.Context,
+	userID int,
+	orderID int,
+) (paymentport.ProviderCloseOutcome, error) {
+	target, err := s.repository.GetProviderCloseTargetForUser(ctx, userID, orderID)
+	if err != nil {
+		return paymentport.ProviderCloseNotNeeded, err
+	}
+	return s.closeProviderTarget(ctx, target)
+}
+
+func (s *PaymentService) CloseProviderForOrder(
+	ctx context.Context,
+	orderID int,
+) (paymentport.ProviderCloseOutcome, error) {
+	target, err := s.repository.GetProviderCloseTarget(ctx, orderID)
+	if err != nil {
+		return paymentport.ProviderCloseNotNeeded, err
+	}
+	return s.closeProviderTarget(ctx, target)
+}
+
+func (s *PaymentService) closeProviderTarget(
+	ctx context.Context,
+	target *model.ProviderCloseTarget,
+) (paymentport.ProviderCloseOutcome, error) {
+	if target == nil {
+		return paymentport.ProviderCloseNotNeeded, nil
+	}
+	if target.Status == model.PaymentStatusSucceeded {
+		return paymentport.ProviderCloseAlreadyPaid, nil
+	}
+	if target.OrderStatus != string(paymentport.OrderStatusPendingPayment) &&
+		target.Status == model.PaymentStatusClosed {
+		return paymentport.ProviderCloseNotNeeded, nil
+	}
+	if target.ProviderTransactionID == nil && target.ProviderCreateAttemptedAt == nil {
+		return paymentport.ProviderCloseNotNeeded, nil
+	}
+	if s.gateway == nil {
+		return paymentport.ProviderCloseNotNeeded, apperr.ErrInternalServer
+	}
+
+	if target.ProviderTransactionID != nil && strings.TrimSpace(*target.ProviderTransactionID) != "" {
+		return s.closeKnownProviderTransaction(ctx, target, strings.TrimSpace(*target.ProviderTransactionID))
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, reconciliationTimeout)
+	result, err := s.gateway.GetPaymentByMerchantNo(queryCtx, target.PaymentNo)
+	cancel()
+	if err != nil {
+		if errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+			if target.ProviderCreateAttemptedAt != nil &&
+				time.Since(*target.ProviderCreateAttemptedAt) < inFlightCreateGrace {
+				return paymentport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderUnavailable
+			}
+			return paymentport.ProviderCloseConfirmed, nil
+		}
+		return paymentport.ProviderCloseNotNeeded, err
+	}
+	if err := validateProviderLookupResult(target.PaymentNo, "", target.AmountCents, result); err != nil {
+		return paymentport.ProviderCloseNotNeeded, err
+	}
+
+	switch result.Status {
+	case providerPaidStatus:
+		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+			return paymentport.ProviderCloseNotNeeded, err
+		}
+		return paymentport.ProviderCloseAlreadyPaid, nil
+	case providerClosedStatus:
+		_ = s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo)
+		return paymentport.ProviderCloseConfirmed, nil
+	case providerPendingStatus:
+		_ = s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo)
+		return s.closeKnownProviderTransaction(ctx, target, result.PaymentNo)
+	default:
+		return paymentport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderInvalid
+	}
+}
+
+func (s *PaymentService) closeKnownProviderTransaction(
+	ctx context.Context,
+	target *model.ProviderCloseTarget,
+	providerTransactionID string,
+) (paymentport.ProviderCloseOutcome, error) {
+	closeCtx, cancel := context.WithTimeout(ctx, reconciliationTimeout)
+	err := s.gateway.ClosePayment(closeCtx, providerTransactionID)
+	cancel()
+	switch {
+	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
+		return paymentport.ProviderCloseConfirmed, nil
+	case errors.Is(err, apperr.ErrPaymentConflict):
+		queryCtx, queryCancel := context.WithTimeout(ctx, reconciliationTimeout)
+		result, queryErr := s.gateway.GetPayment(queryCtx, providerTransactionID)
+		queryCancel()
+		if queryErr != nil {
+			return paymentport.ProviderCloseNotNeeded, queryErr
+		}
+		if err := validateProviderLookupResult(
+			target.PaymentNo,
+			providerTransactionID,
+			target.AmountCents,
+			result,
+		); err != nil {
+			return paymentport.ProviderCloseNotNeeded, err
+		}
+		if result.Status == providerClosedStatus {
+			return paymentport.ProviderCloseConfirmed, nil
+		}
+		if result.Status != providerPaidStatus {
+			return paymentport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderInvalid
+		}
+		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+			return paymentport.ProviderCloseNotNeeded, err
+		}
+		return paymentport.ProviderCloseAlreadyPaid, nil
+	default:
+		return paymentport.ProviderCloseNotNeeded, err
+	}
 }
 
 func (s *PaymentService) HandlePaidCallback(
@@ -257,22 +430,359 @@ func (s *PaymentService) HandlePaidCallback(
 	request.ProviderTransactionID = strings.ToLower(strings.TrimSpace(request.ProviderTransactionID))
 	request.PaidAt = request.PaidAt.UTC()
 
+	payment, err := s.settlePaid(ctx, request)
+	if err != nil {
+		return nil, fmt.Errorf("service.HandlePaidCallback: %w", err)
+	}
+	return payment, nil
+}
+
+func (s *PaymentService) ReconcileOrder(
+	ctx context.Context,
+	userID int,
+	orderID int,
+) (bool, error) {
+	if userID <= 0 || orderID <= 0 {
+		return false, apperr.ErrInvalidOrderID
+	}
+
+	target, err := s.repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		reconciliationLease,
+	)
+	if err != nil {
+		return false, fmt.Errorf("service.ReconcileOrder: %w", err)
+	}
+	if target == nil {
+		return false, nil
+	}
+	changed, err := s.reconcileTarget(ctx, target)
+	if err != nil {
+		return changed, fmt.Errorf("service.ReconcileOrder: %w", err)
+	}
+	return changed, nil
+}
+
+func (s *PaymentService) ReconcileDue(ctx context.Context, limit int) error {
+	var errs []error
+	for processed := 0; processed < limit; processed++ {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
+		target, err := s.repository.ClaimDueReconciliation(ctx, reconciliationLease)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("service.ReconcileDue: %w", err))
+			break
+		}
+		if target == nil {
+			break
+		}
+		if _, err := s.reconcileTarget(ctx, target); err != nil {
+			errs = append(errs, fmt.Errorf("payment %s: %w", target.PaymentNo, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *PaymentService) reconcileTarget(
+	ctx context.Context,
+	target *model.ReconciliationTarget,
+) (bool, error) {
+	if s.gateway == nil {
+		return false, apperr.ErrInternalServer
+	}
+
+	queryCtx, cancel := context.WithTimeout(ctx, reconciliationTimeout)
+	var (
+		result *model.ProviderPaymentResult
+		err    error
+	)
+	if target.ProviderTransactionID != "" {
+		result, err = s.gateway.GetPayment(queryCtx, target.ProviderTransactionID)
+	} else {
+		result, err = s.gateway.GetPaymentByMerchantNo(queryCtx, target.PaymentNo)
+	}
+	cancel()
+	if err != nil {
+		if target.ProviderTransactionID == "" && errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+			return s.handleUncreatedProviderPayment(ctx, target)
+		}
+		return false, s.recordReconciliationFailure(ctx, target, err)
+	}
+	if err := validateProviderLookupResult(
+		target.PaymentNo,
+		target.ProviderTransactionID,
+		target.AmountCents,
+		result,
+	); err != nil {
+		return false, s.recordReconciliationFailure(ctx, target, err)
+	}
+
+	switch result.Status {
+	case providerPaidStatus:
+		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+			return false, s.recordReconciliationFailure(ctx, target, err)
+		}
+		return true, nil
+	case providerPendingStatus:
+		if target.ProviderTransactionID == "" {
+			if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil &&
+				!errors.Is(err, apperr.ErrPaymentClosed) {
+				return false, s.recordReconciliationFailure(ctx, target, err)
+			}
+		}
+		if target.Status == model.PaymentStatusClosed {
+			return s.closePendingProviderAfterLocalClose(ctx, target, result.PaymentNo)
+		}
+		nextAt := time.Now().Add(reconciliationBackoff(target.Attempts))
+		if err := s.repository.RescheduleReconciliation(
+			ctx,
+			target.PaymentNo,
+			nextAt,
+			"",
+		); err != nil {
+			return false, err
+		}
+		return false, nil
+	case providerClosedStatus:
+		changed, err := s.handleProviderClosed(
+			ctx,
+			target.UserID,
+			target.OrderID,
+			target.PaymentNo,
+			result.PaymentNo,
+		)
+		if err != nil {
+			return false, s.recordReconciliationFailure(ctx, target, err)
+		}
+		return changed, nil
+	default:
+		return false, s.recordReconciliationFailure(ctx, target, apperr.ErrPaymentProviderInvalid)
+	}
+}
+
+func (s *PaymentService) handleUncreatedProviderPayment(
+	ctx context.Context,
+	target *model.ReconciliationTarget,
+) (bool, error) {
+	if target.OrderStatus == string(paymentport.OrderStatusCancelled) &&
+		(target.ProviderCreateAttemptedAt == nil ||
+			time.Since(*target.ProviderCreateAttemptedAt) >= inFlightCreateGrace) {
+		if err := s.repository.StopReconciliation(ctx, target.PaymentNo, ""); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+	nextAt := time.Now().Add(reconciliationBackoff(target.Attempts))
+	if err := s.repository.RescheduleReconciliation(ctx, target.PaymentNo, nextAt, ""); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+func (s *PaymentService) closePendingProviderAfterLocalClose(
+	ctx context.Context,
+	target *model.ReconciliationTarget,
+	providerTransactionID string,
+) (bool, error) {
+	closeCtx, cancel := context.WithTimeout(ctx, reconciliationTimeout)
+	err := s.gateway.ClosePayment(closeCtx, providerTransactionID)
+	cancel()
+	switch {
+	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
+		changed, closeErr := s.handleProviderClosed(
+			ctx,
+			target.UserID,
+			target.OrderID,
+			target.PaymentNo,
+			providerTransactionID,
+		)
+		if closeErr != nil {
+			return false, s.recordReconciliationFailure(ctx, target, closeErr)
+		}
+		return changed, nil
+	default:
+		return false, s.recordReconciliationFailure(ctx, target, err)
+	}
+}
+
+func (s *PaymentService) settleProviderResult(
+	ctx context.Context,
+	paymentNo string,
+	result *model.ProviderPaymentResult,
+) (*model.Payment, error) {
+	settled, err := s.settlePaid(ctx, model.PaidCallback{
+		EventID:               uuid.NewString(),
+		EventType:             eventTypePaymentPaid,
+		ProviderTransactionID: result.PaymentNo,
+		PaymentNo:             paymentNo,
+		AmountCents:           result.AmountCents,
+		Currency:              result.Currency,
+		PaidAt:                result.PaidAt,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repository.StopReconciliation(ctx, paymentNo, ""); err != nil {
+		return settled, err
+	}
+	return settled, nil
+}
+
+func (s *PaymentService) handleProviderClosed(
+	ctx context.Context,
+	userID int,
+	orderID int,
+	paymentNo string,
+	providerTransactionID string,
+) (bool, error) {
+	paymentChanged, err := s.repository.CloseReconciledPayment(
+		ctx,
+		paymentNo,
+		providerTransactionID,
+		time.Now(),
+	)
+	if err != nil {
+		return false, err
+	}
+	orderChanged := false
+	if s.orderCanceller != nil {
+		orderChanged, err = s.orderCanceller.CancelForClosedPayment(ctx, userID, orderID)
+		if err != nil {
+			return paymentChanged, err
+		}
+	}
+	if err := s.repository.StopReconciliation(ctx, paymentNo, ""); err != nil {
+		return paymentChanged || orderChanged, err
+	}
+	return paymentChanged || orderChanged, nil
+}
+
+func (s *PaymentService) closeOrphanProviderPayment(
+	ctx context.Context,
+	paymentNo string,
+	providerTransactionID string,
+) {
+	closeErr := s.gateway.ClosePayment(ctx, providerTransactionID)
+	if closeErr == nil || errors.Is(closeErr, apperr.ErrPaymentProviderNotFound) {
+		return
+	}
+	slog.ErrorContext(
+		ctx,
+		"close provider payment after local conflict",
+		"payment_no",
+		paymentNo,
+		"provider_transaction_id",
+		providerTransactionID,
+		"error",
+		closeErr,
+	)
+	if errors.Is(closeErr, apperr.ErrPaymentConflict) {
+		return
+	}
+	if enqueueErr := s.repository.EnqueueProviderClose(ctx, paymentNo, providerTransactionID); enqueueErr != nil {
+		slog.ErrorContext(
+			ctx,
+			"enqueue provider close after local conflict",
+			"payment_no",
+			paymentNo,
+			"provider_transaction_id",
+			providerTransactionID,
+			"error",
+			enqueueErr,
+		)
+	}
+}
+
+func (s *PaymentService) recordReconciliationFailure(
+	ctx context.Context,
+	target *model.ReconciliationTarget,
+	reconciliationErr error,
+) error {
+	var recordErr error
+	switch {
+	case isMissingLocalRecordError(reconciliationErr):
+		recordErr = s.repository.StopReconciliation(
+			ctx,
+			target.PaymentNo,
+			reconciliationErr.Error(),
+		)
+	case !target.CreatedAt.IsZero() && time.Since(target.CreatedAt) >= reconciliationMaxAge:
+		slog.ErrorContext(
+			ctx,
+			"payment reconciliation stopped after max age",
+			"alert",
+			"payment_reconciliation_stopped",
+			"payment_no",
+			target.PaymentNo,
+			"order_id",
+			target.OrderID,
+			"attempts",
+			target.Attempts,
+			"error",
+			reconciliationErr,
+		)
+		recordErr = s.repository.StopReconciliation(
+			ctx,
+			target.PaymentNo,
+			reconciliationErr.Error(),
+		)
+	default:
+		if target.Attempts >= reconciliationAlertThreshold {
+			slog.ErrorContext(
+				ctx,
+				"payment reconciliation failing repeatedly",
+				"alert",
+				"payment_reconciliation_degraded",
+				"payment_no",
+				target.PaymentNo,
+				"order_id",
+				target.OrderID,
+				"attempts",
+				target.Attempts,
+				"error",
+				reconciliationErr,
+			)
+		}
+		recordErr = s.repository.RescheduleReconciliation(
+			ctx,
+			target.PaymentNo,
+			time.Now().Add(reconciliationBackoff(target.Attempts)),
+			reconciliationErr.Error(),
+		)
+	}
+	if recordErr != nil {
+		return errors.Join(
+			reconciliationErr,
+			fmt.Errorf("record reconciliation failure: %w", recordErr),
+		)
+	}
+	return reconciliationErr
+}
+
+func (s *PaymentService) settlePaid(
+	ctx context.Context,
+	request model.PaidCallback,
+) (*model.Payment, error) {
 	payment, err := s.repository.ApplyPaidCallback(ctx, request)
 	if err != nil {
 		var expired *paymentport.OrderExpiredError
 		if !errors.As(err, &expired) {
-			return nil, fmt.Errorf("service.HandlePaidCallback: %w", err)
+			return nil, err
 		}
 		if s.orderExpirer == nil {
-			return nil, fmt.Errorf("service.HandlePaidCallback: %w", apperr.ErrInternalServer)
+			return nil, apperr.ErrInternalServer
 		}
-		if err := s.orderExpirer.Expire(ctx, expired.OrderID); err != nil {
-			return nil, fmt.Errorf("service.HandlePaidCallback: expire order: %w", err)
+		if err := s.orderExpirer.ExpireForLatePayment(ctx, expired.OrderID); err != nil {
+			return nil, fmt.Errorf("expire order: %w", err)
 		}
 		payment, err = s.repository.ApplyPaidCallback(ctx, request)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("service.HandlePaidCallback: %w", err)
+		return nil, err
 	}
 	return payment, nil
 }
@@ -311,15 +821,89 @@ func validateProviderResult(
 		return apperr.ErrPaymentProviderInvalid
 	}
 	providerPaymentNo, err := parseUUID(result.PaymentNo)
+	status := strings.ToLower(strings.TrimSpace(result.Status))
 	if err != nil ||
-		result.MerchantNo != payment.PaymentNo ||
+		strings.TrimSpace(result.MerchantNo) != payment.PaymentNo ||
 		result.AmountCents != payment.AmountCents ||
-		strings.ToUpper(strings.TrimSpace(result.Currency)) != model.CurrencyCNY ||
-		(result.Status != "pending" && result.Status != providerPaidStatus) ||
-		(result.Status != providerPaidStatus && strings.TrimSpace(result.CheckoutURL) == "") {
+		strings.ToUpper(strings.TrimSpace(result.Currency)) != model.CurrencyCNY {
+		return apperr.ErrPaymentProviderInvalid
+	}
+	switch status {
+	case providerPendingStatus:
+		if strings.TrimSpace(result.CheckoutURL) == "" {
+			return apperr.ErrPaymentProviderInvalid
+		}
+	case providerPaidStatus:
+		if result.PaidAt.IsZero() {
+			return apperr.ErrPaymentProviderInvalid
+		}
+		result.PaidAt = result.PaidAt.UTC()
+	case providerClosedStatus:
+	default:
 		return apperr.ErrPaymentProviderInvalid
 	}
 	result.PaymentNo = providerPaymentNo
+	result.Status = status
 	result.Currency = model.CurrencyCNY
 	return nil
+}
+
+func validateProviderLookupResult(
+	paymentNo string,
+	expectedProviderTransactionID string,
+	amountCents int64,
+	result *model.ProviderPaymentResult,
+) error {
+	if result == nil {
+		return apperr.ErrPaymentProviderInvalid
+	}
+	providerPaymentNo, err := parseUUID(result.PaymentNo)
+	if err != nil ||
+		(expectedProviderTransactionID != "" && providerPaymentNo != expectedProviderTransactionID) ||
+		strings.TrimSpace(result.MerchantNo) != paymentNo ||
+		result.AmountCents != amountCents ||
+		strings.ToUpper(strings.TrimSpace(result.Currency)) != model.CurrencyCNY {
+		return apperr.ErrPaymentProviderInvalid
+	}
+
+	result.PaymentNo = providerPaymentNo
+	result.Status = strings.ToLower(strings.TrimSpace(result.Status))
+	result.Currency = model.CurrencyCNY
+	if result.Status != providerPendingStatus &&
+		result.Status != providerPaidStatus &&
+		result.Status != providerClosedStatus {
+		return apperr.ErrPaymentProviderInvalid
+	}
+	if result.Status == providerPaidStatus && result.PaidAt.IsZero() {
+		return apperr.ErrPaymentProviderInvalid
+	}
+	if result.Status == providerPaidStatus {
+		result.PaidAt = result.PaidAt.UTC()
+	}
+	return nil
+}
+
+func reconciliationBackoff(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	if attempts > reconciliationAlertThreshold {
+		return reconciliationSlowWait
+	}
+	delay := reconciliationBaseWait
+	for step := 1; step < attempts; step++ {
+		if delay >= reconciliationFastMaxWait {
+			return reconciliationFastMaxWait
+		}
+		delay *= 2
+	}
+	if delay > reconciliationFastMaxWait {
+		return reconciliationFastMaxWait
+	}
+	return delay
+}
+
+func isMissingLocalRecordError(err error) bool {
+	return errors.Is(err, apperr.ErrPaymentNotFound) ||
+		errors.Is(err, apperr.ErrOrderNotFound)
 }
