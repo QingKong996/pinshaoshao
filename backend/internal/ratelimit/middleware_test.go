@@ -20,12 +20,15 @@ type stubLimiter struct {
 }
 
 type stubEntryLimiter struct {
-	totalDecision  TotalDecision
-	publicDecision PublicDecision
-	err            error
-	totalCalls     int
-	publicCalls    int
-	ip             string
+	totalDecision   TotalDecision
+	publicDecision  PublicDecision
+	webhookDecision WebhookDecision
+	err             error
+	totalCalls      int
+	publicCalls     int
+	webhookCalls    int
+	ip              string
+	webhookIP       string
 }
 
 func (s *stubEntryLimiter) AcquireAPI(context.Context) (TotalDecision, error) {
@@ -40,6 +43,15 @@ func (s *stubEntryLimiter) AcquirePublic(
 	s.publicCalls++
 	s.ip = ip
 	return s.publicDecision, s.err
+}
+
+func (s *stubEntryLimiter) AcquireWebhook(
+	_ context.Context,
+	ip string,
+) (WebhookDecision, error) {
+	s.webhookCalls++
+	s.webhookIP = ip
+	return s.webhookDecision, s.err
 }
 
 func (s *stubLimiter) Acquire(_ context.Context, principal Principal) (Decision, error) {
@@ -144,19 +156,22 @@ func TestAPIEntryMiddleware(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name            string
-		method          string
-		path            string
-		route           string
-		noRoute         bool
-		public          bool
-		totalDecision   TotalDecision
-		publicDecision  PublicDecision
-		wantStatus      int
-		wantTotalCalls  int
-		wantPublicCalls int
-		wantPolicy      string
-		wantHandler     bool
+		name             string
+		method           string
+		path             string
+		route            string
+		noRoute          bool
+		public           bool
+		webhook          bool
+		totalDecision    TotalDecision
+		publicDecision   PublicDecision
+		webhookDecision  WebhookDecision
+		wantStatus       int
+		wantTotalCalls   int
+		wantPublicCalls  int
+		wantWebhookCalls int
+		wantPolicy       string
+		wantHandler      bool
 	}{
 		{
 			name:   "protected route uses total limiter",
@@ -189,8 +204,8 @@ func TestAPIEntryMiddleware(t *testing.T) {
 		{
 			name:   "public API total denied",
 			method: http.MethodPost,
-			path:   "/api/v1/payment/webhook",
-			route:  "/api/v1/payment/webhook",
+			path:   "/api/v1/login",
+			route:  "/api/v1/login",
 			public: true,
 			publicDecision: PublicDecision{
 				Layer: PublicLayerAPI, APITotalLimit: 3000,
@@ -205,8 +220,8 @@ func TestAPIEntryMiddleware(t *testing.T) {
 		{
 			name:   "public unauthenticated layer denied",
 			method: http.MethodPost,
-			path:   "/api/v1/payment/webhook",
-			route:  "/api/v1/payment/webhook",
+			path:   "/api/v1/login",
+			route:  "/api/v1/login",
 			public: true,
 			publicDecision: PublicDecision{
 				Layer: PublicLayerUnauthenticated, APITotalLimit: 3000,
@@ -217,6 +232,53 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			wantTotalCalls:  0,
 			wantPublicCalls: 1,
 			wantPolicy:      "unauthenticated-ip",
+		},
+		{
+			name:    "webhook route uses webhook limiter",
+			method:  http.MethodPost,
+			path:    "/api/v1/payment/webhook",
+			route:   "/api/v1/payment/webhook",
+			public:  true,
+			webhook: true,
+			webhookDecision: WebhookDecision{
+				Allowed: true, APITotalLimit: 3000, APITotalRemaining: 2999,
+				WebhookLimit: 3000, WebhookRemaining: 2999,
+			},
+			wantStatus:       http.StatusOK,
+			wantWebhookCalls: 1,
+			wantHandler:      true,
+		},
+		{
+			name:    "webhook API total denied",
+			method:  http.MethodPost,
+			path:    "/api/v1/payment/webhook",
+			route:   "/api/v1/payment/webhook",
+			public:  true,
+			webhook: true,
+			webhookDecision: WebhookDecision{
+				Layer: PublicLayerAPI, APITotalLimit: 3000,
+				WebhookLimit: 3000, WebhookRemaining: 3000,
+				RetryAfter: time.Second,
+			},
+			wantStatus:       http.StatusTooManyRequests,
+			wantWebhookCalls: 1,
+			wantPolicy:       "api-total",
+		},
+		{
+			name:    "webhook IP layer denied",
+			method:  http.MethodPost,
+			path:    "/api/v1/payment/webhook",
+			route:   "/api/v1/payment/webhook",
+			public:  true,
+			webhook: true,
+			webhookDecision: WebhookDecision{
+				Layer: PublicLayerUnauthenticated, APITotalLimit: 3000,
+				APITotalRemaining: 2999, WebhookLimit: 3000,
+				RetryAfter: time.Second,
+			},
+			wantStatus:       http.StatusTooManyRequests,
+			wantWebhookCalls: 1,
+			wantPolicy:       "webhook-ip",
 		},
 		{
 			name:    "unknown API route uses combined limiter",
@@ -250,14 +312,21 @@ func TestAPIEntryMiddleware(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			limiter := &stubEntryLimiter{
-				totalDecision:  tt.totalDecision,
-				publicDecision: tt.publicDecision,
+				totalDecision:   tt.totalDecision,
+				publicDecision:  tt.publicDecision,
+				webhookDecision: tt.webhookDecision,
 			}
 			handlerCalled := false
 			r := gin.New()
-			r.Use(APIEntryMiddleware(limiter, func(method, route string) bool {
-				return tt.public && method == tt.method && route == tt.route
-			}))
+			r.Use(APIEntryMiddleware(
+				limiter,
+				func(method, route string) bool {
+					return tt.public && method == tt.method && route == tt.route
+				},
+				func(method, route string) bool {
+					return tt.webhook && method == tt.method && route == tt.route
+				},
+			))
 			handler := func(c *gin.Context) {
 				handlerCalled = true
 				c.Status(http.StatusOK)
@@ -276,13 +345,17 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.wantStatus, rec.Body.String())
 			}
-			if limiter.totalCalls != tt.wantTotalCalls || limiter.publicCalls != tt.wantPublicCalls {
+			if limiter.totalCalls != tt.wantTotalCalls ||
+				limiter.publicCalls != tt.wantPublicCalls ||
+				limiter.webhookCalls != tt.wantWebhookCalls {
 				t.Fatalf(
-					"limiter calls: total=%d public=%d, want total=%d public=%d",
+					"limiter calls: total=%d public=%d webhook=%d, want total=%d public=%d webhook=%d",
 					limiter.totalCalls,
 					limiter.publicCalls,
+					limiter.webhookCalls,
 					tt.wantTotalCalls,
 					tt.wantPublicCalls,
+					tt.wantWebhookCalls,
 				)
 			}
 			if handlerCalled != tt.wantHandler {
@@ -290,6 +363,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			}
 			if tt.wantPublicCalls > 0 && limiter.ip != "192.0.2.10" {
 				t.Fatalf("client IP = %q, want 192.0.2.10", limiter.ip)
+			}
+			if tt.wantWebhookCalls > 0 && limiter.webhookIP != "192.0.2.10" {
+				t.Fatalf("webhook client IP = %q, want 192.0.2.10", limiter.webhookIP)
 			}
 			if got := rec.Header().Get("X-RateLimit-Policy"); got != tt.wantPolicy {
 				t.Fatalf("X-RateLimit-Policy = %q, want %q", got, tt.wantPolicy)

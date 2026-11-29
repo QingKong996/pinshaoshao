@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 )
 
-const TopicPaymentCloseProvider = "payment.close_provider"
+const (
+	TopicPaymentCloseProvider   = "payment.close_provider"
+	TopicPaymentRefundDuplicate = "payment.refund_duplicate"
+)
 
 type Event struct {
 	ID            int64

@@ -50,9 +50,18 @@ var publicAPIRoutes = map[string]struct{}{
 	"POST /api/v1/logistics/webhook": {},
 }
 
+var webhookAPIRoutes = map[string]struct{}{
+	"POST /api/v1/payment/webhook": {},
+}
+
 // IsPublicAPI reports whether an API route handles unauthenticated traffic.
 func IsPublicAPI(method, route string) bool {
 	_, ok := publicAPIRoutes[method+" "+route]
+	return ok
+}
+
+func IsWebhookAPI(method, route string) bool {
+	_, ok := webhookAPIRoutes[method+" "+route]
 	return ok
 }
 

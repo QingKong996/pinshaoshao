@@ -14,6 +14,7 @@ import (
 	"pinshaoshao/internal/feature/payment/model"
 	"pinshaoshao/internal/outbox"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -60,9 +61,6 @@ func (r *PaymentRepository) CreateForOrder(
 		if err != nil {
 			return mapOrderError(err)
 		}
-		if target.Expired || target.Status != paymentport.OrderStatusPendingPayment {
-			return apperr.ErrOrderNotPayable
-		}
 
 		existing, err := getByOrderForUpdate(ctx, tx, orderID)
 		if err == nil {
@@ -72,6 +70,9 @@ func (r *PaymentRepository) CreateForOrder(
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if target.Expired || target.Status != paymentport.OrderStatusPendingPayment {
+			return apperr.ErrOrderNotPayable
 		}
 
 		const query = `INSERT INTO payments
@@ -360,9 +361,15 @@ func (r *PaymentRepository) ApplyPaidCallback(
 			return apperr.ErrPaymentConflict
 		}
 		if payment.Status == model.PaymentStatusSucceeded {
-			if payment.ProviderTransactionID == nil ||
-				*payment.ProviderTransactionID != callback.ProviderTransactionID {
+			if payment.ProviderTransactionID == nil {
 				return apperr.ErrPaymentConflict
+			}
+			if *payment.ProviderTransactionID != callback.ProviderTransactionID {
+				if err := r.enqueueDuplicateRefund(ctx, tx, payment, callback); err != nil {
+					return err
+				}
+				result = payment
+				return nil
 			}
 		} else {
 			if err := payment.MarkSucceeded(callback.ProviderTransactionID, callback.PaidAt); err != nil {
@@ -410,6 +417,48 @@ WHERE id = $1 AND status IN ('pending', 'closed')`
 		return nil, fmt.Errorf("repository.ApplyPaidCallback: %w", err)
 	}
 	return result, nil
+}
+
+func (r *PaymentRepository) enqueueDuplicateRefund(
+	ctx context.Context,
+	db database.DBTX,
+	payment *model.Payment,
+	callback model.PaidCallback,
+) error {
+	if r.outbox == nil {
+		return apperr.ErrInternalServer
+	}
+	refundNo := uuid.NewSHA1(
+		uuid.NameSpaceURL,
+		[]byte("pinshaoshao:duplicate-refund:"+payment.PaymentNo+":"+callback.ProviderTransactionID),
+	).String()
+	payload, err := json.Marshal(struct {
+		PaymentNo             string `json:"payment_no"`
+		ProviderTransactionID string `json:"provider_transaction_id"`
+		RefundNo              string `json:"refund_no"`
+		AmountCents           int64  `json:"amount_cents"`
+		Currency              string `json:"currency"`
+	}{
+		PaymentNo:             payment.PaymentNo,
+		ProviderTransactionID: callback.ProviderTransactionID,
+		RefundNo:              refundNo,
+		AmountCents:           payment.AmountCents,
+		Currency:              model.CurrencyCNY,
+	})
+	if err != nil {
+		return fmt.Errorf("encode duplicate payment refund event: %w", err)
+	}
+	if err := r.outbox.Enqueue(ctx, db, outbox.Event{
+		Key: "payment.refund_duplicate:" +
+			payment.PaymentNo + ":" + callback.ProviderTransactionID,
+		Topic:         outbox.TopicPaymentRefundDuplicate,
+		AggregateType: "payment",
+		AggregateID:   payment.ID,
+		Payload:       payload,
+	}); err != nil {
+		return fmt.Errorf("enqueue duplicate payment refund: %w", err)
+	}
+	return nil
 }
 
 func (r *PaymentRepository) GetProviderCloseTargetForUser(
@@ -484,7 +533,7 @@ func (r *PaymentRepository) CloseForOrder(
 	ctx context.Context,
 	db database.DBTX,
 	orderID int,
-	providerConfirmed bool,
+	stopReconciliation bool,
 ) (*paymentport.CloseResult, error) {
 	payment, err := getByOrderForUpdate(ctx, db, orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -500,7 +549,7 @@ func (r *PaymentRepository) CloseForOrder(
 		ProviderTransactionID:   payment.ProviderTransactionID,
 		ProviderCreateAttempted: payment.ProviderCreateAttemptedAt != nil,
 	}
-	stopReconciliation := providerConfirmed ||
+	stopReconciliation = stopReconciliation ||
 		(payment.ProviderTransactionID == nil && payment.ProviderCreateAttemptedAt == nil)
 
 	switch payment.Status {
@@ -550,6 +599,52 @@ WHERE id = $1 AND status = 'pending'`
 	result.Closed = true
 	result.Transitioned = true
 	return result, nil
+}
+
+func (r *PaymentRepository) PrepareLatePayment(
+	ctx context.Context,
+	paymentNo string,
+	providerTransactionID string,
+) error {
+	const query = `UPDATE payments
+SET provider_transaction_id = $2,
+    provider_create_attempted_at = COALESCE(provider_create_attempted_at, now()),
+    reconciliation_stopped_at = NULL,
+    reconciliation_next_at = now(),
+    reconciliation_attempts = 0,
+    reconciliation_last_error = NULL,
+    updated_at = now()
+WHERE payment_no = $1::uuid
+  AND status IN ('pending', 'closed')
+  AND (provider_transaction_id IS NULL OR provider_transaction_id = $2)`
+	tag, err := r.pool.Exec(ctx, query, paymentNo, providerTransactionID)
+	if err != nil {
+		return fmt.Errorf("prepare late payment: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+
+	var status string
+	var existingProviderTransactionID *string
+	if err := r.pool.QueryRow(
+		ctx,
+		`SELECT status::text, provider_transaction_id
+FROM payments
+WHERE payment_no = $1::uuid`,
+		paymentNo,
+	).Scan(&status, &existingProviderTransactionID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.ErrPaymentNotFound
+		}
+		return fmt.Errorf("check payment after late payment preparation: %w", err)
+	}
+	if model.PaymentStatus(status) == model.PaymentStatusSucceeded &&
+		existingProviderTransactionID != nil &&
+		*existingProviderTransactionID == providerTransactionID {
+		return nil
+	}
+	return apperr.ErrPaymentConflict
 }
 
 func paymentOrderID(ctx context.Context, db database.DBTX, paymentNo string) (int, error) {

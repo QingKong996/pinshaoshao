@@ -365,8 +365,7 @@ func (s *OrderService) ExpireForLatePayment(ctx context.Context, orderID int) er
 		if target == nil {
 			return nil
 		}
-		// Provider already reported paid; skip provider close and settle refund after expiry.
-		_, err = s.cancelTarget(ctx, db, target, paymentport.ProviderCloseConfirmed)
+		_, err = s.cancelTarget(ctx, db, target, paymentport.ProviderPaymentPendingSettlement)
 		return err
 	})
 }
@@ -417,6 +416,7 @@ func (s *OrderService) closePayment(
 		return false, nil
 	}
 	providerConfirmed := outcome == paymentport.ProviderCloseConfirmed
+	settlementPending := outcome == paymentport.ProviderPaymentPendingSettlement
 	result, err := s.paymentCloser.CloseForOrder(ctx, db, target.OrderID, providerConfirmed)
 	if err != nil {
 		return false, err
@@ -436,7 +436,7 @@ func (s *OrderService) closePayment(
 		(result.ProviderTransactionID != nil || result.ProviderCreateAttempted) {
 		return false, errRetryCancelWithProviderClose
 	}
-	if providerConfirmed || !result.Closed || result.ProviderTransactionID == nil {
+	if providerConfirmed || settlementPending || !result.Closed || result.ProviderTransactionID == nil {
 		return result.Transitioned, nil
 	}
 	if s.outboxWriter == nil {

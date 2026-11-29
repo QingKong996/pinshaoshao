@@ -146,7 +146,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		orderModule.OrderService(),
 		paymentmodule.Config{
 			GatewayBaseURL:  "http://localhost:8080",
-			WebhookSecret:   "test-signing-key",
+			WebhookSecret:   strings.Repeat("s", 32),
 			NotifyURL:       "http://localhost:8080/api/v1/payment/webhook",
 			GatewayUsername: "mockpay-test",
 			GatewayPassword: "mockpay-test-password",
@@ -164,7 +164,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		orderModule.ShippingLifecycle(),
 		logisticsmodule.Config{
 			GatewayBaseURL:  "http://localhost:8080",
-			WebhookSecret:   "test-signing-key",
+			WebhookSecret:   strings.Repeat("s", 32),
 			NotifyURL:       "http://localhost:8080/api/v1/logistics/webhook",
 			GatewayUsername: "mocklogistics-test",
 			GatewayPassword: "mocklogistics-test-password",
@@ -174,7 +174,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("create logistics module: %v", err)
 	}
 	mockPaymentModule, err := mockpaymentmodule.NewModule(nil, mockpaymentmodule.Config{
-		WebhookSecret:     "test-signing-key",
+		WebhookSecret:     strings.Repeat("s", 32),
 		NotifyAllowedURLs: "http://localhost:8080/api/v1/payment/webhook",
 		Auth: mockauth.Config{
 			Username: "mockpay-test",
@@ -185,7 +185,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("create mock payment module: %v", err)
 	}
 	mockLogisticsModule, err := mocklogisticsmodule.NewModule(nil, mocklogisticsmodule.Config{
-		WebhookSecret:     "test-signing-key",
+		WebhookSecret:     strings.Repeat("s", 32),
 		NotifyAllowedURLs: "http://localhost:8080/api/v1/logistics/webhook",
 		Auth: mockauth.Config{
 			Username: "mocklogistics-test",
@@ -259,6 +259,15 @@ func TestPublicAPIRouteSet(t *testing.T) {
 				route.public,
 			)
 		}
+	}
+}
+
+func TestPaymentWebhookRouteUsesWebhookLimit(t *testing.T) {
+	if !router.IsWebhookAPI(http.MethodPost, "/api/v1/payment/webhook") {
+		t.Fatal("payment webhook must use the webhook rate limit")
+	}
+	if router.IsWebhookAPI(http.MethodPost, "/api/v1/login") {
+		t.Fatal("login must not use the webhook rate limit")
 	}
 }
 

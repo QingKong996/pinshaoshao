@@ -209,34 +209,6 @@ WHERE payment_no = $1::uuid
 	return nil
 }
 
-func (r *PaymentRepository) CloseReconciledPayment(
-	ctx context.Context,
-	paymentNo string,
-	providerTransactionID string,
-	closedAt time.Time,
-) (bool, error) {
-	const query = `UPDATE payments
-SET status = 'closed',
-    provider_transaction_id = COALESCE(provider_transaction_id, $2),
-    provider_create_attempted_at = COALESCE(provider_create_attempted_at, now()),
-    updated_at = $3
-WHERE payment_no = $1::uuid
-  AND (provider_transaction_id IS NULL OR provider_transaction_id = $2)
-  AND status = 'pending'`
-
-	tag, err := r.pool.Exec(
-		ctx,
-		query,
-		paymentNo,
-		providerTransactionID,
-		closedAt.UTC(),
-	)
-	if err != nil {
-		return false, fmt.Errorf("close reconciled payment: %w", err)
-	}
-	return tag.RowsAffected() == 1, nil
-}
-
 func scanReconciliationTarget(row rowScanner) (*model.ReconciliationTarget, error) {
 	var target model.ReconciliationTarget
 	var status string

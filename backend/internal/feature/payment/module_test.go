@@ -23,7 +23,7 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 		},
 		{
 			name:  "enabled with token",
-			token: "ops-secret",
+			token: strings.Repeat("t", 32),
 			wantPaths: []string{
 				"/internal/payments/:paymentNo/reconciliation-retry",
 				"/internal/payments/:paymentNo/refund-retry",
@@ -36,7 +36,7 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 				nil,
 				nil,
 				paymentmodule.Config{
-					WebhookSecret:   "webhook-secret",
+					WebhookSecret:   strings.Repeat("s", 32),
 					GatewayUsername: "mockpay-test",
 					GatewayPassword: "test-password",
 					OpsToken:        testCase.token,
@@ -66,6 +66,44 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 				if gotPaths[index] != testCase.wantPaths[index] {
 					t.Fatalf("ops routes = %v, want %v", gotPaths, testCase.wantPaths)
 				}
+			}
+		})
+	}
+}
+
+func TestModuleRejectsWeakPaymentCredentials(t *testing.T) {
+	tests := []struct {
+		name    string
+		secret  string
+		token   string
+		wantErr string
+	}{
+		{
+			name:    "short webhook secret",
+			secret:  strings.Repeat("s", 31),
+			wantErr: "MOCKPAY_WEBHOOK_SECRET must be at least 32 bytes",
+		},
+		{
+			name:    "short operations token",
+			secret:  strings.Repeat("s", 32),
+			token:   strings.Repeat("t", 31),
+			wantErr: "PAYMENT_OPS_TOKEN must be at least 32 bytes",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := paymentmodule.NewModule(
+				nil,
+				nil,
+				nil,
+				paymentmodule.Config{
+					WebhookSecret: tt.secret,
+					OpsToken:      tt.token,
+				},
+				outbox.NewWriter(),
+			)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}

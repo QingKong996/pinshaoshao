@@ -247,6 +247,62 @@ func TestRedisLimiterPublicSlidingWindow(t *testing.T) {
 	}
 }
 
+func TestRedisLimiterWebhookSlidingWindow(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() {
+		_ = client.Close()
+	})
+
+	limiter := newRedisLimiter(client, Config{
+		Window:               time.Second,
+		APITotalLimit:        10,
+		UnauthenticatedLimit: 2,
+		WebhookLimit:         3,
+		APILimit:             10,
+		SubjectLimit:         10,
+	})
+	ctx := context.Background()
+
+	for request := 0; request < 3; request++ {
+		decision, err := limiter.AcquireWebhook(ctx, "192.0.2.10")
+		if err != nil {
+			t.Fatalf("request %d: %v", request+1, err)
+		}
+		if !decision.Allowed || decision.Layer != PublicLayerNone {
+			t.Fatalf("request %d decision = %+v", request+1, decision)
+		}
+	}
+
+	decision, err := limiter.AcquireWebhook(ctx, "192.0.2.10")
+	if err != nil {
+		t.Fatalf("deny webhook IP: %v", err)
+	}
+	if decision.Allowed ||
+		decision.Layer != PublicLayerUnauthenticated ||
+		decision.WebhookRemaining != 0 ||
+		decision.RetryAfter <= 0 {
+		t.Fatalf("webhook decision = %+v", decision)
+	}
+
+	decision, err = limiter.AcquireWebhook(ctx, "192.0.2.11")
+	if err != nil {
+		t.Fatalf("allow other webhook IP: %v", err)
+	}
+	if !decision.Allowed {
+		t.Fatalf("other webhook IP was denied: %+v", decision)
+	}
+
+	server.FastForward(1100 * time.Millisecond)
+	decision, err = limiter.AcquireWebhook(ctx, "192.0.2.10")
+	if err != nil {
+		t.Fatalf("allow after window: %v", err)
+	}
+	if !decision.Allowed {
+		t.Fatalf("request after window was denied: %+v", decision)
+	}
+}
+
 func TestRedisLimiterPublicConcurrent(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
