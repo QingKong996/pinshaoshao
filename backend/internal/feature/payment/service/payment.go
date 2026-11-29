@@ -117,6 +117,11 @@ func NewPaymentService(repository PaymentRepository, config Config) *PaymentServ
 	}
 }
 
+func (s *PaymentService) SetOrderLifecycle(lifecycle OrderLifecycle) {
+	s.orderCanceller = lifecycle
+	s.orderExpirer = lifecycle
+}
+
 func (s *PaymentService) Create(
 	ctx context.Context,
 	userID int,

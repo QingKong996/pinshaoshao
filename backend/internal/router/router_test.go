@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"pinshaoshao/internal/coordination/cancellation"
+	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
 	cartmodule "pinshaoshao/internal/feature/cart"
 	feedmodule "pinshaoshao/internal/feature/feed"
@@ -139,11 +141,10 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 
 	inventoryModule := inventorymodule.NewModule(nil)
-	orderModule := ordermodule.NewModule(nil, inventoryModule.Reservation(), outbox.NewWriter())
+	orderModule := ordermodule.NewModule(nil, inventoryModule.Reservation())
 	paymentModule, err := paymentmodule.NewModule(
 		nil,
 		orderModule.PaymentLifecycle(),
-		orderModule.OrderService(),
 		paymentmodule.Config{
 			GatewayBaseURL:  "http://localhost:8080",
 			WebhookSecret:   strings.Repeat("s", 32),
@@ -156,9 +157,17 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	if err != nil {
 		t.Fatalf("create payment module: %v", err)
 	}
-	orderModule.SetPaymentCloser(paymentModule.PaymentCloser())
-	orderModule.SetPaymentProviderCloser(paymentModule.PaymentProviderCloser())
+	cancellationService := cancellation.NewService(
+		orderModule.OrderRepository(),
+		inventoryModule.Reservation(),
+		paymentModule.PaymentCloser(),
+		paymentModule.PaymentProviderCloser(),
+		outbox.NewWriter(),
+		database.NewTransactor(nil),
+	)
+	orderModule.SetCancellation(cancellationService)
 	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
+	paymentModule.SetOrderLifecycle(cancellationService)
 	logisticsModule, err := logisticsmodule.NewModule(
 		nil,
 		orderModule.ShippingLifecycle(),

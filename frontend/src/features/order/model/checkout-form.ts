@@ -1,5 +1,6 @@
 import type { ParseKeys, TFunction } from "i18next"
 import { z } from "zod"
+import { createDeliverySchema } from "@/shared/model/delivery"
 
 const VALIDATION_MESSAGES = {
   receiverNameRequired: "checkout.errors.receiverNameRequired",
@@ -10,23 +11,7 @@ const VALIDATION_MESSAGES = {
   shippingAddressLength: "checkout.errors.shippingAddressLength",
 } as const
 
-export const checkoutFormSchema = z.object({
-  receiver_name: z
-    .string()
-    .trim()
-    .min(1, VALIDATION_MESSAGES.receiverNameRequired)
-    .max(50, VALIDATION_MESSAGES.receiverNameLength),
-  receiver_phone: z
-    .string()
-    .trim()
-    .min(1, VALIDATION_MESSAGES.receiverPhoneRequired)
-    .max(32, VALIDATION_MESSAGES.receiverPhoneLength),
-  shipping_address: z
-    .string()
-    .trim()
-    .min(1, VALIDATION_MESSAGES.shippingAddressRequired)
-    .max(1000, VALIDATION_MESSAGES.shippingAddressLength),
-})
+export const checkoutFormSchema = createDeliverySchema(VALIDATION_MESSAGES)
 
 export type CheckoutFormValues = z.infer<typeof checkoutFormSchema>
 

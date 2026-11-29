@@ -209,6 +209,31 @@ describe("CheckoutPage", () => {
     })
   })
 
+  it("shows the empty state for an invalid direct purchase", () => {
+    renderWithProviders(
+      <CheckoutPage
+        token="token"
+        items={[]}
+        mode={{
+          type: "direct",
+          skuID: 5,
+          quantity: 2,
+          attemptStorageKey: "direct-checkout-attempt:alice:5:2",
+          canStartNew: true,
+        }}
+      />,
+      { initialEntries: ["/checkout?sku_id=5"] },
+    )
+
+    expect(screen.getByText("No items to check out")).toBeVisible()
+    for (const link of screen.getAllByRole("link", {
+      name: "Back to product",
+    })) {
+      expect(link).toHaveAttribute("href", "/")
+    }
+    expect(screen.queryByLabelText("Recipient")).not.toBeInTheDocument()
+  })
+
   it("reuses a direct checkout key after an uncertain failure and page reload", async () => {
     const user = userEvent.setup()
     const keys: string[] = []

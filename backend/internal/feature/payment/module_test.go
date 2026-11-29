@@ -34,7 +34,6 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 			module, err := paymentmodule.NewModule(
 				nil,
 				nil,
-				nil,
 				paymentmodule.Config{
 					WebhookSecret:   strings.Repeat("s", 32),
 					GatewayUsername: "mockpay-test",
@@ -93,7 +92,6 @@ func TestModuleRejectsWeakPaymentCredentials(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := paymentmodule.NewModule(
-				nil,
 				nil,
 				nil,
 				paymentmodule.Config{

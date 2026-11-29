@@ -35,10 +35,8 @@ import { describeCheckoutError, isCheckoutConflict } from "../model/errors"
 import {
   checkoutSignature,
   directCheckoutSignature,
-  readCheckoutAttempt,
-  saveCheckoutAttempt,
-  type CheckoutAttempt,
 } from "../model/direct-checkout-attempt"
+import { useCheckoutAttempt } from "../model/use-checkout-attempt"
 import {
   INITIAL_CHECKOUT_VALUES,
   checkoutFormSchema,
@@ -93,16 +91,10 @@ export function CheckoutPage({
   const directMode = mode.type === "direct" ? mode : null
   const activeOrder = directMode ? createDirectOrder : createOrder
   const resolvedBackHref = backHref ?? (directMode ? "/" : "/cart")
-  const [cartAttempt, setCartAttempt] = useState<CheckoutAttempt | null>(() =>
-    !directMode && cartAttemptStorageKey
-      ? readCheckoutAttempt(cartAttemptStorageKey)
-      : null,
+  const cartAttempt = useCheckoutAttempt(
+    directMode ? undefined : cartAttemptStorageKey,
   )
-  const [cartAttemptMismatch, setCartAttemptMismatch] = useState(false)
-  const [directAttempt, setDirectAttempt] = useState(() =>
-    directMode ? readCheckoutAttempt(directMode.attemptStorageKey) : null,
-  )
-  const [directAttemptMismatch, setDirectAttemptMismatch] = useState(false)
+  const directAttempt = useCheckoutAttempt(directMode?.attemptStorageKey)
   const submittingDirectOrder = useRef(false)
   const initialAddress =
     savedAddresses.find((candidate) => candidate.is_default) ??
@@ -164,37 +156,18 @@ export function CheckoutPage({
       ...values,
     }
     const signature = await checkoutSignature(payload)
-    const pendingAttempt =
-      (cartAttemptStorageKey
-        ? readCheckoutAttempt(cartAttemptStorageKey)
-        : null) ?? cartAttempt
-    if (!startNew && pendingAttempt && pendingAttempt.signature !== signature) {
-      setCartAttempt(pendingAttempt)
-      setCartAttemptMismatch(true)
+    const resolved = cartAttempt.resolveAttempt(signature, { startNew })
+    if (resolved.status !== "ready") {
       return
     }
-    const checkoutKey =
-      !startNew && pendingAttempt?.signature === signature
-        ? pendingAttempt.key
-        : crypto.randomUUID()
-    const nextAttempt = { signature, key: checkoutKey }
-    setCartAttempt(nextAttempt)
-    setCartAttemptMismatch(false)
-    if (cartAttemptStorageKey) {
-      saveCheckoutAttempt(cartAttemptStorageKey, nextAttempt)
-    }
+    const checkoutKey = resolved.attempt.key
 
     try {
       const order = await createOrder.mutateAsync({
         checkout_key: checkoutKey,
         ...payload,
       })
-      if (cartAttemptStorageKey) {
-        if (readCheckoutAttempt(cartAttemptStorageKey)?.key === checkoutKey) {
-          saveCheckoutAttempt(cartAttemptStorageKey, null)
-        }
-      }
-      setCartAttempt(null)
+      cartAttempt.completeAttempt(checkoutKey)
       navigate(`/orders/${order.id}`, { replace: true })
     } catch (error) {
       if (isCheckoutConflict(error)) {
@@ -210,27 +183,20 @@ export function CheckoutPage({
     if (!directMode || submittingDirectOrder.current) {
       return
     }
-    const { attemptStorageKey, canStartNew, quantity, skuID } = directMode
+    const { canStartNew, quantity, skuID } = directMode
     submittingDirectOrder.current = true
     try {
       const payload = { sku_id: skuID, quantity, ...values }
       const signature = await directCheckoutSignature(payload)
-      const pendingAttempt =
-        readCheckoutAttempt(attemptStorageKey) ?? directAttempt
-      if (!canStartNew && (startNew || !pendingAttempt)) {
-        return
-      }
-      if (!startNew && pendingAttempt && pendingAttempt.signature !== signature) {
-        setDirectAttempt(pendingAttempt)
-        setDirectAttemptMismatch(true)
+      const resolved = directAttempt.resolveAttempt(signature, {
+        startNew,
+        requireExisting: !canStartNew,
+      })
+      if (resolved.status !== "ready") {
         return
       }
 
-      const checkoutKey =
-        (!startNew && pendingAttempt?.key) || crypto.randomUUID()
-      const nextAttempt = { signature, key: checkoutKey }
-      setDirectAttemptMismatch(false)
-      saveCheckoutAttempt(attemptStorageKey, nextAttempt)
+      const checkoutKey = resolved.attempt.key
       const order = await createDirectOrder
         .mutateAsync({
           checkout_key: checkoutKey,
@@ -238,12 +204,9 @@ export function CheckoutPage({
         })
         .catch(() => null)
       if (!order) {
-        setDirectAttempt(nextAttempt)
         return
       }
-      if (readCheckoutAttempt(attemptStorageKey)?.key === checkoutKey) {
-        saveCheckoutAttempt(attemptStorageKey, null)
-      }
+      directAttempt.completeAttempt(checkoutKey)
       navigate(`/orders/${order.id}`, { replace: true })
     } finally {
       submittingDirectOrder.current = false
@@ -290,13 +253,13 @@ export function CheckoutPage({
         </Alert>
       ) : null}
 
-      {directMode && directAttempt ? (
+      {directMode && directAttempt.attempt ? (
         <Alert>
           <AlertTitle>{t("checkout.directAttempt.title")}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
               {t(
-                directAttemptMismatch
+                directAttempt.mismatch
                   ? "checkout.directAttempt.mismatch"
                   : "checkout.directAttempt.description",
               )}
@@ -308,13 +271,13 @@ export function CheckoutPage({
         </Alert>
       ) : null}
 
-      {!directMode && cartAttempt ? (
+      {!directMode && cartAttempt.attempt ? (
         <Alert>
           <AlertTitle>{t("checkout.cartAttempt.title")}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
               {t(
-                cartAttemptMismatch
+                cartAttempt.mismatch
                   ? "checkout.cartAttempt.mismatch"
                   : "checkout.cartAttempt.description",
               )}
@@ -326,7 +289,7 @@ export function CheckoutPage({
         </Alert>
       ) : null}
 
-      {items.length === 0 && !directAttempt ? (
+      {items.length === 0 && !directAttempt.attempt ? (
         <Card className="items-center gap-3 px-6 py-14 text-center">
           <ShoppingBag
             className="size-10 text-muted-foreground"
@@ -473,7 +436,7 @@ export function CheckoutPage({
                 </FieldGroup>
 
                 <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-                  {directMode?.canStartNew && directAttempt ? (
+                  {directMode?.canStartNew && directAttempt.attempt ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -488,7 +451,7 @@ export function CheckoutPage({
                     </Button>
                   ) : null}
                   {!directMode &&
-                  cartAttemptMismatch &&
+                  cartAttempt.mismatch &&
                   !cartChangeNeedsConfirmation ? (
                     <Button
                       type="button"
@@ -514,7 +477,7 @@ export function CheckoutPage({
                     {isSubmitting || activeOrder.isPending ? (
                       <LoaderCircle className="animate-spin" aria-hidden />
                     ) : null}
-                    {directAttempt
+                    {directAttempt.attempt
                       ? t("checkout.directAttempt.retry")
                       : t("checkout.form.submit")}
                   </Button>

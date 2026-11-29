@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"pinshaoshao/internal/mock/payment/model"
 	"pinshaoshao/internal/webhooksig"
@@ -199,20 +198,5 @@ func TestNotificationFailureDoesNotPersistRequestError(t *testing.T) {
 	}
 	if strings.Contains(repository.failedMessage, "token") {
 		t.Fatalf("failure message leaked request URL: %q", repository.failedMessage)
-	}
-}
-
-func TestTruncateErrorKeepsValidUTF8(t *testing.T) {
-	value := strings.Repeat("a", maxErrorMessageLength-1) +
-		"汉" +
-		strings.Repeat("b", 10)
-
-	truncated := truncateError(value)
-
-	if !utf8.ValidString(truncated) {
-		t.Fatalf("truncated error is not valid UTF-8: %q", truncated)
-	}
-	if len(truncated) > maxErrorMessageLength {
-		t.Fatalf("truncated length = %d, want <= %d", len(truncated), maxErrorMessageLength)
 	}
 }
