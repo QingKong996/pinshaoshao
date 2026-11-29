@@ -89,6 +89,9 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 	err = repository.Delete(ctx, testPool, otherUser.ID, first.ID)
 	requireAddressErrorIs(t, err, apperr.ErrAddressNotFound)
 
+	if err := repository.ClearOtherDefaults(ctx, testPool, user.ID, second.ID); err != nil {
+		t.Fatalf("clear other defaults: %v", err)
+	}
 	updated, err := repository.Update(ctx, testPool, user.ID, second.ID, model.Address{
 		ReceiverName:    "Carol",
 		ReceiverPhone:   "789",
@@ -102,9 +105,6 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 		t.Fatalf("updated address = %+v", updated)
 	}
 
-	if err := repository.ClearOtherDefaults(ctx, testPool, user.ID, second.ID); err != nil {
-		t.Fatalf("clear other defaults: %v", err)
-	}
 	selected, err := repository.SetDefault(ctx, testPool, user.ID, second.ID)
 	if err != nil {
 		t.Fatalf("set default address: %v", err)

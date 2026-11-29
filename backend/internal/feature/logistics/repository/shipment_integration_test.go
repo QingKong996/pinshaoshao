@@ -69,6 +69,10 @@ func TestShipmentRepositoryPersistsAndReadsShipments(t *testing.T) {
 		ProviderTrackingNo: "OTHER123",
 		Carrier:            "Other carrier",
 		Status:             model.StatusPendingPickup,
+		ItemSummary:        "Keyboard x2",
+		ReceiverName:       "Receiver",
+		ReceiverPhone:      "1234567890",
+		ReceiverAddress:    "Hangzhou",
 		ShippedAt:          shippedAt,
 	})
 	if err != nil {
@@ -96,6 +100,10 @@ func TestShipmentRepositoryPersistsEvents(t *testing.T) {
 		ProviderTrackingNo: "SF123456789",
 		Carrier:            "顺丰速运",
 		Status:             model.StatusPendingPickup,
+		ItemSummary:        "Keyboard x2",
+		ReceiverName:       "Receiver",
+		ReceiverPhone:      "1234567890",
+		ReceiverAddress:    "Hangzhou",
 		ShippedAt:          time.Now().UTC(),
 	})
 	if err != nil {
