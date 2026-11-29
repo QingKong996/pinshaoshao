@@ -234,6 +234,8 @@ func writePaymentError(ctx *gin.Context, operation string, err error) {
 		ctx.JSON(http.StatusUnauthorized, httpx.ErrorResponse{Error: apperr.ErrInvalidWebhookSignature.Error()})
 	case errors.Is(err, apperr.ErrPaymentNotFound):
 		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrPaymentNotFound.Error()})
+	case errors.Is(err, apperr.ErrRefundNotFound):
+		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrRefundNotFound.Error()})
 	case errors.Is(err, apperr.ErrOrderNotFound):
 		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrOrderNotFound.Error()})
 	case errors.Is(err, apperr.ErrOrderNotPayable):

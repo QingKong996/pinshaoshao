@@ -275,6 +275,62 @@ WHERE refund_no = $1::uuid AND status = 'failed'`
 	return apperr.ErrPaymentConflict
 }
 
+func (r *RefundRepository) RetryFailedForPayment(
+	ctx context.Context,
+	paymentNo string,
+) error {
+	const query = `UPDATE refunds r
+SET status = 'pending',
+    failed_at = NULL,
+    last_error = NULL,
+    attempts = 0,
+    next_attempt_at = now(),
+    updated_at = now()
+FROM payments p
+WHERE r.payment_id = p.id
+  AND p.payment_no = $1::uuid
+  AND r.status = 'failed'`
+
+	tag, err := r.pool.Exec(ctx, query, paymentNo)
+	if err != nil {
+		return fmt.Errorf("retry failed refund for payment: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+
+	var status string
+	err = r.pool.QueryRow(
+		ctx,
+		`SELECT r.status::text
+         FROM refunds r
+         JOIN payments p ON p.id = r.payment_id
+         WHERE p.payment_no = $1::uuid`,
+		paymentNo,
+	).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var paymentExists bool
+		if err := r.pool.QueryRow(
+			ctx,
+			`SELECT EXISTS (SELECT 1 FROM payments WHERE payment_no = $1::uuid)`,
+			paymentNo,
+		).Scan(&paymentExists); err != nil {
+			return fmt.Errorf("check payment before refund retry: %w", err)
+		}
+		if paymentExists {
+			return apperr.ErrRefundNotFound
+		}
+		return apperr.ErrPaymentNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check refund before retry: %w", err)
+	}
+	if model.RefundStatus(status) == model.RefundStatusPending {
+		return nil
+	}
+	return apperr.ErrPaymentConflict
+}
+
 func (r *RefundRepository) getByPaymentID(
 	ctx context.Context,
 	db database.DBTX,

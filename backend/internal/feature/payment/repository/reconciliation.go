@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
 
 	"github.com/jackc/pgx/v5"
@@ -159,6 +160,51 @@ WHERE payment_no = $1::uuid`
 		nullableReconciliationError(lastError),
 	); err != nil {
 		return fmt.Errorf("stop payment reconciliation: %w", err)
+	}
+	return nil
+}
+
+func (r *PaymentRepository) ResumeReconciliation(
+	ctx context.Context,
+	paymentNo string,
+) error {
+	const query = `UPDATE payments
+SET reconciliation_stopped_at = NULL,
+    reconciliation_next_at = now(),
+    reconciliation_attempts = 0,
+    reconciliation_last_error = NULL,
+    updated_at = now()
+WHERE payment_no = $1::uuid
+  AND status IN ('pending', 'closed')
+  AND (provider_transaction_id IS NOT NULL OR provider_create_attempted_at IS NOT NULL)`
+
+	tag, err := r.pool.Exec(ctx, query, paymentNo)
+	if err != nil {
+		return fmt.Errorf("resume payment reconciliation: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+
+	var status string
+	var hasProviderReference bool
+	if err := r.pool.QueryRow(
+		ctx,
+		`SELECT status::text,
+                provider_transaction_id IS NOT NULL OR provider_create_attempted_at IS NOT NULL
+         FROM payments
+         WHERE payment_no = $1::uuid`,
+		paymentNo,
+	).Scan(&status, &hasProviderReference); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.ErrPaymentNotFound
+		}
+		return fmt.Errorf("check payment before reconciliation retry: %w", err)
+	}
+	if !hasProviderReference ||
+		(model.PaymentStatus(status) != model.PaymentStatusPending &&
+			model.PaymentStatus(status) != model.PaymentStatusClosed) {
+		return apperr.ErrPaymentConflict
 	}
 	return nil
 }

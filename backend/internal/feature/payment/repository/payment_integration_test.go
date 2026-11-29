@@ -198,6 +198,38 @@ WHERE payment_no = $1::uuid`,
 	if target == nil || target.Attempts != 2 {
 		t.Fatalf("due target = %+v, want attempt 2", target)
 	}
+
+	if err := repository.StopReconciliation(ctx, payment.PaymentNo, "provider unavailable"); err != nil {
+		t.Fatalf("stop reconciliation: %v", err)
+	}
+	stopped, err := repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("claim stopped reconciliation: %v", err)
+	}
+	if stopped != nil {
+		t.Fatalf("stopped target = %+v, want nil", stopped)
+	}
+
+	if err := repository.ResumeReconciliation(ctx, payment.PaymentNo); err != nil {
+		t.Fatalf("resume reconciliation: %v", err)
+	}
+	target, err = repository.ClaimReconciliationForOrder(
+		ctx,
+		userID,
+		orderID,
+		time.Minute,
+	)
+	if err != nil {
+		t.Fatalf("claim resumed reconciliation: %v", err)
+	}
+	if target == nil || target.Attempts != 1 {
+		t.Fatalf("resumed target = %+v, want reset attempt 1", target)
+	}
 }
 
 func TestPaymentRepositoryCreateForOrderRejectsUnpayableOrder(t *testing.T) {
@@ -547,6 +579,20 @@ func TestRefundRepositoryClaimRescheduleAndRetryFailed(t *testing.T) {
 	}
 	if revived == nil || revived.RefundNo != claimed.RefundNo || revived.Attempts != 1 {
 		t.Fatalf("revived = %+v, want reset attempt 1", revived)
+	}
+
+	if err := refundRepo.MarkFailed(ctx, revived.RefundNo, "provider rejected refund"); err != nil {
+		t.Fatalf("mark refund failed again: %v", err)
+	}
+	if err := repository.RetryRefundForPayment(ctx, payment.PaymentNo); err != nil {
+		t.Fatalf("retry failed refund for payment: %v", err)
+	}
+	retried, err := refundRepo.ClaimDue(ctx, time.Minute)
+	if err != nil {
+		t.Fatalf("claim payment retry: %v", err)
+	}
+	if retried == nil || retried.RefundNo != claimed.RefundNo || retried.Attempts != 1 {
+		t.Fatalf("retried = %+v, want reset attempt 1", retried)
 	}
 }
 
