@@ -9,7 +9,7 @@ import {
 } from "@/shared/lib/format"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { createDataTableColumnHelper } from "@/shared/ui/data-table"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import {
   Tooltip,
   TooltipContent,

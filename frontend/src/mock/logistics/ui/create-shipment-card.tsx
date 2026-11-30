@@ -76,7 +76,7 @@ export function CreateShipmentCard() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <FieldGroup>
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <div className="grid gap-5 sm:layout-field-wide">
               <Field
                 data-invalid={errors.merchant_order_no ? true : undefined}
               >

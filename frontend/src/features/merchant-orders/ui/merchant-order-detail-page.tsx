@@ -8,7 +8,7 @@ import {
   formatPriceCents,
   formatSpecs,
 } from "@/shared/lib/format"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
   CardContent,
@@ -155,7 +155,7 @@ export default function MerchantOrderDetailPage({
         </CardContent>
       </Card>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 lg:layout-content-sidebar">
         <Card>
           <CardHeader>
             <CardTitle>{t("orders.detail.items.title")}</CardTitle>
@@ -312,7 +312,7 @@ function MerchantOrderDetailSkeleton() {
     <div className="flex flex-col gap-6">
       <Skeleton className="h-16 w-80" />
       <Skeleton className="h-32 rounded-xl" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 lg:layout-content-sidebar">
         <Skeleton className="h-72 rounded-xl" />
         <div className="grid gap-4">
           <Skeleton className="h-48 rounded-xl" />

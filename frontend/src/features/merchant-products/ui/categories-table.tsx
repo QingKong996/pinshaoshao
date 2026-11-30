@@ -3,10 +3,8 @@ import { Pencil, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatDateTimeSeconds } from "@/shared/lib/format"
 import { Button } from "@/shared/ui/button"
-import {
-  DataTable,
-  createDataTableColumnHelper,
-} from "@/shared/ui/data-table"
+import { DataTable } from "@/shared/ui/data-table"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { TableCell, TableRow } from "@/shared/ui/table"
 import {
@@ -90,10 +88,9 @@ export function CategoriesTable({
                 <TooltipTrigger
                   render={
                     <Button
-                      variant="ghost"
+                      variant="destructive-ghost"
                       size="icon-sm"
                       aria-label={t("categories.actions.delete")}
-                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                       onClick={() => onDelete(row.original)}
                     />
                   }

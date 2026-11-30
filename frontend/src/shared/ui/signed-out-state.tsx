@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react"
 import { Link } from "react-router"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { Card } from "@/shared/ui/card"
 
 export type SignedOutStateProps = {

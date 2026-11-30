@@ -45,17 +45,17 @@ export const Group: Story = {
   render: () => (
     <AvatarGroup>
       <Avatar>
-        <AvatarFallback className="bg-gradient-to-br from-orange-400 to-rose-500 font-medium text-white">
+        <AvatarFallback className="bg-gradient-to-br from-brand-start to-brand-accent font-medium text-white">
           林
         </AvatarFallback>
       </Avatar>
       <Avatar>
-        <AvatarFallback className="bg-gradient-to-br from-rose-400 to-pink-500 font-medium text-white">
+        <AvatarFallback className="bg-gradient-to-br from-brand-accent to-brand-accent-strong font-medium text-white">
           周
         </AvatarFallback>
       </Avatar>
       <Avatar>
-        <AvatarFallback className="bg-gradient-to-br from-amber-400 to-orange-500 font-medium text-white">
+        <AvatarFallback className="bg-gradient-to-br from-warning to-brand-start font-medium text-white">
           陈
         </AvatarFallback>
       </Avatar>

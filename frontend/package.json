@@ -39,6 +39,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
+    "@shadcn/lint": "^0.2.5",
     "@storybook/addon-docs": "^10.6.5",
     "@storybook/react-vite": "^10.6.5",
     "@swc/core": "^1.16.22",

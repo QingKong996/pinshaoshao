@@ -4,7 +4,7 @@ import { Link } from "react-router"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import { LanguageSwitcher } from "@/shared/ui/language-switcher"
 import { UserMenu, useAuth } from "@/features/auth"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 
 export function SiteHeader() {
   const { session, signOut } = useAuth()

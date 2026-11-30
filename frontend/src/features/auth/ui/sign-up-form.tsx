@@ -12,7 +12,7 @@ import {
   type SignUpValues,
 } from "../model/schemas"
 import { describeAuthError } from "../model/errors"
-import { useAuth } from "../model/session-provider"
+import { useAuth } from "../model/session-hooks"
 
 const INITIAL_VALUES: SignUpValues = {
   username: "",

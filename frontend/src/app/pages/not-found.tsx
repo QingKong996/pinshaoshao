@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { BrandMark } from "@/shared/ui/brand-mark"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 
 export default function NotFoundPage() {

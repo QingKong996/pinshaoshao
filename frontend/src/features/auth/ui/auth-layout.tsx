@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import { LanguageSwitcher } from "@/shared/ui/language-switcher"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { cn } from "cn"
 
 type AuthLayoutProps = {
@@ -62,11 +62,11 @@ export function AuthLayout({
 
   return (
     <div className="grid min-h-svh lg:grid-cols-2">
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-neutral-950 p-10 text-white lg:flex xl:p-14">
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-inverse p-10 text-inverse-foreground lg:flex xl:p-14">
         <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-32 -left-24 size-96 rounded-full bg-orange-500/25 blur-3xl" />
-          <div className="absolute top-1/3 -right-24 size-80 rounded-full bg-rose-500/20 blur-3xl" />
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.05)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_35%,transparent_75%)]" />
+          <div className="absolute -top-32 -left-24 size-96 rounded-full bg-brand-inverse/25 blur-3xl" />
+          <div className="absolute top-1/3 -right-24 size-80 rounded-full bg-brand-accent/20 blur-3xl" />
+          <div className="absolute inset-0 bg-grid-auth" />
         </div>
 
         <div className="relative">
@@ -89,7 +89,7 @@ export function AuthLayout({
                 className="flex items-center gap-3 text-sm text-white/80"
               >
                 <span className="grid size-8 place-items-center rounded-lg border border-white/10 bg-white/5">
-                  <Icon className="size-4 text-orange-300" />
+                  <Icon className="size-4 text-brand-inverse" />
                 </span>
                 {t(labelKey)}
               </li>

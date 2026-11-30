@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { STEPS } from "./merchant-home-content"
 import { MerchantSectionIntro } from "./merchant-section-intro"
 
@@ -10,7 +10,7 @@ export function MerchantHowItWorks() {
 
   return (
     <section id="merchant-how-it-works" className="py-20 lg:py-24">
-      <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+      <div className="mx-auto grid w-full max-w-6xl gap-10 px-4 sm:px-6 lg:layout-split-wide lg:gap-16">
         <div>
           <MerchantSectionIntro
             eyebrow={t("home:merchant.howItWorks.eyebrow")}
@@ -35,9 +35,9 @@ export function MerchantHowItWorks() {
           {STEPS.map((step, index) => (
             <li
               key={step.key}
-              className="flex gap-4 rounded-2xl border border-border/70 bg-card p-5 transition-colors hover:border-orange-500/25 sm:gap-5 sm:p-6"
+              className="flex gap-4 rounded-2xl border border-border/70 bg-card p-5 transition-colors hover:border-brand/25 sm:gap-5 sm:p-6"
             >
-              <span className="grid size-9 shrink-0 place-items-center rounded-full border border-orange-500/20 bg-orange-500/10 text-xs font-semibold text-orange-600 dark:text-orange-400">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full border border-brand/20 bg-brand/10 text-xs font-semibold text-brand">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <div>

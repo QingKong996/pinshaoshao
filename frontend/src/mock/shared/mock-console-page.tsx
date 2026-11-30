@@ -51,7 +51,7 @@ export function MockConsolePage({
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.55fr)]">
+      <div className="grid items-start gap-6 lg:layout-console">
         {primary}
         <div className="flex flex-col gap-6">
           {lookup}

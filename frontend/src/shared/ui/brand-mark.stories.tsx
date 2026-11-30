@@ -17,7 +17,7 @@ export const Default: Story = {
 
 export const Inverted: Story = {
   render: () => (
-    <div className="rounded-2xl bg-neutral-950 p-8">
+    <div className="rounded-2xl bg-inverse p-8">
       <BrandMark inverted />
     </div>
   ),

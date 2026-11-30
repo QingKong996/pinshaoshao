@@ -148,7 +148,7 @@ export function CartPage() {
           </div>
         </Card>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid items-start gap-6 lg:layout-content-summary">
           <Card className="gap-0 overflow-hidden p-0">
             <ul className="divide-y">
               {items.map((item) => (
@@ -409,7 +409,7 @@ function availabilityLabel(
 
 function CartSkeleton() {
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-6 lg:layout-content-sidebar">
       <Card className="gap-0 divide-y overflow-hidden p-0">
         {Array.from({ length: 3 }, (_, index) => (
           <div key={index} className="flex gap-4 p-5">

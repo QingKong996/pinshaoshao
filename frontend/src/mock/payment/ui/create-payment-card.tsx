@@ -76,7 +76,7 @@ export function CreatePaymentCard() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           <FieldGroup>
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_9rem]">
+            <div className="grid gap-5 sm:layout-field-compact">
               <Field
                 data-invalid={errors.merchant_order_no ? true : undefined}
               >
@@ -125,7 +125,7 @@ export function CreatePaymentCard() {
               </Field>
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <div className="grid gap-5 sm:layout-field-wide">
               <Field data-invalid={errors.subject ? true : undefined}>
                 <FieldLabel htmlFor="mockpay-subject">
                   {t("form.subject")}
@@ -192,7 +192,7 @@ export function CreatePaymentCard() {
               ) : null}
             </Field>
 
-            <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <div className="grid gap-5 sm:layout-field-wide">
               <Field data-invalid={errors.return_url ? true : undefined}>
                 <FieldLabel htmlFor="mockpay-return-url">
                   {t("form.returnURL")}

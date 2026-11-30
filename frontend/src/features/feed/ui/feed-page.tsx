@@ -16,7 +16,7 @@ import { useFeed } from "../model/queries"
 import type { FeedItem } from "../types"
 
 const IMAGE_ASPECT_CLASSES = [
-  "aspect-[4/5]",
+  "aspect-portrait",
   "aspect-square",
   "aspect-[5/6]",
   "aspect-[4/3]",
@@ -201,11 +201,13 @@ function FeedSkeleton() {
           key={index}
           className="mb-3 inline-flex w-full break-inside-avoid gap-0 p-0 sm:mb-4"
         >
-          <Skeleton
-            className={`w-full rounded-none ${
+          <div
+            className={`w-full ${
               IMAGE_ASPECT_CLASSES[index % IMAGE_ASPECT_CLASSES.length]
             }`}
-          />
+          >
+            <Skeleton className="size-full rounded-none" />
+          </div>
           <div className="space-y-2 p-3">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="h-4 w-full" />

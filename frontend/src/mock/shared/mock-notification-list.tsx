@@ -19,15 +19,14 @@ export type MockNotificationStatus =
   | "succeeded"
   | "exhausted"
 
-const NOTIFICATION_STATUS_CLASS: Record<MockNotificationStatus, string> = {
-  pending:
-    "border-amber-600/20 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  delivering:
-    "border-sky-600/20 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  succeeded:
-    "border-emerald-600/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  exhausted:
-    "border-rose-600/20 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+const NOTIFICATION_STATUS_VARIANT: Record<
+  MockNotificationStatus,
+  "warning" | "info" | "success" | "destructive"
+> = {
+  pending: "warning",
+  delivering: "info",
+  succeeded: "success",
+  exhausted: "destructive",
 }
 
 export function MockNotificationStatusBadge({
@@ -38,9 +37,7 @@ export function MockNotificationStatusBadge({
   label: string
 }) {
   return (
-    <Badge variant="outline" className={NOTIFICATION_STATUS_CLASS[status]}>
-      {label}
-    </Badge>
+    <Badge variant={NOTIFICATION_STATUS_VARIANT[status]}>{label}</Badge>
   )
 }
 

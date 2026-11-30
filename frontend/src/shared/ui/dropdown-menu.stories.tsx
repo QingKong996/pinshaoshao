@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { LogOut, Settings, User } from "lucide-react"
-import { buttonVariants } from "./button"
+import { buttonVariants } from "./button-variants"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,

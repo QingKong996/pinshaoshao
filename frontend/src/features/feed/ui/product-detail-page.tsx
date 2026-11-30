@@ -12,7 +12,8 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { Card } from "@/shared/ui/card"
 import { Input } from "@/shared/ui/input"
 import { QueryError } from "@/shared/ui/query-error"
@@ -201,12 +202,12 @@ function ProductDetailContent({
         {t("detail.back")}
       </Link>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+      <div className="grid items-start gap-6 lg:layout-detail">
         <Card className="overflow-hidden p-0">
           <div
             role="img"
             aria-label={t("imagePlaceholder")}
-            className="flex aspect-[4/5] items-center justify-center bg-muted"
+            className="flex aspect-portrait items-center justify-center bg-muted"
           >
             <PackageOpen
               className="size-16 text-muted-foreground/50"
@@ -295,7 +296,7 @@ function ProductDetailContent({
 
           {added ? (
             <Alert>
-              <CheckCircle2 className="text-emerald-600" aria-hidden />
+              <CheckCircle2 className="text-success" aria-hidden />
               <AlertDescription>{t("detail.added")}</AlertDescription>
             </Alert>
           ) : null}
@@ -307,7 +308,7 @@ function ProductDetailContent({
             </Alert>
           ) : null}
 
-          <div className="grid gap-3 border-t pt-5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-end">
+          <div className="grid gap-3 border-t pt-5 sm:layout-detail-rail sm:items-end">
             <div className="space-y-1.5">
               <p className="text-sm font-medium">{t("detail.quantity")}</p>
               <div className="flex items-center gap-1">
@@ -389,8 +390,8 @@ function ProductDetailContent({
 
 function ProductDetailSkeleton() {
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-      <Skeleton className="aspect-[4/5] rounded-xl" />
+    <div className="grid gap-6 lg:layout-detail">
+      <Skeleton className="aspect-portrait rounded-xl" />
       <div className="space-y-5">
         <Skeleton className="h-5 w-28" />
         <Skeleton className="h-9 w-3/4" />

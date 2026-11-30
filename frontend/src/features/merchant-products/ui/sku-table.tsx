@@ -4,7 +4,6 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table"
-import { cn } from "cn"
 import { Pencil, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Badge } from "@/shared/ui/badge"
@@ -51,17 +50,20 @@ export function SKUTable({
         skuColumnHelper.accessor("id", {
           id: "specs",
           header: t("productDetail.skus.table.specs"),
-          meta: { cellClassName: "whitespace-normal" },
-          cell: ({ row }) =>
-            formatSpecs(
-              row.original.specs,
-              t("productDetail.skus.defaultSpecs"),
-            ),
+          cell: ({ row }) => (
+            <span className="whitespace-normal">
+              {formatSpecs(
+                row.original.specs,
+                t("productDetail.skus.defaultSpecs"),
+              )}
+            </span>
+          ),
         }),
         skuColumnHelper.accessor("price_cents", {
           header: t("productDetail.skus.table.price"),
-          meta: { cellClassName: "tabular-nums" },
-          cell: ({ getValue }) => formatPriceCents(getValue()),
+          cell: ({ getValue }) => (
+            <span className="tabular-nums">{formatPriceCents(getValue())}</span>
+          ),
         }),
         skuColumnHelper.accessor("is_enabled", {
           header: t("productDetail.skus.table.enabled"),
@@ -76,10 +78,6 @@ export function SKUTable({
         skuColumnHelper.display({
           id: "actions",
           header: t("productDetail.skus.table.actions"),
-          meta: {
-            headerClassName: "text-right",
-            cellClassName: "text-right",
-          },
           cell: ({ row }) => (
             <div className="flex justify-end gap-1">
               <Button
@@ -120,14 +118,15 @@ export function SKUTable({
         {table.getHeaderGroups().map((headerGroup) => (
           <TableRow key={headerGroup.id}>
             {headerGroup.headers.map((header) => (
-              <TableHead
-                key={header.id}
-                className={cn(
-                  header.column.columnDef.meta?.headerClassName,
-                )}
-              >
+              <TableHead key={header.id}>
                 {header.isPlaceholder ? null : (
-                  <table.FlexRender header={header} />
+                  <div
+                    className={
+                      header.column.id === "actions" ? "text-right" : undefined
+                    }
+                  >
+                    <table.FlexRender header={header} />
+                  </div>
                 )}
               </TableHead>
             ))}
@@ -149,10 +148,7 @@ export function SKUTable({
         {rows.map((row) => (
           <TableRow key={row.id}>
             {row.getAllCells().map((cell) => (
-              <TableCell
-                key={cell.id}
-                className={cn(cell.column.columnDef.meta?.cellClassName)}
-              >
+              <TableCell key={cell.id}>
                 <table.FlexRender cell={cell} />
               </TableCell>
             ))}

@@ -120,7 +120,7 @@ export function OrderPaymentPanel({
           <div className="space-y-3">
             <div className="flex items-start gap-3">
               <CheckCircle2
-                className="mt-0.5 size-5 text-emerald-600 dark:text-emerald-400"
+                className="mt-0.5 size-5 text-success"
                 aria-hidden
               />
               <div className="space-y-1">
