@@ -59,7 +59,15 @@ func (s cancellationOrderStore) ListExpiredOrderIDs(
 	now time.Time,
 	limit int,
 ) ([]int, error) {
-	return s.repository.ListDueOrderIDs(ctx, now.Add(-model.PendingPaymentTTL), limit)
+	return s.repository.ListDueOrderIDs(ctx, now, limit)
+}
+
+func (s cancellationOrderStore) ScheduleExpiryRetry(
+	ctx context.Context,
+	orderID int,
+	failedAt time.Time,
+) error {
+	return s.repository.ScheduleExpiryRetry(ctx, orderID, failedAt)
 }
 
 func cancellationTarget(target *model.CancelTarget) *cancelport.CancelTarget {

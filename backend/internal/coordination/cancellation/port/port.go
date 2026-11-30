@@ -70,6 +70,7 @@ type OrderStore interface {
 	) (*CancelTarget, error)
 	MarkCancelled(ctx context.Context, orderID int) error
 	ListExpiredOrderIDs(ctx context.Context, now time.Time, limit int) ([]int, error)
+	ScheduleExpiryRetry(ctx context.Context, orderID int, failedAt time.Time) error
 }
 
 type Reservation interface {

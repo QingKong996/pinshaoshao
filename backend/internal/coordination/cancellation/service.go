@@ -135,7 +135,14 @@ func (s *Service) Expire(ctx context.Context, orderID int) error {
 	if orderID <= 0 {
 		return cancelport.ErrInvalidOrderID
 	}
+	err := s.expire(ctx, orderID)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	return errors.Join(err, s.orderStore.ScheduleExpiryRetry(ctx, orderID, time.Now()))
+}
 
+func (s *Service) expire(ctx context.Context, orderID int) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		now := time.Now()
 		outcome, err := s.providerCloser.CloseProviderForOrder(ctx, orderID)

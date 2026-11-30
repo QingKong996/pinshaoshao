@@ -23,6 +23,9 @@ export function MerchantOrderDetailRoute() {
               void queryClient.invalidateQueries({
                 queryKey: merchantOrderQueryKeys.orders(),
               })
+              void queryClient.invalidateQueries({
+                queryKey: merchantOrderQueryKeys.order(order.id),
+              })
             }}
           />
         ) : null

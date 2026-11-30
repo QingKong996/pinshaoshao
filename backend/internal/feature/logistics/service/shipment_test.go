@@ -56,7 +56,7 @@ func TestShipmentServiceShipPersistsProviderCarrier(t *testing.T) {
 	}
 }
 
-func TestShipmentServiceRejectsNonPendingPickupProviderStatus(t *testing.T) {
+func TestShipmentServiceRejectsUndispatchedProviderStatus(t *testing.T) {
 	orders := &fakeOrderLifecycle{
 		target: &shippingport.Target{
 			SubOrderID:  12,
@@ -73,7 +73,7 @@ func TestShipmentServiceRejectsNonPendingPickupProviderStatus(t *testing.T) {
 			result: &model.ProviderShipmentResult{
 				TrackingNo: "SF123456789",
 				Carrier:    "顺丰速运",
-				Status:     model.StatusInTransit,
+				Status:     "pending_outbound",
 			},
 		},
 	})

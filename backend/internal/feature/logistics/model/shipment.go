@@ -164,6 +164,7 @@ type ProviderShipmentResult struct {
 	DestinationCity string
 	CurrentLocation string
 	DispatchedAt    *time.Time
+	DeliveredAt     *time.Time
 }
 
 type ListFilter struct {
