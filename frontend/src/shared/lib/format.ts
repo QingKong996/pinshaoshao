@@ -47,3 +47,16 @@ export function formatDateTimeSeconds(value: string): string {
   const pad = (part: number) => String(part).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
+
+export function formatSpecs(
+  specs: Record<string, string>,
+  fallback: string,
+): string {
+  const entries = Object.entries(specs).sort(([left], [right]) =>
+    left.localeCompare(right),
+  )
+  if (entries.length === 0) {
+    return fallback
+  }
+  return entries.map(([key, value]) => `${key}: ${value}`).join(" / ")
+}

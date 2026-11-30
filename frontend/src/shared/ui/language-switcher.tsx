@@ -12,7 +12,7 @@ import {
   SUPPORTED_LANGUAGES,
   type Language,
 } from "@/shared/i18n/config"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 type LanguageSwitcherProps = {
   className?: string

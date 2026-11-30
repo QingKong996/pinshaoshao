@@ -60,7 +60,7 @@ describe("CheckoutPage", () => {
     )
 
     renderWithProviders(
-      <CheckoutPage token="token" items={items} />,
+      <CheckoutPage items={items} />,
       { initialEntries: ["/checkout"] },
     )
 
@@ -113,7 +113,6 @@ describe("CheckoutPage", () => {
       }),
     )
     const props = {
-      token: "token",
       items,
       cartAttemptStorageKey: 'cart-checkout-attempt:"alice"',
     }
@@ -174,7 +173,6 @@ describe("CheckoutPage", () => {
 
     renderWithProviders(
       <CheckoutPage
-        token="token"
         items={items}
         mode={{
           type: "direct",
@@ -212,7 +210,6 @@ describe("CheckoutPage", () => {
   it("shows the empty state for an invalid direct purchase", () => {
     renderWithProviders(
       <CheckoutPage
-        token="token"
         items={[]}
         mode={{
           type: "direct",
@@ -265,7 +262,6 @@ describe("CheckoutPage", () => {
       }),
     )
     const props = {
-      token: "token",
       items,
       mode: {
         type: "direct" as const,
@@ -343,7 +339,6 @@ describe("CheckoutPage", () => {
 
     renderWithProviders(
       <CheckoutPage
-        token="token"
         items={items}
         mode={{
           type: "direct",
@@ -406,7 +401,6 @@ describe("CheckoutPage", () => {
 
     renderWithProviders(
       <CheckoutPage
-        token="token"
         items={items}
         savedAddresses={[
           {

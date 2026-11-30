@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"pinshaoshao/internal/feature/user/apperr"
 	"pinshaoshao/internal/feature/user/dto"
@@ -70,8 +71,8 @@ func (c *UserController) Register(ctx *gin.Context) {
 
 	var req dto.RegisterRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Error: apperr.ErrInvalidJsonFormat.Error(),
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
+			Error: httpx.InvalidJSONMessage,
 		})
 		return
 	}
@@ -84,17 +85,18 @@ func (c *UserController) Register(ctx *gin.Context) {
 	if err != nil {
 		if errors.Is(err, apperr.ErrUsernameTaken) ||
 			errors.Is(err, apperr.ErrEmailTaken) {
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrRegistrationConflict.Error(),
 			})
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Error: apperr.ErrInternalServer.Error(),
+		slog.ErrorContext(ctx.Request.Context(), "register user", "error", err)
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
+			Error: httpx.InternalServerMessage,
 		})
 		return
 	}
-	ctx.JSON(http.StatusCreated, dto.TokenResponse{
+	ctx.JSON(http.StatusCreated, httpx.TokenResponse{
 		Token: token,
 	})
 }

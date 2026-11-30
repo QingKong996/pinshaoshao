@@ -1,10 +1,6 @@
 package catalogport
 
-import (
-	"context"
-
-	"pinshaoshao/internal/database"
-)
+import "context"
 
 type SKU struct {
 	SKUID       int
@@ -27,7 +23,6 @@ func (s SKU) Available() bool {
 type Catalog interface {
 	LockSKUs(
 		ctx context.Context,
-		db database.DBTX,
 		skuIDs []int64,
 	) (map[int]SKU, error)
 }

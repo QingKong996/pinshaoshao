@@ -247,7 +247,7 @@ describe("CheckoutRoute", () => {
     expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled()
 
     act(() => {
-      queryClient.setQueryData(cartQueryKeys.cart("token"), [cartItem])
+      queryClient.setQueryData(cartQueryKeys.cart(), [cartItem])
     })
 
     expect(await screen.findByText("Your selected cart items changed")).toBeVisible()
@@ -375,7 +375,7 @@ describe("CheckoutRoute", () => {
   it("invalidates feed data after a direct purchase", async () => {
     const user = userEvent.setup()
     const queryClient = createTestQueryClient({ gcTime: 60_000 })
-    queryClient.setQueryData(feedQueryKeys.feed("token"), {
+    queryClient.setQueryData(feedQueryKeys.feed(), {
       pages: [],
       pageParams: [],
     })
@@ -442,7 +442,7 @@ describe("CheckoutRoute", () => {
     })
     await waitFor(() => {
       expect(
-        queryClient.getQueryState(feedQueryKeys.feed("token"))
+        queryClient.getQueryState(feedQueryKeys.feed())
           ?.isInvalidated,
       ).toBe(true)
     })

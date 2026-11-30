@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"pinshaoshao/internal/mock/payment/model"
+	"pinshaoshao/internal/mock/webhookpolicy"
 
 	"github.com/google/uuid"
 )
@@ -60,7 +60,7 @@ type PaymentService struct {
 
 func NewPaymentService(repository PaymentRepository, policy NotifyURLPolicy) *PaymentService {
 	if policy == nil {
-		policy = denyAllNotifyURLs{}
+		policy = webhookpolicy.DenyAll{}
 	}
 	return &PaymentService{
 		repository: repository,
@@ -99,12 +99,6 @@ func (s *PaymentService) Create(ctx context.Context, input CreatePaymentInput) (
 		return nil, false, fmt.Errorf("service.CreatePayment: %w", err)
 	}
 	return created, isNew, nil
-}
-
-type denyAllNotifyURLs struct{}
-
-func (denyAllNotifyURLs) Allows(string) bool {
-	return false
 }
 
 func (s *PaymentService) Get(ctx context.Context, paymentNo string) (*model.Payment, error) {
@@ -210,11 +204,9 @@ func normalizeCreateInput(input CreatePaymentInput) (CreatePaymentInput, string,
 	if input.Subject == "" || utf8.RuneCountInString(input.Subject) > maxSubjectLen {
 		return CreatePaymentInput{}, "", model.ErrInvalidPaymentInput
 	}
-	if err := validateCallbackURL(input.NotifyURL, true); err != nil {
-		return CreatePaymentInput{}, "", err
-	}
-	if err := validateCallbackURL(input.ReturnURL, false); err != nil {
-		return CreatePaymentInput{}, "", err
+	if !webhookpolicy.ValidateCallbackURL(input.NotifyURL, maxURLLen, true) ||
+		!webhookpolicy.ValidateCallbackURL(input.ReturnURL, maxURLLen, false) {
+		return CreatePaymentInput{}, "", model.ErrInvalidPaymentInput
 	}
 	if input.ExpiresIn == 0 {
 		input.ExpiresIn = defaultPaymentTTL
@@ -246,27 +238,6 @@ func normalizeCreateInput(input CreatePaymentInput) (CreatePaymentInput, string,
 	}
 	sum := sha256.Sum256(encoded)
 	return input, hex.EncodeToString(sum[:]), nil
-}
-
-func validateCallbackURL(value string, required bool) error {
-	if value == "" {
-		if required {
-			return model.ErrInvalidPaymentInput
-		}
-		return nil
-	}
-	if len(value) > maxURLLen {
-		return model.ErrInvalidPaymentInput
-	}
-
-	parsed, err := url.ParseRequestURI(value)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return model.ErrInvalidPaymentInput
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return model.ErrInvalidPaymentInput
-	}
-	return nil
 }
 
 func parsePaymentNo(value string) (string, error) {

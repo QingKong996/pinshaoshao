@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/logistics/apperr"
 	"pinshaoshao/internal/feature/logistics/model"
 	"pinshaoshao/internal/feature/order/shippingport"
@@ -123,11 +122,8 @@ type fakeShippingGateway struct {
 
 type noopTransactor struct{}
 
-func (noopTransactor) WithinTx(
-	ctx context.Context,
-	fn func(context.Context, database.DBTX) error,
-) error {
-	return fn(ctx, nil)
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 func (g *fakeShippingGateway) Dispatch(
@@ -157,38 +153,19 @@ type fakeOrderLifecycle struct {
 	target *shippingport.Target
 }
 
-func (o *fakeOrderLifecycle) GetShipmentTarget(
-	_ context.Context,
-	_ int,
-	_ int,
-) (*shippingport.Target, error) {
+func (o *fakeOrderLifecycle) GetShipmentTarget(_ context.Context, _ int, _ int) (*shippingport.Target, error) {
 	return o.target, nil
 }
 
-func (o *fakeOrderLifecycle) LockOrder(
-	_ context.Context,
-	_ database.DBTX,
-	_ int,
-) error {
+func (o *fakeOrderLifecycle) LockOrder(_ context.Context, _ int) error {
 	return nil
 }
 
-func (o *fakeOrderLifecycle) ShipSubOrder(
-	_ context.Context,
-	_ database.DBTX,
-	_ int,
-	_ int,
-	_ time.Time,
-) (*shippingport.Target, bool, error) {
+func (o *fakeOrderLifecycle) ShipSubOrder(_ context.Context, _ int, _ int, _ time.Time) (*shippingport.Target, bool, error) {
 	return o.target, true, nil
 }
 
-func (o *fakeOrderLifecycle) CompleteSubOrder(
-	_ context.Context,
-	_ database.DBTX,
-	_ int,
-	_ time.Time,
-) error {
+func (o *fakeOrderLifecycle) CompleteSubOrder(_ context.Context, _ int, _ time.Time) error {
 	return nil
 }
 
@@ -197,94 +174,44 @@ type fakeShipmentRepository struct {
 	applyEventCalls int
 }
 
-func (r *fakeShipmentRepository) GetBySubOrder(
-	_ context.Context,
-	_ int,
-	_ int,
-) (*model.Shipment, bool, error) {
+func (r *fakeShipmentRepository) GetBySubOrder(_ context.Context, _ int, _ int) (*model.Shipment, bool, error) {
 	return nil, false, nil
 }
 
-func (r *fakeShipmentRepository) Create(
-	_ context.Context,
-	_ database.DBTX,
-	shipment *model.Shipment,
-) (*model.Shipment, bool, error) {
+func (r *fakeShipmentRepository) Create(_ context.Context, shipment *model.Shipment) (*model.Shipment, bool, error) {
 	r.createdCarrier = shipment.Carrier
 	return shipment, true, nil
 }
 
-func (r *fakeShipmentRepository) GetBySubOrderTx(
-	_ context.Context,
-	_ database.DBTX,
-	_ int,
-	_ int,
-) (*model.Shipment, bool, error) {
-	return nil, false, nil
-}
-
-func (r *fakeShipmentRepository) GetForMerchant(
-	_ context.Context,
-	_ int,
-	_ string,
-) (*model.Shipment, error) {
+func (r *fakeShipmentRepository) GetForMerchant(_ context.Context, _ int, _ string) (*model.Shipment, error) {
 	return nil, apperr.ErrShipmentNotFound
 }
 
-func (r *fakeShipmentRepository) ListForMerchant(
-	_ context.Context,
-	_ int,
-	_ model.ListFilter,
-) (*model.ListResult, error) {
+func (r *fakeShipmentRepository) ListForMerchant(_ context.Context, _ int, _ model.ListFilter) (*model.ListResult, error) {
 	return &model.ListResult{}, nil
 }
 
-func (r *fakeShipmentRepository) GetForBuyer(
-	_ context.Context,
-	_ int,
-	_ string,
-) (*model.Shipment, error) {
+func (r *fakeShipmentRepository) GetForBuyer(_ context.Context, _ int, _ string) (*model.Shipment, error) {
 	return nil, apperr.ErrShipmentNotFound
 }
 
-func (r *fakeShipmentRepository) ListForBuyerOrder(
-	_ context.Context,
-	_ int,
-	_ int,
-) ([]model.Summary, error) {
+func (r *fakeShipmentRepository) ListForBuyerOrder(_ context.Context, _ int, _ int) ([]model.Summary, error) {
 	return nil, nil
 }
 
-func (r *fakeShipmentRepository) ApplyEvent(
-	_ context.Context,
-	_ database.DBTX,
-	_ *model.Shipment,
-	_ model.Callback,
-) (*model.Shipment, error) {
+func (r *fakeShipmentRepository) ApplyEvent(_ context.Context, _ *model.Shipment, _ model.Callback) (*model.Shipment, error) {
 	r.applyEventCalls++
 	return nil, apperr.ErrShipmentConflict
 }
 
-func (r *fakeShipmentRepository) GetByShipmentNo(
-	_ context.Context,
-	_ database.DBTX,
-	_ string,
-) (*model.Shipment, error) {
+func (r *fakeShipmentRepository) GetByShipmentNo(_ context.Context, _ string) (*model.Shipment, error) {
 	return nil, apperr.ErrShipmentNotFound
 }
 
-func (r *fakeShipmentRepository) LockByShipmentNo(
-	_ context.Context,
-	_ database.DBTX,
-	_ string,
-) (*model.Shipment, error) {
+func (r *fakeShipmentRepository) LockByShipmentNo(_ context.Context, _ string) (*model.Shipment, error) {
 	return nil, apperr.ErrShipmentNotFound
 }
 
-func (r *fakeShipmentRepository) FindEventShipment(
-	_ context.Context,
-	_ database.DBTX,
-	_ string,
-) (int64, bool, error) {
+func (r *fakeShipmentRepository) FindEventShipment(_ context.Context, _ string) (int64, bool, error) {
 	return 0, false, nil
 }

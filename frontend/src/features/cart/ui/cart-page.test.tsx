@@ -43,7 +43,7 @@ function mockCart(itemsResponse: CartItem[] = items) {
 }
 
 function renderCartPage() {
-  return renderWithProviders(<CartPage token="token" />)
+  return renderWithProviders(<CartPage />)
 }
 
 describe("CartPage", () => {

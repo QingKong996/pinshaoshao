@@ -21,15 +21,9 @@ function refundBadgeVariant(status: RefundStatus) {
   }
 }
 
-export function OrderRefundPanel({
-  token,
-  orderID,
-}: {
-  token: string
-  orderID: number
-}) {
+export function OrderRefundPanel({ orderID }: { orderID: number }) {
   const { t } = useTranslation("payment")
-  const paymentQuery = useOrderPayment(token, orderID)
+  const paymentQuery = useOrderPayment(orderID)
   const refund = paymentQuery.data?.refund
 
   if (!refund) {

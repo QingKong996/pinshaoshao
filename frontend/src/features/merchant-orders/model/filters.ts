@@ -1,10 +1,15 @@
+import {
+  ALL_STATUS_FILTER,
+  buildStatusListQuery,
+  type StatusFilterValue,
+} from "@/shared/model/list-filters"
 import type {
   MerchantOrderListQuery,
   MerchantOrderStatus,
 } from "../types"
 
-export const ALL = "all"
-export type StatusFilter = typeof ALL | MerchantOrderStatus
+export const ALL = ALL_STATUS_FILTER
+export type StatusFilter = StatusFilterValue<MerchantOrderStatus>
 
 export const MERCHANT_ORDER_STATUSES: MerchantOrderStatus[] = [
   "pending_payment",
@@ -14,21 +19,10 @@ export const MERCHANT_ORDER_STATUSES: MerchantOrderStatus[] = [
   "cancelled",
 ]
 
-export function buildMerchantOrderListQuery({
-  page,
-  pageSize,
-  statusFilter,
-}: {
+export function buildMerchantOrderListQuery(params: {
   page: number
   pageSize: number
   statusFilter: StatusFilter
 }): MerchantOrderListQuery {
-  const query: MerchantOrderListQuery = {
-    page,
-    page_size: pageSize,
-  }
-  if (statusFilter !== ALL) {
-    query.status = statusFilter
-  }
-  return query
+  return buildStatusListQuery(params)
 }

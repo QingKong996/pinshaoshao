@@ -1,16 +1,6 @@
 import { useState, type ReactNode } from "react"
-import { LoaderCircle } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/shared/ui/alert-dialog"
 import { Button, buttonVariants } from "@/shared/ui/button"
 import {
   Card,
@@ -18,28 +8,30 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { formatDateTime, formatPriceCents } from "@/shared/lib/format"
+import {
+  formatDateTime,
+  formatPriceCents,
+  formatSpecs,
+} from "@/shared/lib/format"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { describeOrderError } from "../model/errors"
 import { useCancelOrder } from "../model/mutations"
 import { useOrder } from "../model/queries"
 import type { Order, SubOrder } from "../types"
-import { formatOrderSpecs } from "./format-specs"
 import {
   OrderStatusBadge,
   SubOrderStatusBadge,
 } from "./order-status-badge"
 
 export function OrderDetailPage({
-  token,
   orderID,
   renderSidebar,
   renderSubOrderFooter,
 }: {
-  token: string
   orderID: number
   renderSidebar?: (order: Order) => ReactNode
   renderSubOrderFooter?: (order: Order, subOrder: SubOrder) => ReactNode
@@ -47,8 +39,8 @@ export function OrderDetailPage({
   const { t } = useTranslation("order")
   useDocumentTitle(t("detail.documentTitle", { id: orderID }))
 
-  const orderQuery = useOrder(token, orderID)
-  const cancelOrder = useCancelOrder(token, orderID)
+  const orderQuery = useOrder(orderID)
+  const cancelOrder = useCancelOrder(orderID)
   const [cancelOpen, setCancelOpen] = useState(false)
   const navigate = useNavigate()
 
@@ -193,7 +185,7 @@ export function OrderDetailPage({
                       <div className="min-w-0">
                         <p className="font-medium">{item.product_name}</p>
                         <p className="text-sm text-muted-foreground">
-                          {formatOrderSpecs(
+                          {formatSpecs(
                             item.sku_specs,
                             t("detail.noSpecs"),
                           )}
@@ -255,11 +247,15 @@ export function OrderDetailPage({
         </aside>
       </div>
 
-      <CancelOrderDialog
-        order={order}
+      <ConfirmDialog
         open={cancelOpen}
+        title={t("detail.cancel.title")}
+        description={t("detail.cancel.description", { id: order.id })}
+        cancelLabel={t("detail.cancel.keep")}
+        confirmLabel={t("detail.cancel.confirm")}
+        confirmVariant="destructive"
         isPending={cancelOrder.isPending}
-        onOpenChange={setCancelOpen}
+        onClose={() => setCancelOpen(false)}
         onConfirm={() => void confirmCancel()}
       />
     </div>
@@ -272,59 +268,6 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="font-medium tabular-nums">{value}</p>
     </div>
-  )
-}
-
-function CancelOrderDialog({
-  order,
-  open,
-  isPending,
-  onOpenChange,
-  onConfirm,
-}: {
-  order: Order
-  open: boolean
-  isPending: boolean
-  onOpenChange: (open: boolean) => void
-  onConfirm: () => void
-}) {
-  const { t } = useTranslation("order")
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) {
-          onOpenChange(nextOpen)
-        }
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {t("detail.cancel.title")}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("detail.cancel.description", { id: order.id })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("detail.cancel.keep")}
-          </AlertDialogCancel>
-          <Button
-            variant="destructive"
-            disabled={isPending}
-            onClick={onConfirm}
-          >
-            {isPending ? (
-              <LoaderCircle className="animate-spin" aria-hidden />
-            ) : null}
-            {t("detail.cancel.confirm")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }
 

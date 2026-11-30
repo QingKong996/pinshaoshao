@@ -18,7 +18,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./dropdown-menu"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 const TRIGGER_CLASS = cn(buttonVariants({ variant: "outline" }), "cursor-pointer")
 

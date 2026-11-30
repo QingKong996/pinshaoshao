@@ -40,7 +40,7 @@ describe("MerchantOrdersPage", () => {
   })
 
   it("renders the merchant order list", () => {
-    renderWithProviders(<MerchantOrdersPage token="token" />)
+    renderWithProviders(<MerchantOrdersPage />)
 
     expect(
       screen.getByRole("heading", { name: "Orders" }),
@@ -50,7 +50,7 @@ describe("MerchantOrdersPage", () => {
     expect(screen.getByText("Awaiting shipment")).toBeVisible()
     expect(screen.queryByText("Recipient")).not.toBeInTheDocument()
     expect(screen.queryByText("Shipping address")).not.toBeInTheDocument()
-    expect(mocks.useMerchantOrders).toHaveBeenCalledWith("token", {
+    expect(mocks.useMerchantOrders).toHaveBeenCalledWith({
       page: 1,
       page_size: 10,
     })
@@ -71,10 +71,10 @@ describe("MerchantOrdersPage", () => {
       refetch: vi.fn(),
     })
 
-    renderWithProviders(<MerchantOrdersPage token="token" />)
+    renderWithProviders(<MerchantOrdersPage />)
     await user.click(screen.getByRole("button", { name: "Next page" }))
 
-    expect(mocks.useMerchantOrders).toHaveBeenLastCalledWith("token", {
+    expect(mocks.useMerchantOrders).toHaveBeenLastCalledWith({
       page: 2,
       page_size: 10,
     })
@@ -83,7 +83,7 @@ describe("MerchantOrdersPage", () => {
   it("returns to the last valid page when the current page is empty", async () => {
     const user = userEvent.setup()
     mocks.useMerchantOrders.mockImplementation(
-      (_token: string, query: { page: number; page_size: number }) =>
+      (query: { page: number; page_size: number }) =>
         query.page === 1
           ? {
               data: {
@@ -111,11 +111,11 @@ describe("MerchantOrdersPage", () => {
             },
     )
 
-    renderWithProviders(<MerchantOrdersPage token="token" />)
+    renderWithProviders(<MerchantOrdersPage />)
     await user.click(screen.getByRole("button", { name: "Next page" }))
 
     await waitFor(() => {
-      expect(mocks.useMerchantOrders).toHaveBeenLastCalledWith("token", {
+      expect(mocks.useMerchantOrders).toHaveBeenLastCalledWith({
         page: 1,
         page_size: 10,
       })
@@ -132,7 +132,7 @@ describe("MerchantOrdersPage", () => {
       refetch,
     })
 
-    renderWithProviders(<MerchantOrdersPage token="token" />)
+    renderWithProviders(<MerchantOrdersPage />)
 
     expect(screen.getByText("Could not load data")).toBeVisible()
     expect(

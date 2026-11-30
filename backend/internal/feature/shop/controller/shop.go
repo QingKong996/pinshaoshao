@@ -74,8 +74,8 @@ func (c *ShopController) Register(ctx *gin.Context) {
 
 	var req dto.ShopRegisterRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Error: apperr.ErrInvalidJsonFormat.Error(),
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
+			Error: httpx.InvalidJSONMessage,
 		})
 		return
 	}
@@ -90,17 +90,18 @@ func (c *ShopController) Register(ctx *gin.Context) {
 		switch {
 		case errors.Is(err, apperr.ErrShopUsernameTaken),
 			errors.Is(err, apperr.ErrShopEmailTaken):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrShopRegistrationConflict.Error(),
 			})
 		default:
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Error: apperr.ErrInternalServer.Error(),
+			slog.ErrorContext(ctx.Request.Context(), "register shop", "error", err)
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
+				Error: httpx.InternalServerMessage,
 			})
 		}
 		return
 	}
-	ctx.JSON(http.StatusCreated, dto.TokenResponse{
+	ctx.JSON(http.StatusCreated, httpx.TokenResponse{
 		Token: token,
 	})
 }
@@ -138,14 +139,14 @@ func (c *ShopController) GetProfile(ctx *gin.Context) {
 	shop, err := c.shopService.GetProfile(ctx.Request.Context(), authctx.MustShopID(ctx))
 	if err != nil {
 		if errors.Is(err, apperr.ErrShopNotFound) {
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrShopNotFound.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "get shop profile", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Error: apperr.ErrInternalServer.Error(),
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
+			Error: httpx.InternalServerMessage,
 		})
 		return
 	}
@@ -172,8 +173,8 @@ func (c *ShopController) GetProfile(ctx *gin.Context) {
 func (c *ShopController) UpdateProfile(ctx *gin.Context) {
 	var req dto.UpdateShopProfileRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Error: apperr.ErrInvalidJsonFormat.Error(),
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
+			Error: httpx.InvalidJSONMessage,
 		})
 		return
 	}
@@ -193,14 +194,14 @@ func (c *ShopController) UpdateProfile(ctx *gin.Context) {
 	)
 	if err != nil {
 		if errors.Is(err, apperr.ErrShopNotFound) {
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrShopNotFound.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "update shop profile", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Error: apperr.ErrInternalServer.Error(),
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
+			Error: httpx.InternalServerMessage,
 		})
 		return
 	}

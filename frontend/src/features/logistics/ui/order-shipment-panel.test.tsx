@@ -43,7 +43,6 @@ describe("OrderShipmentPanel", () => {
   it("shows tracking for a shipped sub-order", () => {
     renderWithProviders(
       <OrderShipmentPanel
-        token="token"
         orderID={12}
         subOrderID={4}
         subOrderStatus="shipped"
@@ -65,7 +64,6 @@ describe("OrderShipmentPanel", () => {
   it("does not query tracking before the merchant ships", () => {
     renderWithProviders(
       <OrderShipmentPanel
-        token="token"
         orderID={12}
         subOrderID={4}
         subOrderStatus="awaiting_shipment"
@@ -75,10 +73,6 @@ describe("OrderShipmentPanel", () => {
     expect(
       screen.getByText("This sub-order is waiting for merchant dispatch."),
     ).toBeVisible()
-    expect(mocks.useOrderShipments).toHaveBeenCalledWith(
-      "token",
-      12,
-      false,
-    )
+    expect(mocks.useOrderShipments).toHaveBeenCalledWith(12, false)
   })
 })

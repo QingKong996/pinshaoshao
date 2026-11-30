@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	"pinshaoshao/internal/feature/product/model"
 	productrepository "pinshaoshao/internal/feature/product/repository"
 	shopmodel "pinshaoshao/internal/feature/shop/model"
 	shoprepository "pinshaoshao/internal/feature/shop/repository"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -118,10 +118,10 @@ func insertShopWithUsername(t *testing.T, ctx context.Context, username, email s
 		Email:        email,
 	}
 	repository := shoprepository.NewShopRepository(testPool)
-	if err := repository.CreateShop(ctx, testPool, shop); err != nil {
+	if err := repository.CreateShop(ctx, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
 	}
-	if err := repository.CreateSession(ctx, testPool, shop, testTokenHash(shop.Username)); err != nil {
+	if err := repository.CreateSession(ctx, shop, testTokenHash(shop.Username)); err != nil {
 		t.Fatalf("create shop session: %v", err)
 	}
 	return shop
@@ -142,34 +142,34 @@ func insertProduct(t *testing.T, shopID int) *model.Product {
 }
 
 func createProductSKU(ctx context.Context, skuRepository *productrepository.ProductSKURepository, sku *model.ProductSKU) error {
-	return pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := skuRepository.CreateProductSKU(ctx, tx, sku); err != nil {
+	return database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := skuRepository.CreateProductSKU(ctx, sku); err != nil {
 			return err
 		}
-		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, tx, sku.ID)
+		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, sku.ID)
 	})
 }
 
 func deleteProductSKU(ctx context.Context, skuRepository *productrepository.ProductSKURepository, productID int, skuID int) error {
-	return pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := skuRepository.LockProduct(ctx, tx, productID); err != nil {
+	return database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := skuRepository.LockProduct(ctx, productID); err != nil {
 			return err
 		}
-		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForSKU(ctx, tx, skuID); err != nil {
+		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForSKU(ctx, skuID); err != nil {
 			return err
 		}
-		return skuRepository.DeleteProductSKU(ctx, tx, productID, skuID)
+		return skuRepository.DeleteProductSKU(ctx, productID, skuID)
 	})
 }
 
 func deleteProduct(ctx context.Context, productRepository *productrepository.ProductRepository, shopID int, productID int) error {
-	return pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := productRepository.LockProduct(ctx, tx, shopID, productID); err != nil {
+	return database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := productRepository.LockProduct(ctx, shopID, productID); err != nil {
 			return err
 		}
-		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForProduct(ctx, tx, productID); err != nil {
+		if err := inventoryrepository.NewInventoryRepository(testPool).DeleteForProduct(ctx, productID); err != nil {
 			return err
 		}
-		return productRepository.DeleteProduct(ctx, tx, shopID, productID)
+		return productRepository.DeleteProduct(ctx, shopID, productID)
 	})
 }

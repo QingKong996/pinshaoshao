@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	mockauth "pinshaoshao/internal/mock/auth"
@@ -16,9 +15,10 @@ import (
 	"pinshaoshao/internal/mock/payment/model"
 	mockpayrepository "pinshaoshao/internal/mock/payment/repository"
 	mockpayservice "pinshaoshao/internal/mock/payment/service"
+	"pinshaoshao/internal/mock/webhookdelivery"
 	"pinshaoshao/internal/mock/webhookpolicy"
-	mockworker "pinshaoshao/internal/mock/worker"
 	"pinshaoshao/internal/webhooksig"
+	"pinshaoshao/internal/worker"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -83,14 +83,11 @@ type Module struct {
 	webhookHandler  *mockpayhandler.WebhookHandler
 	authHandler     *mockauth.Handler
 	payments        *mockpayservice.PaymentService
-	notifications   *mockpayservice.NotificationService
+	delivery        *webhookdelivery.Service
 	authService     *mockauth.Service
 	config          Config
-	notification    *mockworker.Poller
-	expiry          *mockworker.Poller
-
-	mu      sync.Mutex
-	started bool
+	notification    *worker.Poller
+	expiry          *worker.Poller
 }
 
 func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
@@ -118,15 +115,18 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 	paymentService := mockpayservice.NewPaymentService(paymentRepository, notifyPolicy)
 	refundRepository := mockpayrepository.NewRefundRepository(pool)
 	refundService := mockpayservice.NewRefundService(refundRepository)
-	notificationService := mockpayservice.NewNotificationService(
+	delivery := webhookdelivery.New(
 		notificationRepository,
-		mockpayservice.NotificationConfig{
-			Client:      config.HTTPClient,
-			Signer:      webhooksig.NewSigner(config.WebhookSecret),
-			RetryDelays: config.NotificationRetryDelays,
-			Lease:       config.NotificationDeliveryLease,
-			BatchSize:   config.NotificationBatchSize,
-			Policy:      notifyPolicy,
+		webhookdelivery.Config{
+			Client:        config.HTTPClient,
+			Signer:        webhooksig.NewSigner(config.WebhookSecret),
+			RetryDelays:   config.NotificationRetryDelays,
+			Lease:         config.NotificationDeliveryLease,
+			BatchSize:     config.NotificationBatchSize,
+			Policy:        notifyPolicy,
+			UserAgent:     "pinshaoshao-mockpayment/1.0",
+			HeaderPrefix:  "X-MockPay",
+			FailureLogMsg: "mock payment webhook delivery failed",
 		},
 	)
 
@@ -134,18 +134,18 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 		paymentHandler:  mockpayhandler.NewPaymentHandler(paymentService, config.PublicBaseURL),
 		refundHandler:   mockpayhandler.NewRefundHandler(refundService),
 		checkoutHandler: mockpayhandler.NewCheckoutHandler(paymentService),
-		webhookHandler:  mockpayhandler.NewWebhookHandler(paymentService, notificationService),
+		webhookHandler:  mockpayhandler.NewWebhookHandler(paymentService, notificationRepository),
 		authHandler:     mockauth.NewHandler(authService),
 		authService:     authService,
 		payments:        paymentService,
-		notifications:   notificationService,
+		delivery:        delivery,
 		config:          config,
 	}
-	module.notification = mockworker.New(
+	module.notification = worker.New(
 		config.NotificationPollInterval,
 		module.deliverNotifications,
 	)
-	module.expiry = mockworker.New(
+	module.expiry = worker.New(
 		config.ExpiryPollInterval,
 		module.closeExpiredPayments,
 	)
@@ -181,32 +181,17 @@ func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
 }
 
 func (m *Module) Start(ctx context.Context) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.started {
-		return
-	}
-
-	m.started = true
 	m.notification.Start(ctx)
 	m.expiry.Start(ctx)
 }
 
 func (m *Module) Stop() {
-	m.mu.Lock()
-	if !m.started {
-		m.mu.Unlock()
-		return
-	}
-	m.started = false
-	m.mu.Unlock()
-
 	m.notification.Stop()
 	m.expiry.Stop()
 }
 
 func (m *Module) deliverNotifications(ctx context.Context) {
-	if err := m.notifications.DeliverDue(ctx, m.config.NotificationBatchSize); err != nil &&
+	if err := m.delivery.DeliverDue(ctx, m.config.NotificationBatchSize); err != nil &&
 		ctx.Err() == nil {
 		slog.ErrorContext(ctx, "deliver mock payment notifications", "error", err)
 	}

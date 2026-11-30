@@ -4,30 +4,31 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"time"
 
-	"pinshaoshao/internal/mock/logistics/dto"
 	"pinshaoshao/internal/mock/logistics/model"
+	"pinshaoshao/internal/mock/webhookstore"
 
 	"github.com/gin-gonic/gin"
 )
 
-type NotificationService interface {
-	ListByShipmentNo(ctx context.Context, shipmentNo string) ([]*model.Notification, error)
-	Retry(ctx context.Context, shipmentNo string, notificationID int64) (*model.Notification, error)
+type NotificationStore interface {
+	ListByParentKey(ctx context.Context, shipmentNo string) ([]*webhookstore.Record, error)
+	RetryByID(ctx context.Context, shipmentNo string, notificationID int64, now time.Time) (*webhookstore.Record, error)
 }
 
 type NotificationHandler struct {
 	shipments     ShipmentService
-	notifications NotificationService
+	notifications NotificationStore
 }
 
 func NewNotificationHandler(
 	shipmentService ShipmentService,
-	notificationService NotificationService,
+	notifications NotificationStore,
 ) *NotificationHandler {
 	return &NotificationHandler{
 		shipments:     shipmentService,
-		notifications: notificationService,
+		notifications: notifications,
 	}
 }
 
@@ -37,16 +38,12 @@ func (h *NotificationHandler) List(ctx *gin.Context) {
 		writeMockLogisticsError(ctx, "get mock shipment notifications", err)
 		return
 	}
-	notifications, err := h.notifications.ListByShipmentNo(ctx.Request.Context(), shipmentNo)
+	notifications, err := h.notifications.ListByParentKey(ctx.Request.Context(), shipmentNo)
 	if err != nil {
 		writeMockLogisticsError(ctx, "list mock shipment notifications", err)
 		return
 	}
-	items := make([]dto.NotificationResponse, 0, len(notifications))
-	for _, notification := range notifications {
-		items = append(items, newNotificationResponse(notification))
-	}
-	ctx.JSON(http.StatusOK, dto.NotificationListResponse{Items: items})
+	ctx.JSON(http.StatusOK, webhookstore.NewNotificationListResponse(notifications))
 }
 
 func (h *NotificationHandler) Retry(ctx *gin.Context) {
@@ -61,30 +58,17 @@ func (h *NotificationHandler) Retry(ctx *gin.Context) {
 		return
 	}
 
-	notification, err := h.notifications.Retry(ctx.Request.Context(), shipmentNo, notificationID)
+	notification, err := h.notifications.RetryByID(
+		ctx.Request.Context(),
+		shipmentNo,
+		notificationID,
+		time.Now().UTC(),
+	)
 	if err != nil {
 		writeMockLogisticsError(ctx, "retry mock shipment notification", err)
 		return
 	}
-	ctx.JSON(http.StatusOK, newNotificationResponse(notification))
-}
-
-func newNotificationResponse(notification *model.Notification) dto.NotificationResponse {
-	return dto.NotificationResponse{
-		ID:            notification.ID,
-		EventID:       notification.EventID,
-		EventType:     notification.EventType,
-		TargetURL:     notification.TargetURL,
-		Status:        string(notification.Status),
-		AttemptCount:  notification.AttemptCount,
-		MaxAttempts:   notification.MaxAttempts,
-		NextAttemptAt: notification.NextAttemptAt,
-		LastAttemptAt: notification.LastAttemptAt,
-		DeliveredAt:   notification.DeliveredAt,
-		LastError:     notification.LastError,
-		CreatedAt:     notification.CreatedAt,
-		UpdatedAt:     notification.UpdatedAt,
-	}
+	ctx.JSON(http.StatusOK, webhookstore.NewNotificationResponse(notification))
 }
 
 func (h *NotificationHandler) WebhookSink(ctx *gin.Context) {

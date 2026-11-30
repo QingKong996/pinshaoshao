@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ import (
 	logisticsdto "pinshaoshao/internal/feature/logistics/dto"
 	"pinshaoshao/internal/feature/logistics/model"
 	"pinshaoshao/internal/http/httpx"
-	"pinshaoshao/internal/webhooksig"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,7 +20,6 @@ const (
 	headerEventType = "X-MockLogistics-Event-Type"
 	headerTimestamp = "X-MockLogistics-Timestamp"
 	headerSignature = "X-MockLogistics-Signature"
-	maxWebhookBytes = 1 << 20
 )
 
 type CallbackService interface {
@@ -69,20 +66,17 @@ func NewWebhookHandler(
 // @Failure     500 {object} httpx.ErrorResponse
 // @Router      /logistics/webhook [post]
 func (h *WebhookHandler) Handle(ctx *gin.Context) {
-	body, err := io.ReadAll(io.LimitReader(ctx.Request.Body, maxWebhookBytes))
-	if err != nil {
-		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCallback.Error()})
-		return
-	}
-	if err := webhooksig.Verify(
+	body, ok := httpx.ReadVerifiedWebhook(
+		ctx,
 		h.secret,
-		ctx.GetHeader(headerTimestamp),
-		ctx.GetHeader(headerSignature),
-		body,
+		headerTimestamp,
+		headerSignature,
 		h.now(),
 		h.tolerance,
-	); err != nil {
-		ctx.JSON(http.StatusUnauthorized, httpx.ErrorResponse{Error: apperr.ErrInvalidWebhookSignature.Error()})
+		apperr.ErrInvalidCallback,
+		apperr.ErrInvalidWebhookSignature,
+	)
+	if !ok {
 		return
 	}
 
@@ -98,7 +92,7 @@ func (h *WebhookHandler) Handle(ctx *gin.Context) {
 		return
 	}
 
-	_, err = h.service.HandleCallback(ctx.Request.Context(), model.Callback{
+	_, err := h.service.HandleCallback(ctx.Request.Context(), model.Callback{
 		EventID:            request.ID,
 		EventType:          request.Type,
 		ShipmentNo:         request.Data.MerchantOrderNo,

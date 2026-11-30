@@ -23,7 +23,7 @@ func TestShopRepositoryCreateShop(t *testing.T) {
 			PasswordHash: testShopPassword,
 			Email:        testShopEmail,
 		}
-		if err := shopRepository.CreateShop(ctx, testPool, shop); err != nil {
+		if err := shopRepository.CreateShop(ctx, shop); err != nil {
 			t.Fatalf("create shop: %v", err)
 		}
 		if shop.ID == 0 {
@@ -55,7 +55,7 @@ func TestShopRepositoryCreateShop(t *testing.T) {
 		resetDatabase(t)
 		insertShop(t)
 
-		err := shopRepository.CreateShop(ctx, testPool, &model.Shop{
+		err := shopRepository.CreateShop(ctx, &model.Shop{
 			Username:     testShopUsername,
 			PasswordHash: testShopPassword,
 			Email:        "another@example.com",
@@ -67,7 +67,7 @@ func TestShopRepositoryCreateShop(t *testing.T) {
 		resetDatabase(t)
 		insertShop(t)
 
-		err := shopRepository.CreateShop(ctx, testPool, &model.Shop{
+		err := shopRepository.CreateShop(ctx, &model.Shop{
 			Username:     "shop02",
 			PasswordHash: testShopPassword,
 			Email:        testShopEmail,
@@ -92,7 +92,7 @@ func TestShopRepositorySessions(t *testing.T) {
 		shop := insertShop(t)
 		tokenHash := []byte("shop-session-token")
 
-		if err := shopRepository.CreateSession(ctx, testPool, shop, tokenHash); err != nil {
+		if err := shopRepository.CreateSession(ctx, shop, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 
@@ -117,7 +117,7 @@ func TestShopRepositorySessions(t *testing.T) {
 		shop := insertShop(t)
 		tokenHash := []byte("expired-session-token")
 
-		if err := shopRepository.CreateSession(ctx, testPool, shop, tokenHash); err != nil {
+		if err := shopRepository.CreateSession(ctx, shop, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 		if _, err := testPool.Exec(ctx, `UPDATE shop_sessions SET expires_at = now() - INTERVAL '1 hour'`); err != nil {
@@ -133,7 +133,7 @@ func TestShopRepositorySessions(t *testing.T) {
 		shop := insertShop(t)
 		tokenHash := []byte("deleted-session-token")
 
-		if err := shopRepository.CreateSession(ctx, testPool, shop, tokenHash); err != nil {
+		if err := shopRepository.CreateSession(ctx, shop, tokenHash); err != nil {
 			t.Fatalf("create session: %v", err)
 		}
 		if err := shopRepository.DeleteSessionByTokenHash(ctx, tokenHash); err != nil {

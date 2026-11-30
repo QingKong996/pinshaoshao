@@ -1,26 +1,14 @@
 import { useTranslation } from "react-i18next"
+import {
+  subOrderStatusBadgeVariant,
+  type StatusBadgeVariant,
+} from "@/shared/model/order-status"
 import { Badge } from "@/shared/ui/badge"
 import type { OrderStatus, SubOrderStatus } from "../types"
 
-type BadgeVariant = "default" | "secondary" | "destructive" | "outline"
-
-function orderVariant(status: OrderStatus): BadgeVariant {
+function orderVariant(status: OrderStatus): StatusBadgeVariant {
   switch (status) {
     case "pending_payment":
-      return "outline"
-    case "completed":
-      return "secondary"
-    case "cancelled":
-      return "destructive"
-    default:
-      return "default"
-  }
-}
-
-function subOrderVariant(status: SubOrderStatus): BadgeVariant {
-  switch (status) {
-    case "pending_payment":
-    case "awaiting_shipment":
       return "outline"
     case "completed":
       return "secondary"
@@ -43,7 +31,7 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
 export function SubOrderStatusBadge({ status }: { status: SubOrderStatus }) {
   const { t } = useTranslation("order")
   return (
-    <Badge variant={subOrderVariant(status)}>
+    <Badge variant={subOrderStatusBadgeVariant(status)}>
       {t(`subStatus.${status}`)}
     </Badge>
   )

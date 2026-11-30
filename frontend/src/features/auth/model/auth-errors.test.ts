@@ -1,15 +1,14 @@
 import type { TFunction } from "i18next"
 import { describe, expect, it, vi } from "vitest"
-import { describeMerchantAuthError } from "@/features/auth/model/merchant-errors"
-import { describeUserAuthError } from "@/features/auth/model/user-errors"
+import { describeAuthError } from "@/features/auth/model/errors"
 import { ApiError } from "@/shared/api/client"
 
 function createTranslate() {
   return vi.fn((key: string) => key) as unknown as TFunction
 }
 
-describe("describeUserAuthError", () => {
-  it("maps API failures to the expected messages", () => {
+describe("describeAuthError", () => {
+  it("maps user API failures to the expected messages", () => {
     const t = createTranslate()
     const cases = [
       [new ApiError(0, "offline"), "login", "auth:errors.network"],
@@ -28,30 +27,23 @@ describe("describeUserAuthError", () => {
     ] as const
 
     for (const [error, action, message] of cases) {
-      expect(describeUserAuthError(error, action, t)).toBe(message)
+      expect(describeAuthError(error, action, "user", t)).toBe(message)
     }
   })
-})
 
-describe("describeMerchantAuthError", () => {
   it("uses merchant-specific banned and conflict messages", () => {
     const t = createTranslate()
 
-    expect(describeMerchantAuthError(new ApiError(403, "bad"), "login", t)).toBe(
+    expect(describeAuthError(new ApiError(403, "bad"), "login", "merchant", t)).toBe(
       "auth:errors.shopBanned",
     )
     expect(
-      describeMerchantAuthError(new ApiError(409, "bad"), "register", t),
+      describeAuthError(new ApiError(409, "bad"), "register", "merchant", t),
     ).toBe("auth:errors.usernameOrEmailTaken")
-  })
-
-  it("falls back for unknown and non-API failures", () => {
-    const t = createTranslate()
-
     expect(
-      describeMerchantAuthError(new ApiError(429, "bad"), "login", t),
+      describeAuthError(new ApiError(429, "bad"), "login", "merchant", t),
     ).toBe("auth:errors.requestFailed")
-    expect(describeMerchantAuthError("bad", "login", t)).toBe(
+    expect(describeAuthError("bad", "login", "merchant", t)).toBe(
       "auth:errors.unknown",
     )
   })

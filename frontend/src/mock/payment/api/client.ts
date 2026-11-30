@@ -1,4 +1,4 @@
-import { createMockApiClient } from "@/shared/api/mock-client"
+import { createMockApiClient } from "@/mock/shared/mock-client"
 
 export const MOCKPAY_API_BASE_URL = "/mockpay/api/v1"
 export const MOCKPAY_SESSION_STORAGE_KEY = "pinshaoshao:mockpay-session"

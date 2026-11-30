@@ -11,8 +11,8 @@ import {
   translateAuthValidationMessage,
   type SignUpValues,
 } from "../model/schemas"
-import { describeUserAuthError } from "../model/user-errors"
-import { useAuth } from "../model/user-context"
+import { describeAuthError } from "../model/errors"
+import { useAuth } from "../model/session-provider"
 
 const INITIAL_VALUES: SignUpValues = {
   username: "",
@@ -65,7 +65,7 @@ export function SignUpForm() {
     >
       {serverError ? (
         <AuthErrorAlert
-          message={describeUserAuthError(serverError, "register", t)}
+          message={describeAuthError(serverError, "register", "user", t)}
         />
       ) : null}
 

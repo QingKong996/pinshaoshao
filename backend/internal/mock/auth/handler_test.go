@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"pinshaoshao/internal/http/httpx"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -65,7 +67,7 @@ func TestMiddlewareRequiresBearerSession(t *testing.T) {
 			if response.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d", response.Code)
 			}
-			var body errorResponse
+			var body httpx.ErrorResponse
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode response: %v", err)
 			}

@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { Card } from "@/shared/ui/card"
 import { PageHeader } from "@/shared/ui/page-header"
+import { QueryError } from "@/shared/ui/query-error"
 import { TablePagination } from "@/shared/ui/table-pagination"
+import { describeMerchantOrderError } from "../model/errors"
 import {
   ALL,
   buildMerchantOrderListQuery,
@@ -13,16 +15,13 @@ import { useMerchantOrders } from "../model/queries"
 import type { MerchantOrder } from "../types"
 import { OrdersFilters } from "./orders-filters"
 import { OrdersTable } from "./orders-table"
-import { QueryError } from "./query-error"
 
 const DEFAULT_PAGE_SIZE = 10
 const EMPTY_ORDERS: MerchantOrder[] = []
 
 export default function MerchantOrdersPage({
-  token,
   renderRowActions,
 }: {
-  token: string
   renderRowActions?: (order: MerchantOrder) => ReactNode
 }) {
   const { t } = useTranslation("console")
@@ -33,7 +32,6 @@ export default function MerchantOrdersPage({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const ordersQuery = useMerchantOrders(
-    token,
     buildMerchantOrderListQuery({ page, pageSize, statusFilter }),
   )
   const orders = ordersQuery.data?.items ?? EMPTY_ORDERS
@@ -69,7 +67,9 @@ export default function MerchantOrdersPage({
 
       {ordersQuery.error && !ordersQuery.data ? (
         <QueryError
-          error={ordersQuery.error}
+          title={t("common.loadError")}
+          description={describeMerchantOrderError(ordersQuery.error, t)}
+          retryLabel={t("common.retry")}
           onRetry={ordersQuery.refetch}
         />
       ) : (
@@ -82,7 +82,9 @@ export default function MerchantOrdersPage({
           {ordersQuery.error ? (
             <div className="px-4 pt-4">
               <QueryError
-                error={ordersQuery.error}
+                title={t("common.loadError")}
+                description={describeMerchantOrderError(ordersQuery.error, t)}
+                retryLabel={t("common.retry")}
                 onRetry={ordersQuery.refetch}
               />
             </div>

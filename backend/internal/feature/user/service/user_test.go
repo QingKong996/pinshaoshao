@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"testing"
 
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/user/apperr"
 	"pinshaoshao/internal/feature/user/mocks"
 	"pinshaoshao/internal/feature/user/model"
@@ -41,11 +40,8 @@ func newTestUserService(t *testing.T) (*userservice.UserService, *mocks.MockUser
 
 type noopTransactor struct{}
 
-func (noopTransactor) WithinTx(
-	ctx context.Context,
-	fn func(context.Context, database.DBTX) error,
-) error {
-	return fn(ctx, nil)
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 func requireErrorIs(t *testing.T, err, target error) {
@@ -168,8 +164,8 @@ func TestLogin(t *testing.T) {
 
 		var sessionTokenHash []byte
 		userRepository.EXPECT().
-			CreateSession(ctx, nil, user, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, _ *model.User, tokenHash []byte) error {
+			CreateSession(ctx, user, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ *model.User, tokenHash []byte) error {
 				sessionTokenHash = tokenHash
 				return nil
 			})
@@ -250,15 +246,15 @@ func TestRegister(t *testing.T) {
 		var sessionTokenHash []byte
 
 		userRepository.EXPECT().
-			CreateUser(ctx, nil, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, user *model.User) error {
+			CreateUser(ctx, gomock.Any()).
+			DoAndReturn(func(_ context.Context, user *model.User) error {
 				storedUser = user
 				user.ID = 1
 				return nil
 			})
 		userRepository.EXPECT().
-			CreateSession(ctx, nil, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, _ *model.User, tokenHash []byte) error {
+			CreateSession(ctx, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ *model.User, tokenHash []byte) error {
 				sessionTokenHash = tokenHash
 				return nil
 			})
@@ -296,7 +292,7 @@ func TestRegister(t *testing.T) {
 		userService, userRepository := newTestUserService(t)
 
 		userRepository.EXPECT().
-			CreateUser(ctx, nil, gomock.Any()).
+			CreateUser(ctx, gomock.Any()).
 			Return(fmt.Errorf("user repository: %w", apperr.ErrUsernameTaken))
 
 		_, err := userService.Register(ctx, userservice.RegisterUserInput{

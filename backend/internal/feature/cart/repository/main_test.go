@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	cartmodel "pinshaoshao/internal/feature/cart/model"
 	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
@@ -21,7 +22,6 @@ import (
 	usermodel "pinshaoshao/internal/feature/user/model"
 	userrepository "pinshaoshao/internal/feature/user/repository"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -105,16 +105,11 @@ func insertUser(t *testing.T, username string) *usermodel.User {
 		PasswordHash: "test-password-hash",
 	}
 	userRepo := userrepository.NewUserRepository(testPool)
-	if err := userRepo.CreateUser(
-		context.Background(),
-		testPool,
-		user,
-	); err != nil {
+	if err := userRepo.CreateUser(context.Background(), user); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 	if err := userRepo.CreateSession(
 		context.Background(),
-		testPool,
 		user,
 		[]byte("test-session-"+username),
 	); err != nil {
@@ -133,10 +128,10 @@ func insertCatalogSKU(t *testing.T, status productmodel.ProductStatus, enabled b
 		Email:        "shop01@example.com",
 	}
 	shopRepo := shoprepository.NewShopRepository(testPool)
-	if err := shopRepo.CreateShop(ctx, testPool, shop); err != nil {
+	if err := shopRepo.CreateShop(ctx, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
 	}
-	if err := shopRepo.CreateSession(ctx, testPool, shop, []byte("test-shop-session")); err != nil {
+	if err := shopRepo.CreateSession(ctx, shop, []byte("test-shop-session")); err != nil {
 		t.Fatalf("create shop session: %v", err)
 	}
 
@@ -157,11 +152,11 @@ func insertCatalogSKU(t *testing.T, status productmodel.ProductStatus, enabled b
 		PriceCents: 1999,
 		IsEnabled:  enabled,
 	}
-	if err := pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := skuRepository.CreateProductSKU(ctx, tx, sku); err != nil {
+	if err := database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := skuRepository.CreateProductSKU(ctx, sku); err != nil {
 			return err
 		}
-		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, tx, sku.ID)
+		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, sku.ID)
 	}); err != nil {
 		t.Fatalf("create sku: %v", err)
 	}

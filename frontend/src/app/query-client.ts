@@ -19,3 +19,7 @@ export const queryClient = new QueryClient({
     },
   },
 })
+
+export function clearSessionCache() {
+  queryClient.clear()
+}

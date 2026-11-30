@@ -21,13 +21,11 @@ import {
 import { ShipmentTracking } from "./shipment-tracking"
 
 export function ShipmentDetailPage({
-  token,
   shipmentNo,
   scope,
   backTo,
   backLabel,
 }: {
-  token: string
   shipmentNo: string
   scope: "buyer" | "merchant"
   backTo: string
@@ -36,16 +34,8 @@ export function ShipmentDetailPage({
   const { t } = useTranslation("logistics")
   useDocumentTitle(t("documentTitle.detail"))
   const navigate = useNavigate()
-  const buyerQuery = useBuyerShipment(
-    token,
-    shipmentNo,
-    scope === "buyer",
-  )
-  const merchantQuery = useMerchantShipment(
-    token,
-    shipmentNo,
-    scope === "merchant",
-  )
+  const buyerQuery = useBuyerShipment(shipmentNo, scope === "buyer")
+  const merchantQuery = useMerchantShipment(shipmentNo, scope === "merchant")
   const shipmentQuery =
     scope === "buyer" ? buyerQuery : merchantQuery
 

@@ -8,6 +8,7 @@ import (
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/mock/logistics/model"
+	"pinshaoshao/internal/mock/webhookstore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,15 +20,27 @@ carrier, status::text, item_summary, sender_name, sender_phone, sender_address,
 receiver_name, receiver_phone, receiver_address, origin_city, destination_city,
 notify_url, current_location, dispatched_at, picked_up_at, delivered_at, created_at, updated_at`
 
+func NewNotificationRepository(pool *pgxpool.Pool) *webhookstore.Repository {
+	return webhookstore.NewRepository(pool, webhookstore.Schema{
+		Table:           "mock_logistics_notifications",
+		StatusEnum:      "mock_logistics_notification_status",
+		ParentIDColumn:  "shipment_id",
+		ParentTable:     "mock_shipments",
+		ParentKeyColumn: "shipment_no",
+		ErrNotFound:     model.ErrNotificationNotFound,
+		ErrNotRetryable: model.ErrNotificationNotRetryable,
+	})
+}
+
 type ShipmentRepository struct {
 	pool                    *pgxpool.Pool
-	notifications           *NotificationRepository
+	notifications           *webhookstore.Repository
 	maxNotificationAttempts int
 }
 
 func NewShipmentRepository(
 	pool *pgxpool.Pool,
-	notifications *NotificationRepository,
+	notifications *webhookstore.Repository,
 	maxNotificationAttempts int,
 ) *ShipmentRepository {
 	if maxNotificationAttempts < 1 {
@@ -169,7 +182,7 @@ func (r *ShipmentRepository) Transition(
 	shipmentNo string,
 	action model.Action,
 	now time.Time,
-	details model.EventDetails,
+	detailsFor func(model.Shipment, model.Status) model.EventDetails,
 ) (*model.Shipment, error) {
 	var result *model.Shipment
 
@@ -201,6 +214,7 @@ func (r *ShipmentRepository) Transition(
 		if err != nil {
 			return err
 		}
+		details := detailsFor(*shipment, transition.Status)
 		shipment.CurrentLocation = details.Location
 		if err := updateShipment(ctx, tx, shipment); err != nil {
 			return err

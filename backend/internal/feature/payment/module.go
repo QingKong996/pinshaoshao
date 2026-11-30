@@ -92,7 +92,7 @@ type Module struct {
 	paymentController      *paymentcontroller.PaymentController
 	opsController          *paymentcontroller.OperationsController
 	webhookHandler         *paymentcontroller.WebhookHandler
-	cancellationService    *paymentservice.PaymentCancellationService
+	paymentService         *paymentservice.PaymentService
 	reconcileWorker        *paymentservice.ReconciliationWorker
 	refundWorker           *paymentservice.RefundWorker
 	closeHandler           outbox.Handler
@@ -144,16 +144,16 @@ func NewModule(
 	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
 	operationsService := paymentservice.NewOperationsService(paymentRepository)
 	return &Module{
-		paymentController: paymentcontroller.NewPaymentController(paymentService.PaymentSessionService),
+		paymentController: paymentcontroller.NewPaymentController(paymentService),
 		opsController:     paymentcontroller.NewOperationsController(operationsService),
 		webhookHandler: paymentcontroller.NewWebhookHandler(
-			paymentService.PaymentSettlementService,
+			paymentService,
 			config.WebhookSecret,
 			config.WebhookTolerance,
 		),
-		cancellationService: paymentService.PaymentCancellationService,
+		paymentService: paymentService,
 		reconcileWorker: paymentservice.NewReconciliationWorker(
-			paymentService.PaymentReconciliationService,
+			paymentService,
 			config.ReconciliationInterval,
 			config.ReconciliationBatch,
 		),
@@ -169,15 +169,15 @@ func NewModule(
 }
 
 func (m *Module) PaymentCloser() cancelport.PaymentCloser {
-	return m.cancellationService
+	return m.paymentService
 }
 
 func (m *Module) PaymentProviderCloser() cancelport.PaymentProviderCloser {
-	return m.cancellationService
+	return m.paymentService
 }
 
 func (m *Module) SetOrderLifecycle(lifecycle paymentservice.OrderLifecycle) {
-	m.cancellationService.SetOrderLifecycle(lifecycle)
+	m.paymentService.SetOrderLifecycle(lifecycle)
 }
 
 func (m *Module) StartBackgroundWorkers(ctx context.Context) {

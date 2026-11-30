@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/inventory/mocks"
 	"pinshaoshao/internal/feature/inventory/model"
@@ -23,11 +23,8 @@ func newTestInventoryService(t *testing.T) (*service.InventoryService, *mocks.Mo
 
 type noopTransactor struct{}
 
-func (noopTransactor) WithinTx(
-	ctx context.Context,
-	fn func(context.Context, database.DBTX) error,
-) error {
-	return fn(ctx, nil)
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 func TestListInventory(t *testing.T) {
@@ -68,24 +65,21 @@ func TestUpdateInventory(t *testing.T) {
 	t.Run("updates the total stock", func(t *testing.T) {
 		inventoryService, repository := newTestInventoryService(t)
 		lockedItem := &model.InventoryItem{SKUID: 5, TotalStock: 10, FrozenStock: 2, Version: 3}
-		item := &model.InventoryItem{SKUID: 5, TotalStock: 12, FrozenStock: 2, Version: 4}
+		updatedAt := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 		repository.EXPECT().
-			LockInventoryItem(ctx, nil, 1, 5).
+			LockInventoryItem(ctx, 1, 5).
 			Return(lockedItem, nil)
 		repository.EXPECT().
-			UpdateInventoryTotalStock(ctx, nil, 5, 12).
-			Return(nil)
-		repository.EXPECT().
-			GetInventoryItem(ctx, nil, 1, 5).
-			Return(item, nil)
+			UpdateInventoryTotalStock(ctx, 5, 12).
+			Return(int64(4), updatedAt, nil)
 
 		got, err := inventoryService.Update(ctx, 1, 5, service.UpdateInventoryInput{TotalStock: 12, Version: 3})
 		if err != nil {
 			t.Fatalf("update inventory: %v", err)
 		}
-		if got != item {
-			t.Fatalf("inventory item = %+v, want %+v", got, item)
+		if got.TotalStock != 12 || got.Version != 4 || !got.UpdatedAt.Equal(updatedAt) {
+			t.Fatalf("inventory item = %+v, want total=12 version=4", got)
 		}
 	})
 

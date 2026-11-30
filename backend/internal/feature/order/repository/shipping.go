@@ -19,17 +19,16 @@ func (r *OrderRepository) GetShippingTarget(
 	shopID int,
 	subOrderID int,
 ) (*ordermodel.ShipmentTarget, error) {
-	return loadShippingTarget(ctx, r.pool, shopID, subOrderID, false)
+	return loadShippingTarget(ctx, database.Conn(ctx, r.pool), shopID, subOrderID, false)
 }
 
 func (r *OrderRepository) LoadShippingTarget(
 	ctx context.Context,
-	db database.DBTX,
 	shopID int,
 	subOrderID int,
 	forUpdate bool,
 ) (*ordermodel.ShipmentTarget, error) {
-	return loadShippingTarget(ctx, db, shopID, subOrderID, forUpdate)
+	return loadShippingTarget(ctx, database.Conn(ctx, r.pool), shopID, subOrderID, forUpdate)
 }
 
 func loadShippingTarget(
@@ -114,9 +113,9 @@ ORDER BY id`
 	return items, nil
 }
 
-func (r *OrderRepository) LockOrder(ctx context.Context, db database.DBTX, orderID int) error {
+func (r *OrderRepository) LockOrder(ctx context.Context, orderID int) error {
 	var id int
-	if err := db.QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
+	if err := database.Conn(ctx, r.pool).QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrOrderNotFound
 		}
@@ -127,11 +126,10 @@ func (r *OrderRepository) LockOrder(ctx context.Context, db database.DBTX, order
 
 func (r *OrderRepository) MarkSubOrderShipped(
 	ctx context.Context,
-	db database.DBTX,
 	subOrderID int,
 	shippedAt time.Time,
 ) error {
-	tag, err := db.Exec(ctx, `UPDATE sub_orders
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, `UPDATE sub_orders
 SET status = 'shipped', updated_at = $2
 WHERE id = $1 AND status = 'awaiting_shipment'`, subOrderID, shippedAt.UTC())
 	if err != nil {
@@ -145,11 +143,10 @@ WHERE id = $1 AND status = 'awaiting_shipment'`, subOrderID, shippedAt.UTC())
 
 func (r *OrderRepository) MarkSubOrderCompleted(
 	ctx context.Context,
-	db database.DBTX,
 	subOrderID int,
 	deliveredAt time.Time,
 ) error {
-	tag, err := db.Exec(ctx, `UPDATE sub_orders
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, `UPDATE sub_orders
 SET status = 'completed', updated_at = $2
 WHERE id = $1 AND status = 'shipped'`, subOrderID, deliveredAt.UTC())
 	if err != nil {
@@ -163,7 +160,6 @@ WHERE id = $1 AND status = 'shipped'`, subOrderID, deliveredAt.UTC())
 
 func (r *OrderRepository) LoadSubOrderStatusCounts(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) (ordermodel.SubOrderStatusCounts, error) {
 	const query = `SELECT COUNT(*),
@@ -176,7 +172,7 @@ FROM sub_orders
 WHERE order_id = $1`
 
 	var counts ordermodel.SubOrderStatusCounts
-	if err := db.QueryRow(ctx, query, orderID).Scan(
+	if err := database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID).Scan(
 		&counts.Total,
 		&counts.Pending,
 		&counts.Awaiting,
@@ -191,11 +187,10 @@ WHERE order_id = $1`
 
 func (r *OrderRepository) SetOrderStatus(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	status ordermodel.OrderStatus,
 ) error {
-	if _, err := db.Exec(
+	if _, err := database.Conn(ctx, r.pool).Exec(
 		ctx,
 		`UPDATE orders SET status = $2::order_status, updated_at = now() WHERE id = $1`,
 		orderID,

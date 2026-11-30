@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"pinshaoshao/internal/feature/user/dto"
 	"pinshaoshao/internal/feature/user/model"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -70,7 +70,7 @@ func requireError(t *testing.T, rec *httptest.ResponseRecorder, want error) {
 func decodeError(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 
-	var body dto.ErrorResponse
+	var body httpx.ErrorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode error response: %v", err)
 	}
@@ -80,7 +80,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) string {
 func requireToken(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 
-	var body dto.TokenResponse
+	var body httpx.TokenResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode token response: %v", err)
 	}

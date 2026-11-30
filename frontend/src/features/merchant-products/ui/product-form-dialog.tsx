@@ -38,7 +38,6 @@ import {
 import { FormDialog } from "./form-dialog"
 
 export type ProductFormDialogProps = {
-  token: string
   onCatalogChanged: CatalogChanged
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -47,7 +46,6 @@ export type ProductFormDialogProps = {
 }
 
 export function ProductFormDialog({
-  token,
   onCatalogChanged,
   open,
   onOpenChange,
@@ -55,8 +53,8 @@ export function ProductFormDialog({
   categories,
 }: ProductFormDialogProps) {
   const { t } = useTranslation("console")
-  const createProductMutation = useCreateProduct(token, onCatalogChanged)
-  const updateProductMutation = useUpdateProduct(token, onCatalogChanged)
+  const createProductMutation = useCreateProduct(onCatalogChanged)
+  const updateProductMutation = useUpdateProduct(onCatalogChanged)
   const saveError = product
     ? updateProductMutation.error
     : createProductMutation.error

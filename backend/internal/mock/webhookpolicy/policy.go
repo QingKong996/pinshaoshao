@@ -8,6 +8,28 @@ import (
 	"strings"
 )
 
+// DenyAll rejects every callback URL.
+type DenyAll struct{}
+
+func (DenyAll) Allows(string) bool {
+	return false
+}
+
+// ValidateCallbackURL checks that value is an absolute http(s) URL without userinfo or fragment.
+func ValidateCallbackURL(value string, maxLen int, required bool) bool {
+	if value == "" {
+		return !required
+	}
+	if maxLen > 0 && len(value) > maxLen {
+		return false
+	}
+	parsed, err := url.ParseRequestURI(value)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
+		return false
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
+}
+
 // Allowlist accepts exact callback URLs after normalizing scheme, host, port, and path.
 type Allowlist struct {
 	urls map[string]struct{}

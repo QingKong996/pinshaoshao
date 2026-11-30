@@ -60,7 +60,6 @@ const updateMutation = {
 function renderPage() {
   return renderWithProviders(
     <MerchantConsoleCategoriesPage
-      token="token"
       onCatalogChanged={() => Promise.resolve()}
     />,
   )

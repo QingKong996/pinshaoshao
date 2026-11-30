@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
 import { HttpResponse, http } from "msw"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   useMerchantOrder,
   useMerchantOrders,
@@ -13,6 +13,7 @@ import type {
   MerchantOrderListResult,
   MerchantOrderReceiver,
 } from "@/features/merchant-orders/types"
+import { registerTokenProvider } from "@/shared/api/client"
 import { createTestQueryClient } from "@/test/render"
 import { server } from "@/test/server"
 
@@ -64,6 +65,16 @@ const receiver: MerchantOrderReceiver = {
 }
 
 describe("merchant order queries", () => {
+  let unregisterToken: (() => void) | undefined
+
+  beforeEach(() => {
+    unregisterToken = registerTokenProvider("merchant", () => "merchant-token")
+  })
+
+  afterEach(() => {
+    unregisterToken?.()
+  })
+
   it("loads the authenticated order list with filters", async () => {
     let search: Record<string, string> = {}
     let authorization: string | null = null
@@ -88,7 +99,7 @@ describe("merchant order queries", () => {
 
     const orders = renderHook(
       () =>
-        useMerchantOrders("merchant-token", {
+        useMerchantOrders({
           page: 2,
           page_size: 5,
           status: "shipped",
@@ -127,7 +138,7 @@ describe("merchant order queries", () => {
       )
     }
 
-    const order = renderHook(() => useMerchantOrder("merchant-token", 4), {
+    const order = renderHook(() => useMerchantOrder(4), {
       wrapper: Wrapper,
     })
 
@@ -157,10 +168,9 @@ describe("merchant order queries", () => {
       )
     }
 
-    const result = renderHook(
-      () => useMerchantOrderReceiver("merchant-token", 4),
-      { wrapper: Wrapper },
-    )
+    const result = renderHook(() => useMerchantOrderReceiver(4), {
+      wrapper: Wrapper,
+    })
 
     await waitFor(() => {
       expect(result.result.current.isSuccess).toBe(true)

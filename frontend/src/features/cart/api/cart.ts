@@ -1,37 +1,24 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { buyerApiClient } from "@/shared/api/client"
 import type { AddCartItemInput, CartItem } from "../types"
 
-export async function listCart(token: string) {
-  const { data } = await apiClient.get<CartItem[]>("/cart", authorized(token))
+export async function listCart() {
+  const { data } = await buyerApiClient.get<CartItem[]>("/cart")
   return data
 }
 
-export async function addCartItem(
-  token: string,
-  input: AddCartItemInput,
-) {
-  const { data } = await apiClient.post<CartItem>(
-    "/cart/items",
-    input,
-    authorized(token),
-  )
+export async function addCartItem(input: AddCartItemInput) {
+  const { data } = await buyerApiClient.post<CartItem>("/cart/items", input)
   return data
 }
 
-export async function updateCartItemQuantity(
-  token: string,
-  itemID: number,
-  quantity: number,
-) {
-  const { data } = await apiClient.patch<CartItem>(
+export async function updateCartItemQuantity(itemID: number, quantity: number) {
+  const { data } = await buyerApiClient.patch<CartItem>(
     `/cart/items/${itemID}`,
     { quantity },
-    authorized(token),
   )
   return data
 }
 
-export async function removeCartItem(token: string, itemID: number) {
-  await apiClient.delete(`/cart/items/${itemID}`, authorized(token))
+export async function removeCartItem(itemID: number) {
+  await buyerApiClient.delete(`/cart/items/${itemID}`)
 }

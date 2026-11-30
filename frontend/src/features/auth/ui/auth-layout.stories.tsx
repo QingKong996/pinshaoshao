@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { Link } from "react-router"
 import { AuthLayout } from "./auth-layout"
-import { MerchantSignInForm } from "./merchant-sign-in-form"
 import { MerchantSignUpForm } from "./merchant-sign-up-form"
-import { SignInForm } from "./sign-in-form"
+import { MerchantSignInForm, SignInForm } from "./sign-in-form"
 import { SignUpForm } from "./sign-up-form"
 
 const meta = {

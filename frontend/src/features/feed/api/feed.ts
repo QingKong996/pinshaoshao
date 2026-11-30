@@ -1,21 +1,18 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { buyerApiClient } from "@/shared/api/client"
 import type { FeedListResponse, ProductDetail } from "../types"
 
 const FEED_PAGE_SIZE = 20
 
-export async function listFeed(token: string, page: number) {
-  const { data } = await apiClient.get<FeedListResponse>("/feed", {
-    ...authorized(token),
+export async function listFeed(page: number) {
+  const { data } = await buyerApiClient.get<FeedListResponse>("/feed", {
     params: { page, page_size: FEED_PAGE_SIZE },
   })
   return data
 }
 
-export async function getProductDetail(token: string, productID: number) {
-  const { data } = await apiClient.get<ProductDetail>(
+export async function getProductDetail(productID: number) {
+  const { data } = await buyerApiClient.get<ProductDetail>(
     `/products/${productID}`,
-    authorized(token),
   )
   return data
 }

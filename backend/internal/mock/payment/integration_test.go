@@ -19,6 +19,8 @@ import (
 	"pinshaoshao/internal/mock/payment/model"
 	mockpayrepository "pinshaoshao/internal/mock/payment/repository"
 	mockpayservice "pinshaoshao/internal/mock/payment/service"
+	"pinshaoshao/internal/mock/webhookdelivery"
+	"pinshaoshao/internal/mock/webhookstore"
 	"pinshaoshao/internal/webhooksig"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -109,20 +111,23 @@ func newRefundService() *mockpayservice.RefundService {
 	return mockpayservice.NewRefundService(repository)
 }
 
-func newTestServices() (*mockpayservice.PaymentService, *mockpayservice.NotificationService, *mockpayrepository.NotificationRepository) {
+func newTestServices() (*mockpayservice.PaymentService, *webhookdelivery.Service, *webhookstore.Repository) {
 	notificationRepository := mockpayrepository.NewNotificationRepository(testPool)
 	paymentRepository := mockpayrepository.NewPaymentRepository(testPool, notificationRepository, 3)
 	paymentService := mockpayservice.NewPaymentService(
 		paymentRepository,
 		integrationAllowAllNotifyURLs{},
 	)
-	notificationService := mockpayservice.NewNotificationService(
+	notificationService := webhookdelivery.New(
 		notificationRepository,
-		mockpayservice.NotificationConfig{
-			Signer:      webhooksig.NewSigner(testSigningKey),
-			Policy:      integrationAllowAllNotifyURLs{},
-			RetryDelays: []time.Duration{time.Second},
-			BatchSize:   10,
+		webhookdelivery.Config{
+			Signer:        webhooksig.NewSigner(testSigningKey),
+			Policy:        integrationAllowAllNotifyURLs{},
+			RetryDelays:   []time.Duration{time.Second},
+			BatchSize:     10,
+			UserAgent:     "pinshaoshao-mockpayment/1.0",
+			HeaderPrefix:  "X-MockPay",
+			FailureLogMsg: "mock payment webhook delivery failed",
 		},
 	)
 	return paymentService, notificationService, notificationRepository
@@ -214,11 +219,11 @@ func TestMockPaymentFlow(t *testing.T) {
 		t.Fatalf("callback attempt = %q, want 1", callback.attempt)
 	}
 
-	notifications, err := notificationRepository.ListByPaymentNo(context.Background(), payment.PaymentNo)
+	notifications, err := notificationRepository.ListByParentKey(context.Background(), payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list notifications: %v", err)
 	}
-	if len(notifications) != 1 || notifications[0].Status != model.NotificationStatusSucceeded {
+	if len(notifications) != 1 || notifications[0].Status != webhookstore.StatusSucceeded {
 		t.Fatalf("notifications = %+v, want one succeeded", notifications)
 	}
 	if callback.eventID != notifications[0].EventID {
@@ -512,7 +517,7 @@ func TestMockPaymentRetriesCallback(t *testing.T) {
 		t.Fatalf("first callback: %v", err)
 	}
 
-	notifications, err := notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+	notifications, err := notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list notifications: %v", err)
 	}
@@ -520,7 +525,7 @@ func TestMockPaymentRetriesCallback(t *testing.T) {
 		t.Fatalf("notification count = %d, want 1", len(notifications))
 	}
 	first := notifications[0]
-	if first.Status != model.NotificationStatusPending || first.AttemptCount != 1 || first.LastError == nil {
+	if first.Status != webhookstore.StatusPending || first.AttemptCount != 1 || first.LastError == nil {
 		t.Fatalf("first attempt = %+v, want pending with one failed attempt", first)
 	}
 
@@ -530,11 +535,11 @@ func TestMockPaymentRetriesCallback(t *testing.T) {
 		t.Fatalf("retry callback: %v", err)
 	}
 
-	notifications, err = notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+	notifications, err = notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list retried notifications: %v", err)
 	}
-	if notifications[0].Status != model.NotificationStatusSucceeded || notifications[0].AttemptCount != 2 {
+	if notifications[0].Status != webhookstore.StatusSucceeded || notifications[0].AttemptCount != 2 {
 		t.Fatalf("retried notification = %+v, want succeeded with two attempts", notifications[0])
 	}
 
@@ -552,11 +557,11 @@ WHERE id = $1`,
 	if err := notificationService.DeliverDue(ctx, 10); err != nil {
 		t.Fatalf("recover interrupted final delivery: %v", err)
 	}
-	notifications, err = notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+	notifications, err = notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list recovered notifications: %v", err)
 	}
-	if notifications[0].Status != model.NotificationStatusExhausted {
+	if notifications[0].Status != webhookstore.StatusExhausted {
 		t.Fatalf("interrupted notification = %+v, want exhausted", notifications[0])
 	}
 }
@@ -594,14 +599,14 @@ func TestMockPaymentManualCallbackRetry(t *testing.T) {
 		t.Fatalf("first callback: %v", err)
 	}
 
-	notifications, err := notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+	notifications, err := notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list notifications: %v", err)
 	}
-	if len(notifications) != 1 || notifications[0].Status != model.NotificationStatusPending {
+	if len(notifications) != 1 || notifications[0].Status != webhookstore.StatusPending {
 		t.Fatalf("notifications = %+v, want one pending", notifications)
 	}
-	if _, err := notificationRepository.Retry(ctx, payment.PaymentNo, time.Now()); !errors.Is(err, model.ErrNotificationNotRetryable) {
+	if _, err := notificationRepository.RetryByEventType(ctx, payment.PaymentNo, model.EventTypePaymentPaid, time.Now()); !errors.Is(err, model.ErrNotificationNotRetryable) {
 		t.Fatalf("retry pending notification error = %v, want not retryable", err)
 	}
 
@@ -610,21 +615,21 @@ func TestMockPaymentManualCallbackRetry(t *testing.T) {
 		if err := notificationService.DeliverDue(ctx, 10); err != nil {
 			t.Fatalf("callback attempt %d: %v", attempt, err)
 		}
-		notifications, err = notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+		notifications, err = notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 		if err != nil {
 			t.Fatalf("list notifications after attempt %d: %v", attempt, err)
 		}
 	}
-	if notifications[0].Status != model.NotificationStatusExhausted || notifications[0].AttemptCount != 3 {
+	if notifications[0].Status != webhookstore.StatusExhausted || notifications[0].AttemptCount != 3 {
 		t.Fatalf("exhausted notification = %+v, want three attempts", notifications[0])
 	}
 
 	eventID := notifications[0].EventID
-	retried, err := notificationRepository.Retry(ctx, payment.PaymentNo, time.Now())
+	retried, err := notificationRepository.RetryByEventType(ctx, payment.PaymentNo, model.EventTypePaymentPaid, time.Now())
 	if err != nil {
 		t.Fatalf("retry exhausted notification: %v", err)
 	}
-	if retried.Status != model.NotificationStatusPending ||
+	if retried.Status != webhookstore.StatusPending ||
 		retried.AttemptCount != 0 ||
 		retried.EventID != eventID {
 		t.Fatalf("retried notification = %+v, want pending attempt zero with original event id", retried)
@@ -634,11 +639,11 @@ func TestMockPaymentManualCallbackRetry(t *testing.T) {
 	if err := notificationService.DeliverDue(ctx, 10); err != nil {
 		t.Fatalf("deliver retried notification: %v", err)
 	}
-	notifications, err = notificationRepository.ListByPaymentNo(ctx, payment.PaymentNo)
+	notifications, err = notificationRepository.ListByParentKey(ctx, payment.PaymentNo)
 	if err != nil {
 		t.Fatalf("list final notification: %v", err)
 	}
-	if notifications[0].Status != model.NotificationStatusSucceeded ||
+	if notifications[0].Status != webhookstore.StatusSucceeded ||
 		notifications[0].AttemptCount != 1 ||
 		notifications[0].EventID != eventID {
 		t.Fatalf("final notification = %+v, want succeeded with original event id", notifications[0])

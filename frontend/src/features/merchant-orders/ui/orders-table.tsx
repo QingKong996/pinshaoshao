@@ -1,22 +1,10 @@
-import { useTable } from "@tanstack/react-table"
-import { cn } from "cn"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
+import { DataTable } from "@/shared/ui/data-table"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableEmptyState } from "@/shared/ui/table-empty-state"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table"
+import { TableCell, TableRow } from "@/shared/ui/table"
 import type { MerchantOrder } from "../types"
-import {
-  merchantOrderTableFeatures,
-  useMerchantOrderColumns,
-} from "./orders-table-columns"
+import { useMerchantOrderColumns } from "./orders-table-columns"
 
 export function OrdersTable({
   orders,
@@ -31,68 +19,19 @@ export function OrdersTable({
 }) {
   const { t } = useTranslation("console")
   const columns = useMerchantOrderColumns(renderRowActions)
-  const table = useTable({
-    features: merchantOrderTableFeatures,
-    columns,
-    data: orders,
-    getRowId: (row) => String(row.id),
-  })
-  const rows = table.getRowModel().rows
-  const columnCount = table.getAllLeafColumns().length
 
   return (
-    <Table>
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead
-                key={header.id}
-                className={cn(
-                  "px-4",
-                  header.column.columnDef.meta?.headerClassName,
-                )}
-              >
-                {header.isPlaceholder ? null : (
-                  <table.FlexRender header={header} />
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        ))}
-      </TableHeader>
-      <TableBody>
-        {isPending ? (
-          <OrdersTableSkeleton />
-        ) : rows.length === 0 ? (
-          <TableEmptyState
-            colSpan={columnCount}
-            title={isEmpty ? t("orders.empty.title") : undefined}
-            description={
-              isEmpty
-                ? t("orders.empty.description")
-                : t("orders.empty.filtered")
-            }
-          />
-        ) : (
-          rows.map((row) => (
-            <TableRow key={row.id}>
-              {row.getAllCells().map((cell) => (
-                <TableCell
-                  key={cell.id}
-                  className={cn(
-                    "px-4 py-3",
-                    cell.column.columnDef.meta?.cellClassName,
-                  )}
-                >
-                  <table.FlexRender cell={cell} />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))
-        )}
-      </TableBody>
-    </Table>
+    <DataTable
+      columns={columns}
+      data={orders}
+      getRowId={(row) => String(row.id)}
+      isPending={isPending}
+      skeleton={<OrdersTableSkeleton />}
+      emptyTitle={isEmpty ? t("orders.empty.title") : undefined}
+      emptyDescription={
+        isEmpty ? t("orders.empty.description") : t("orders.empty.filtered")
+      }
+    />
   )
 }
 

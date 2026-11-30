@@ -9,6 +9,7 @@ import (
 	"pinshaoshao/internal/feature/product/dto"
 	"pinshaoshao/internal/feature/product/model"
 	"pinshaoshao/internal/http/authctx"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -45,7 +46,7 @@ func (c *ProductCategoryController) List(ctx *gin.Context) {
 	categories, err := c.categoryService.List(ctx.Request.Context(), authctx.MustShopID(ctx))
 	if err != nil {
 		slog.ErrorContext(ctx.Request.Context(), "list product categories", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -77,7 +78,7 @@ func (c *ProductCategoryController) List(ctx *gin.Context) {
 func (c *ProductCategoryController) Create(ctx *gin.Context) {
 	var req dto.CreateProductCategoryRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -86,13 +87,13 @@ func (c *ProductCategoryController) Create(ctx *gin.Context) {
 	category, err := c.categoryService.Create(ctx.Request.Context(), authctx.MustShopID(ctx), req.Name)
 	if err != nil {
 		if errors.Is(err, apperr.ErrCategoryNameTaken) {
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrCategoryNameTaken.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "create product category", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -122,7 +123,7 @@ func (c *ProductCategoryController) Create(ctx *gin.Context) {
 func (c *ProductCategoryController) Update(ctx *gin.Context) {
 	categoryID, ok := pathID(ctx, "categoryID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidCategoryID.Error(),
 		})
 		return
@@ -130,7 +131,7 @@ func (c *ProductCategoryController) Update(ctx *gin.Context) {
 
 	var req dto.UpdateProductCategoryRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -140,16 +141,16 @@ func (c *ProductCategoryController) Update(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrCategoryNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrCategoryNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrCategoryNameTaken):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrCategoryNameTaken.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update product category", "category_id", categoryID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}
@@ -176,7 +177,7 @@ func (c *ProductCategoryController) Update(ctx *gin.Context) {
 func (c *ProductCategoryController) Delete(ctx *gin.Context) {
 	categoryID, ok := pathID(ctx, "categoryID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidCategoryID.Error(),
 		})
 		return
@@ -185,13 +186,13 @@ func (c *ProductCategoryController) Delete(ctx *gin.Context) {
 	err := c.categoryService.Delete(ctx.Request.Context(), authctx.MustShopID(ctx), categoryID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrCategoryNotFound) {
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrCategoryNotFound.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "delete product category", "category_id", categoryID, "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return

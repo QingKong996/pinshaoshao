@@ -163,7 +163,7 @@ func main() {
 	cartModule := cartmodule.NewModule(pool)
 	addressModule := addressmodule.NewModule(pool)
 	feedModule := feedmodule.NewModule(pool)
-	outboxWriter := outbox.NewWriter()
+	outboxWriter := outbox.NewWriter(pool)
 	orderModule := ordermodule.NewModule(
 		pool,
 		cartModule.Checkout(),

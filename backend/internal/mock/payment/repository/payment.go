@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"pinshaoshao/internal/mock/payment/model"
+	"pinshaoshao/internal/mock/webhookstore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,15 +18,27 @@ const paymentColumns = `id, payment_no::text, merchant_order_no, request_hash,
 status::text, amount_cents, currency, subject, notify_url, COALESCE(return_url, ''),
 expires_at, paid_at, closed_at, created_at, updated_at`
 
+func NewNotificationRepository(pool *pgxpool.Pool) *webhookstore.Repository {
+	return webhookstore.NewRepository(pool, webhookstore.Schema{
+		Table:           "mock_payment_notifications",
+		StatusEnum:      "mock_payment_notification_status",
+		ParentIDColumn:  "payment_id",
+		ParentTable:     "mock_payment_orders",
+		ParentKeyColumn: "payment_no",
+		ErrNotFound:     model.ErrNotificationNotFound,
+		ErrNotRetryable: model.ErrNotificationNotRetryable,
+	})
+}
+
 type PaymentRepository struct {
 	pool                    *pgxpool.Pool
-	notifications           *NotificationRepository
+	notifications           *webhookstore.Repository
 	maxNotificationAttempts int
 }
 
 func NewPaymentRepository(
 	pool *pgxpool.Pool,
-	notifications *NotificationRepository,
+	notifications *webhookstore.Repository,
 	maxNotificationAttempts int,
 ) *PaymentRepository {
 	if maxNotificationAttempts < 1 {

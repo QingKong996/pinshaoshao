@@ -6,7 +6,7 @@ import {
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { PageHeader } from "@/shared/ui/page-header"
-import { QueryError } from "./query-error"
+import { QueryError } from "@/shared/ui/query-error"
 import { StatCard } from "./stat-card"
 import { Badge } from "@/shared/ui/badge"
 import {
@@ -18,15 +18,16 @@ import {
 import { Skeleton } from "@/shared/ui/skeleton"
 import { formatPriceCents } from "@/shared/lib/format"
 import type { Dashboard } from "../types"
+import { describeDashboardError } from "../model/errors"
 import { useDashboard, useShopProfile } from "../model/queries"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 
-export default function MerchantConsoleDashboardPage({ token }: { token: string }) {
+export default function MerchantConsoleDashboardPage() {
   const { t } = useTranslation("console")
   useDocumentTitle(t("documentTitle.dashboard"))
 
-  const dashboard = useDashboard(token)
-  const shop = useShopProfile(token)
+  const dashboard = useDashboard()
+  const shop = useShopProfile()
 
   return (
     <div className="flex flex-col gap-6">
@@ -35,7 +36,12 @@ export default function MerchantConsoleDashboardPage({ token }: { token: string 
       />
 
       {dashboard.error ? (
-        <QueryError error={dashboard.error} onRetry={dashboard.refetch} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeDashboardError(dashboard.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={dashboard.refetch}
+        />
       ) : null}
 
       {dashboard.isPending ? <DashboardStatsSkeleton /> : null}
@@ -121,7 +127,12 @@ function ShopProfileCard({ shop }: { shop: ReturnType<typeof useShopProfile> }) 
           </>
         ) : null}
         {shop.error && !shop.data ? (
-          <QueryError error={shop.error} onRetry={shop.refetch} />
+          <QueryError
+            title={t("common.loadError")}
+            description={describeDashboardError(shop.error, t)}
+            retryLabel={t("common.retry")}
+            onRetry={shop.refetch}
+          />
         ) : null}
         {shop.data ? (
           <>

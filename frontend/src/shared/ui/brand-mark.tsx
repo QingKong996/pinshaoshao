@@ -1,6 +1,6 @@
 import { Link } from "react-router"
 import { BRAND } from "@/shared/config/brand"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 type BrandMarkProps = {
   className?: string

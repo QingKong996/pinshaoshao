@@ -1,9 +1,23 @@
 import { createBrowserRouter } from "react-router"
+import { AddressBookPage, AddressSignedOut } from "@/features/address"
+import {
+  MerchantSignInPage,
+  MerchantSignUpPage,
+  SignInPage,
+  SignUpPage,
+} from "@/features/auth"
+import { CartPage, CartSignedOut } from "@/features/cart"
+import { MerchantShipmentsPage } from "@/features/logistics"
+import { MerchantDashboardPage } from "@/features/merchant-dashboard"
+import { OrderListPage, OrderSignedOut } from "@/features/order"
+import {
+  BuyerSessionLayout,
+  RequireBuyerSession,
+} from "./layouts/buyer-session-layout"
 import {
   MerchantConsoleLayout,
   type MerchantConsoleRouteHandle,
 } from "./layouts/merchant-console-layout"
-import { BuyerSessionLayout } from "./layouts/buyer-session-layout"
 import { RootLayout } from "./layouts/root-layout"
 import {
   MERCHANT_CONSOLE_BASE_PATH,
@@ -13,104 +27,103 @@ import {
 import HomePage from "./pages/home"
 import MerchantHomePage from "./pages/merchant-home/merchant-home-page"
 import NotFoundPage from "./pages/not-found"
-import { CartRoute } from "./routes/cart-route"
 import { CheckoutRoute } from "./routes/checkout-route"
-import { AddressesRoute } from "./routes/addresses-route"
 import { MerchantCategoriesRoute } from "./routes/merchant-categories-route"
-import { MerchantDashboardRoute } from "./routes/merchant-dashboard-route"
 import { MerchantInventoryRoute } from "./routes/merchant-inventory-route"
 import { MerchantOrderDetailRoute } from "./routes/merchant-order-detail-route"
 import { MerchantOrdersRoute } from "./routes/merchant-orders-route"
 import { MerchantProductDetailRoute } from "./routes/merchant-product-detail-route"
 import { MerchantProductsRoute } from "./routes/merchant-products-route"
 import { MerchantShipmentDetailRoute } from "./routes/merchant-shipment-detail-route"
-import { MerchantShipmentsRoute } from "./routes/merchant-shipments-route"
+import {
+  MockLogisticsDetailPage,
+  MockLogisticsLayoutRoute,
+  MockLogisticsPage,
+  MockLogisticsProtected,
+  MockLogisticsSignInPage,
+  MockPaymentDetailPage,
+  MockPaymentLayoutRoute,
+  MockPaymentPage,
+  MockPaymentProtected,
+  MockPaymentSignInPage,
+} from "./routes/mock-routes"
 import { OrderDetailRoute } from "./routes/order-detail-route"
-import { OrdersRoute } from "./routes/orders-route"
 import { ProductDetailRoute } from "./routes/product-detail-route"
 import { ShipmentDetailRoute } from "./routes/shipment-detail-route"
-import {
-  SignInPage,
-  SignUpPage,
-  MerchantSignInPage,
-  MerchantSignUpPage,
-} from "@/features/auth"
-import {
-  MOCK_PAYMENT_ROUTE_PATHS,
-  MockPaymentDetailPage,
-  MockPaymentPage,
-  MockPaymentSignInPage,
-  mockPaymentAuth,
-} from "@/mock/payment"
-import {
-  MOCK_LOGISTICS_ROUTE_PATHS,
-  MockLogisticsDetailPage,
-  MockLogisticsPage,
-  MockLogisticsSignInPage,
-  mockLogisticsAuth,
-} from "@/mock/logistics"
-
-const { RequireMockAuth: RequireMockPaymentAuth } = mockPaymentAuth
-const { RequireMockAuth: RequireMockLogisticsAuth } = mockLogisticsAuth
 
 export const router = createBrowserRouter([
   {
     element: <RootLayout />,
     children: [
-      { path: "/", element: <HomePage /> },
       { path: "/signin", element: <SignInPage /> },
       { path: "/signup", element: <SignUpPage /> },
       {
         element: <BuyerSessionLayout />,
         children: [
-          { path: "/cart", element: <CartRoute /> },
-          { path: "/addresses", element: <AddressesRoute /> },
+          { path: "/", element: <HomePage /> },
+          {
+            path: "/cart",
+            element: (
+              <RequireBuyerSession fallback={<CartSignedOut />}>
+                <CartPage />
+              </RequireBuyerSession>
+            ),
+          },
+          {
+            path: "/addresses",
+            element: (
+              <RequireBuyerSession fallback={<AddressSignedOut />}>
+                <AddressBookPage />
+              </RequireBuyerSession>
+            ),
+          },
           { path: "/checkout", element: <CheckoutRoute /> },
           { path: "/products/:productID", element: <ProductDetailRoute /> },
-          { path: "/orders", element: <OrdersRoute /> },
+          {
+            path: "/orders",
+            element: (
+              <RequireBuyerSession fallback={<OrderSignedOut />}>
+                <OrderListPage />
+              </RequireBuyerSession>
+            ),
+          },
           { path: "/orders/:orderID", element: <OrderDetailRoute /> },
           { path: "/shipments/:shipmentNo", element: <ShipmentDetailRoute /> },
         ],
       },
       {
-        path: MOCK_PAYMENT_ROUTE_PATHS.signIn,
-        element: <MockPaymentSignInPage />,
+        path: "/mockpay",
+        element: <MockPaymentLayoutRoute />,
+        children: [
+          { path: "signin", element: <MockPaymentSignInPage /> },
+          {
+            element: <MockPaymentProtected />,
+            children: [
+              { index: true, element: <MockPaymentPage /> },
+              {
+                path: "payments/:paymentNo",
+                element: <MockPaymentDetailPage />,
+              },
+            ],
+          },
+        ],
       },
       {
-        path: MOCK_PAYMENT_ROUTE_PATHS.list,
-        element: (
-          <RequireMockPaymentAuth>
-            <MockPaymentPage />
-          </RequireMockPaymentAuth>
-        ),
-      },
-      {
-        path: MOCK_PAYMENT_ROUTE_PATHS.detail,
-        element: (
-          <RequireMockPaymentAuth>
-            <MockPaymentDetailPage />
-          </RequireMockPaymentAuth>
-        ),
-      },
-      {
-        path: MOCK_LOGISTICS_ROUTE_PATHS.signIn,
-        element: <MockLogisticsSignInPage />,
-      },
-      {
-        path: MOCK_LOGISTICS_ROUTE_PATHS.list,
-        element: (
-          <RequireMockLogisticsAuth>
-            <MockLogisticsPage />
-          </RequireMockLogisticsAuth>
-        ),
-      },
-      {
-        path: MOCK_LOGISTICS_ROUTE_PATHS.detail,
-        element: (
-          <RequireMockLogisticsAuth>
-            <MockLogisticsDetailPage />
-          </RequireMockLogisticsAuth>
-        ),
+        path: "/mocklogistics",
+        element: <MockLogisticsLayoutRoute />,
+        children: [
+          { path: "signin", element: <MockLogisticsSignInPage /> },
+          {
+            element: <MockLogisticsProtected />,
+            children: [
+              { index: true, element: <MockLogisticsPage /> },
+              {
+                path: "shipments/:shipmentNo",
+                element: <MockLogisticsDetailPage />,
+              },
+            ],
+          },
+        ],
       },
       {
         path: "/merchant/signin",
@@ -129,7 +142,7 @@ export const router = createBrowserRouter([
         children: [
           {
             path: MERCHANT_CONSOLE_PATHS.dashboard,
-            element: <MerchantDashboardRoute />,
+            element: <MerchantDashboardPage />,
             handle: {
               breadcrumbs: [
                 {
@@ -161,7 +174,6 @@ export const router = createBrowserRouter([
                   labelKey: "console:nav.orders",
                 },
                 {
-                  to: MERCHANT_CONSOLE_PATHS.orders,
                   labelKey: "console:nav.orderDetail",
                 },
               ],
@@ -169,7 +181,7 @@ export const router = createBrowserRouter([
           },
           {
             path: MERCHANT_CONSOLE_PATHS.logistics,
-            element: <MerchantShipmentsRoute />,
+            element: <MerchantShipmentsPage />,
             handle: {
               breadcrumbs: [
                 {
@@ -189,7 +201,6 @@ export const router = createBrowserRouter([
                   labelKey: "console:nav.logistics",
                 },
                 {
-                  to: MERCHANT_CONSOLE_PATHS.logistics,
                   labelKey: "console:nav.shipmentDetail",
                 },
               ],
@@ -238,17 +249,6 @@ export const router = createBrowserRouter([
                 {
                   to: MERCHANT_CONSOLE_PATHS.inventory,
                   labelKey: "console:nav.inventory",
-                },
-              ],
-            } satisfies MerchantConsoleRouteHandle,
-          },
-          {
-            path: MERCHANT_CONSOLE_PATHS.shop,
-            handle: {
-              breadcrumbs: [
-                {
-                  to: MERCHANT_CONSOLE_PATHS.shop,
-                  labelKey: "console:nav.shop",
                 },
               ],
             } satisfies MerchantConsoleRouteHandle,

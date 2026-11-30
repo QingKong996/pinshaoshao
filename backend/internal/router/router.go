@@ -9,14 +9,8 @@ type Module interface {
 	Register(r *gin.Engine, authMiddleware gin.HandlerFunc)
 }
 
-// OrderModule registers both buyer and merchant order routes.
-type OrderModule interface {
-	Module
-	RegisterMerchant(r *gin.Engine, authMiddleware gin.HandlerFunc)
-}
-
-// LogisticsModule registers buyer and merchant shipment routes.
-type LogisticsModule interface {
+// MerchantModule registers both buyer and merchant routes.
+type MerchantModule interface {
 	Module
 	RegisterMerchant(r *gin.Engine, authMiddleware gin.HandlerFunc)
 }
@@ -30,9 +24,9 @@ type Modules struct {
 	Cart              Module
 	Address           Module
 	Feed              Module
-	Order             OrderModule
+	Order             MerchantModule
 	Payment           Module
-	Logistics         LogisticsModule
+	Logistics         MerchantModule
 	MockPayment       Module
 	MockLogistics     Module
 	UserAuth          gin.HandlerFunc
@@ -51,7 +45,8 @@ var publicAPIRoutes = map[string]struct{}{
 }
 
 var webhookAPIRoutes = map[string]struct{}{
-	"POST /api/v1/payment/webhook": {},
+	"POST /api/v1/payment/webhook":   {},
+	"POST /api/v1/logistics/webhook": {},
 }
 
 // IsPublicAPI reports whether an API route handles unauthenticated traffic.

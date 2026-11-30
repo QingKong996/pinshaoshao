@@ -1,14 +1,12 @@
-import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { MockShell } from "@/shared/ui/mock-shell"
+import { Outlet } from "react-router"
+import { MockShell } from "@/mock/shared/mock-shell"
 import { mockLogisticsAuth } from "../model/auth"
 import { MOCK_LOGISTICS_ROUTE_PATHS } from "../model/paths"
 
-const { useMockAuth } = mockLogisticsAuth
-
-export function MockLogisticsShell({ children }: { children: ReactNode }) {
+function MockLogisticsShellLayout() {
   const { t } = useTranslation("mocklogistics")
-  const { session, signOut } = useMockAuth()
+  const { session, signOut } = mockLogisticsAuth.useMockAuth()
 
   return (
     <MockShell
@@ -21,7 +19,21 @@ export function MockLogisticsShell({ children }: { children: ReactNode }) {
       signOut={() => void signOut()}
       signOutLabel={t("auth.signOut")}
     >
-      {children}
+      <Outlet />
     </MockShell>
   )
 }
+
+export function MockLogisticsLayout({
+  onSessionChange,
+}: {
+  onSessionChange?: () => void
+}) {
+  return (
+    <mockLogisticsAuth.Provider onSessionChange={onSessionChange}>
+      <MockLogisticsShellLayout />
+    </mockLogisticsAuth.Provider>
+  )
+}
+
+export const MockLogisticsProtected = mockLogisticsAuth.ProtectedOutlet

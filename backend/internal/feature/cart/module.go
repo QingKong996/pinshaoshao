@@ -1,6 +1,7 @@
 package cart
 
 import (
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/cart/checkoutport"
 	cartcontroller "pinshaoshao/internal/feature/cart/controller"
 	cartrepository "pinshaoshao/internal/feature/cart/repository"
@@ -17,7 +18,7 @@ type Module struct {
 
 func NewModule(pool *pgxpool.Pool) *Module {
 	cartRepository := cartrepository.NewCartRepository(pool)
-	cartService := cartservice.NewCartService(cartRepository)
+	cartService := cartservice.NewCartService(cartRepository, database.NewTransactor(pool))
 	return &Module{
 		controller: cartcontroller.NewCartController(cartService),
 		checkout:   cartRepository,

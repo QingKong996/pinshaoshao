@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"pinshaoshao/internal/mock/logistics/model"
+	"pinshaoshao/internal/mock/webhookpolicy"
 
 	"github.com/brianvoe/gofakeit/v7"
 	"github.com/google/uuid"
@@ -66,7 +66,7 @@ type ShipmentRepository interface {
 		shipmentNo string,
 		action model.Action,
 		now time.Time,
-		details model.EventDetails,
+		detailsFor func(model.Shipment, model.Status) model.EventDetails,
 	) (*model.Shipment, error)
 }
 
@@ -97,7 +97,7 @@ type ShipmentService struct {
 
 func NewShipmentService(repository ShipmentRepository, policy NotifyURLPolicy) *ShipmentService {
 	if policy == nil {
-		policy = denyAllNotifyURLs{}
+		policy = webhookpolicy.DenyAll{}
 	}
 	return &ShipmentService{
 		repository: repository,
@@ -161,12 +161,6 @@ func (s *ShipmentService) Create(
 	return created, isNew, nil
 }
 
-type denyAllNotifyURLs struct{}
-
-func (denyAllNotifyURLs) Allows(string) bool {
-	return false
-}
-
 func (s *ShipmentService) Get(ctx context.Context, shipmentNo string) (*model.Shipment, error) {
 	if _, err := parseShipmentNo(shipmentNo); err != nil {
 		return nil, err
@@ -228,28 +222,12 @@ func (s *ShipmentService) transition(
 		return nil, err
 	}
 
-	shipment, err := s.repository.Get(ctx, shipmentNo)
-	if err != nil {
-		return nil, fmt.Errorf("service.TransitionShipment: %w", err)
-	}
-	if action == model.ActionOutbound && shipment.IsDispatched() {
-		return shipment, nil
-	}
-	if action == model.ActionComplete && shipment.Status.IsTerminal() {
-		return shipment, nil
-	}
-
-	transition, err := shipment.Next(action)
-	if err != nil {
-		return nil, err
-	}
-	details := eventDetails(*shipment, transition.Status)
 	updated, err := s.repository.Transition(
 		ctx,
 		shipmentNo,
 		action,
 		s.now().UTC(),
-		details,
+		eventDetails,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("service.TransitionShipment: %w", err)
@@ -295,8 +273,8 @@ func normalizeCreateInput(input CreateShipmentInput) (CreateShipmentInput, strin
 	case utf8.RuneCountInString(input.DestinationCity) > maxCityLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	}
-	if err := validateCallbackURL(input.NotifyURL); err != nil {
-		return CreateShipmentInput{}, "", err
+	if !webhookpolicy.ValidateCallbackURL(input.NotifyURL, maxURLLen, true) {
+		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	}
 
 	encoded, err := json.Marshal(input)
@@ -305,20 +283,6 @@ func normalizeCreateInput(input CreateShipmentInput) (CreateShipmentInput, strin
 	}
 	sum := sha256.Sum256(encoded)
 	return input, hex.EncodeToString(sum[:]), nil
-}
-
-func validateCallbackURL(value string) error {
-	if value == "" || len(value) > maxURLLen {
-		return model.ErrInvalidShipmentInput
-	}
-	parsed, err := url.ParseRequestURI(value)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" {
-		return model.ErrInvalidShipmentInput
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return model.ErrInvalidShipmentInput
-	}
-	return nil
 }
 
 func parseShipmentNo(value string) (string, error) {

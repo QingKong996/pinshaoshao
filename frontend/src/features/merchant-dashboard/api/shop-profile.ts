@@ -1,11 +1,7 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { merchantApiClient } from "@/shared/api/client"
 import type { ShopProfile } from "../types"
 
-export async function getShopProfile(token: string) {
-  const { data } = await apiClient.get<ShopProfile>(
-    "/merchant/shop",
-    authorized(token),
-  )
+export async function getShopProfile() {
+  const { data } = await merchantApiClient.get<ShopProfile>("/merchant/shop")
   return data
 }

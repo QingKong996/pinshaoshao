@@ -13,7 +13,7 @@ import { Link } from "react-router"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import { LanguageSwitcher } from "@/shared/ui/language-switcher"
 import { buttonVariants } from "@/shared/ui/button"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 type AuthLayoutProps = {
   title: string

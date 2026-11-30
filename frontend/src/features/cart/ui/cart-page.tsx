@@ -2,21 +2,21 @@ import { useMemo, useState } from "react"
 import { ShoppingBag, Trash2 } from "lucide-react"
 import type { TFunction } from "i18next"
 import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
 import { useNavigate } from "react-router"
 import { Badge } from "@/shared/ui/badge"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
 import { Card } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { Input } from "@/shared/ui/input"
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
+import { SignedOutState } from "@/shared/ui/signed-out-state"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { formatPriceCents } from "@/shared/lib/format"
+import { formatPriceCents, formatSpecs } from "@/shared/lib/format"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import type { CartItem } from "../types"
 import {
   cartSelectionSnapshot,
-  formatCartSpecs,
   summarizeSelection,
 } from "../model/cart"
 import { describeCartError } from "../model/errors"
@@ -25,18 +25,17 @@ import {
   useUpdateCartItemQuantity,
 } from "../model/mutations"
 import { useCart } from "../model/queries"
-import { CartRemoveDialog } from "./cart-remove-dialog"
 
 const EMPTY_CART: CartItem[] = []
 
-export function CartPage({ token }: { token: string }) {
+export function CartPage() {
   const { t } = useTranslation("cart")
   useDocumentTitle(t("documentTitle"))
   const navigate = useNavigate()
 
-  const cartQuery = useCart(token)
-  const updateQuantity = useUpdateCartItemQuantity(token)
-  const removeItem = useRemoveCartItem(token)
+  const cartQuery = useCart()
+  const updateQuantity = useUpdateCartItemQuantity()
+  const removeItem = useRemoveCartItem()
   const [selection, setSelection] = useState<Set<number> | null>(null)
   const [removeTarget, setRemoveTarget] = useState<CartItem | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
@@ -209,8 +208,15 @@ export function CartPage({ token }: { token: string }) {
         </div>
       )}
 
-      <CartRemoveDialog
-        item={removeTarget}
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title={t("removeDialog.title")}
+        description={t("removeDialog.description", {
+          name: removeTarget?.product_name ?? "",
+        })}
+        cancelLabel={t("removeDialog.cancel")}
+        confirmLabel={t("removeDialog.confirm")}
+        confirmVariant="destructive"
         isPending={removeItem.isPending}
         onClose={() => setRemoveTarget(null)}
         onConfirm={() => void confirmRemove()}
@@ -221,23 +227,15 @@ export function CartPage({ token }: { token: string }) {
 
 export function CartSignedOut() {
   const { t } = useTranslation("cart")
-  useDocumentTitle(t("documentTitle"))
 
   return (
-    <Card className="items-center gap-3 px-6 py-16 text-center">
-      <ShoppingBag className="size-10 text-muted-foreground" aria-hidden />
-      <div className="space-y-1">
-        <h1 className="font-heading text-2xl font-semibold">
-          {t("signedOut.title")}
-        </h1>
-        <p className="max-w-md text-muted-foreground">
-          {t("signedOut.description")}
-        </p>
-      </div>
-      <Link to="/signin" className={buttonVariants()}>
-        {t("signedOut.action")}
-      </Link>
-    </Card>
+    <SignedOutState
+      icon={ShoppingBag}
+      documentTitle={t("documentTitle")}
+      title={t("signedOut.title")}
+      description={t("signedOut.description")}
+      actionLabel={t("signedOut.action")}
+    />
   )
 }
 
@@ -281,7 +279,7 @@ function CartItemRow({
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            {formatCartSpecs(item.sku_specs, t("item.defaultSpecs"))}
+            {formatSpecs(item.sku_specs, t("item.defaultSpecs"))}
           </p>
           <p className="text-sm">
             {t("item.snapshotPrice", {

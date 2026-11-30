@@ -1,11 +1,7 @@
 import { useMemo } from "react"
-import {
-  createColumnHelper,
-  rowSortingFeature,
-  tableFeatures,
-} from "@tanstack/react-table"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table"
 import {
   formatDateTimeSeconds,
   formatPriceRange,
@@ -15,17 +11,7 @@ import type { Product } from "../types"
 import { ProductActions } from "./product-actions"
 import { ProductStatusBadge } from "./product-status-badge"
 
-export const productTableFeatures = tableFeatures({
-  rowSortingFeature,
-  columnMeta: {} as {
-    cellClassName?: string
-    headerClassName?: string
-  },
-})
-const productColumnHelper = createColumnHelper<
-  typeof productTableFeatures,
-  Product
->()
+const productColumnHelper = createDataTableColumnHelper<Product>()
 
 export function useProductColumns({
   productHref,

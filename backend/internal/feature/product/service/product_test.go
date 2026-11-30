@@ -321,8 +321,8 @@ func TestDeleteProduct(t *testing.T) {
 	t.Run("deletes the product", func(t *testing.T) {
 		productService, productRepository, _ := newTestProductService(t)
 
-		productRepository.EXPECT().LockProduct(ctx, nil, 1, 2).Return(nil)
-		productRepository.EXPECT().DeleteProduct(ctx, nil, 1, 2).Return(nil)
+		productRepository.EXPECT().LockProduct(ctx, 1, 2).Return(nil)
+		productRepository.EXPECT().DeleteProduct(ctx, 1, 2).Return(nil)
 
 		if err := productService.Delete(ctx, 1, 2); err != nil {
 			t.Fatalf("delete product: %v", err)
@@ -333,7 +333,7 @@ func TestDeleteProduct(t *testing.T) {
 		productService, productRepository, _ := newTestProductService(t)
 
 		productRepository.EXPECT().
-			LockProduct(ctx, nil, 1, 99).
+			LockProduct(ctx, 1, 99).
 			Return(fmt.Errorf("product repository: %w", apperr.ErrProductNotFound))
 
 		err := productService.Delete(ctx, 1, 99)
@@ -352,7 +352,7 @@ func TestDeleteProduct(t *testing.T) {
 			testTransactor{},
 		)
 
-		productRepository.EXPECT().LockProduct(ctx, nil, 1, 2).Return(nil)
+		productRepository.EXPECT().LockProduct(ctx, 1, 2).Return(nil)
 
 		err := productService.Delete(ctx, 1, 2)
 		requireErrorIs(t, err, apperr.ErrProductHasInventory)

@@ -55,7 +55,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={addToCart}
       />,
@@ -131,7 +130,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={addToCart}
       />,
@@ -181,7 +179,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={vi.fn(async () => undefined)}
       />,
@@ -241,7 +238,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={vi.fn(async () => undefined)}
       />,
@@ -303,7 +299,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={vi.fn(async () => undefined)}
       />,
@@ -333,7 +328,6 @@ describe("ProductDetailPage", () => {
 
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={7}
         onAddToCart={vi.fn(async () => undefined)}
       />,
@@ -348,7 +342,6 @@ describe("ProductDetailPage", () => {
   it("offers a way back when the product link is invalid", () => {
     renderWithProviders(
       <ProductDetailPage
-        token="token"
         productID={0}
         onAddToCart={vi.fn(async () => undefined)}
       />,

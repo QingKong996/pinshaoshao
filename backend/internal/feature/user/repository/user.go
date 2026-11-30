@@ -58,12 +58,11 @@ WHERE s.token_hash = $1 AND s.expires_at > now()`
 
 func (r *UserRepository) CreateUser(
 	ctx context.Context,
-	db database.DBTX,
 	user *model.User,
 ) error {
 	const query = `INSERT INTO users (username, password_hash, email) VALUES ($1, $2, NULLIF($3, '')) RETURNING id`
 
-	err := db.QueryRow(ctx, query, user.Username, user.PasswordHash, user.Email).Scan(&user.ID)
+	err := database.Conn(ctx, r.pool).QueryRow(ctx, query, user.Username, user.PasswordHash, user.Email).Scan(&user.ID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == database.UniqueViolationCode {
@@ -81,13 +80,12 @@ func (r *UserRepository) CreateUser(
 
 func (r *UserRepository) CreateSession(
 	ctx context.Context,
-	db database.DBTX,
 	user *model.User,
 	tokenHash []byte,
 ) error {
 	const query = `INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)`
 
-	_, err := db.Exec(ctx, query, hex.EncodeToString(tokenHash), user.ID)
+	_, err := database.Conn(ctx, r.pool).Exec(ctx, query, hex.EncodeToString(tokenHash), user.ID)
 	if err != nil {
 		return fmt.Errorf("repository.CreateSession: %w", err)
 	}

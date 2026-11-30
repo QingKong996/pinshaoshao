@@ -29,7 +29,7 @@ describe("MerchantShipmentsPage", () => {
       }),
     )
 
-    renderWithProviders(<MerchantShipmentsPage token="merchant-token" />)
+    renderWithProviders(<MerchantShipmentsPage />)
 
     expect(await screen.findByText("#4f2614df")).toBeVisible()
     expect(screen.getByText("Receiver")).toBeVisible()
@@ -71,7 +71,7 @@ describe("MerchantShipmentsPage", () => {
       ),
     )
 
-    renderWithProviders(<MerchantShipmentsPage token="merchant-token" />)
+    renderWithProviders(<MerchantShipmentsPage />)
 
     expect(await screen.findByText("No shipments yet")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "New shipment" }))
@@ -91,7 +91,7 @@ describe("MerchantShipmentsPage", () => {
       ),
     )
 
-    renderWithProviders(<MerchantShipmentsPage token="merchant-token" />)
+    renderWithProviders(<MerchantShipmentsPage />)
 
     expect(
       await screen.findByText("Could not load shipments"),

@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { MerchantSignInForm } from "./merchant-sign-in-form"
-import { SignInForm } from "./sign-in-form"
+import { MerchantSignInForm, SignInForm } from "./sign-in-form"
 
 const meta = {
   title: "Components/Auth/SignInForm",

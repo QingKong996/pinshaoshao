@@ -38,7 +38,7 @@ describe("order queries", () => {
       }),
     )
 
-    const { result } = renderHook(() => useOrders("token", 2, 5), {
+    const { result } = renderHook(() => useOrders(2, 5), {
       wrapper: createWrapper(),
     })
 
@@ -57,7 +57,7 @@ describe("order queries", () => {
       http.get("*/api/v1/orders/9", () => HttpResponse.json(order)),
     )
 
-    const { result } = renderHook(() => useOrder("token", 9), {
+    const { result } = renderHook(() => useOrder(9), {
       wrapper: createWrapper(),
     })
 
@@ -68,16 +68,11 @@ describe("order queries", () => {
   })
 
   it("does not request invalid orders", () => {
-    const { result } = renderHook(
-      () => ({
-        noToken: useOrder("", 9),
-        invalidID: useOrder("token", 0),
-      }),
-      { wrapper: createWrapper() },
-    )
+    const { result } = renderHook(() => useOrder(0), {
+      wrapper: createWrapper(),
+    })
 
-    expect(result.current.noToken.fetchStatus).toBe("idle")
-    expect(result.current.invalidID.fetchStatus).toBe("idle")
+    expect(result.current.fetchStatus).toBe("idle")
   })
 })
 

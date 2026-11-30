@@ -33,10 +33,9 @@ func NewModule(pool *pgxpool.Pool) *Module {
 		database.NewTransactor(pool),
 	)
 	dashboardRepository := shoprepository.NewDashboardRepository(pool)
-	dashboardService := shopservice.NewDashboardService(dashboardRepository)
 	return &Module{
 		shopController:      shopcontroller.NewShopController(shopService),
-		dashboardController: shopcontroller.NewDashboardController(dashboardService),
+		dashboardController: shopcontroller.NewDashboardController(dashboardRepository),
 		service:             shopService,
 	}
 }
@@ -44,11 +43,6 @@ func NewModule(pool *pgxpool.Pool) *Module {
 // AuthMiddleware protects shop routes with the module's session authenticator.
 func (m *Module) AuthMiddleware() gin.HandlerFunc {
 	return AuthMiddleware(m.service)
-}
-
-// AuthMiddlewareWithGuard protects shop routes with authentication and a guard.
-func (m *Module) AuthMiddlewareWithGuard(guard gin.HandlerFunc) gin.HandlerFunc {
-	return AuthMiddlewareWithGuard(m.service, guard)
 }
 
 // AuthMiddlewareWithGuards protects shop routes with authentication and guards.

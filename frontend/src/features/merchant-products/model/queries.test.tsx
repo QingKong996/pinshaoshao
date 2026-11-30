@@ -49,7 +49,7 @@ describe("merchant product queries", () => {
 
     const products = renderHook(
       () =>
-        useProducts("token", {
+        useProducts({
           page: 1,
           page_size: 10,
           sort: "created_at",
@@ -57,16 +57,16 @@ describe("merchant product queries", () => {
         }),
       { wrapper: createWrapper().Wrapper },
     )
-    const product = renderHook(() => useProduct("token", 7), {
+    const product = renderHook(() => useProduct(7), {
       wrapper: createWrapper().Wrapper,
     })
-    const categories = renderHook(() => useProductCategories("token"), {
+    const categories = renderHook(() => useProductCategories(), {
       wrapper: createWrapper().Wrapper,
     })
-    const skus = renderHook(() => useProductSKUs("token", 7), {
+    const skus = renderHook(() => useProductSKUs(7), {
       wrapper: createWrapper().Wrapper,
     })
-    const inventory = renderHook(() => useInventory("token"), {
+    const inventory = renderHook(() => useInventory(), {
       wrapper: createWrapper().Wrapper,
     })
 
@@ -98,16 +98,15 @@ describe("merchant product queries", () => {
       }),
     )
 
-    const product = renderHook(() => useProduct("token", 0), {
+    const product = renderHook(() => useProduct(0), {
       wrapper: createWrapper().Wrapper,
     })
-    const skus = renderHook(() => useProductSKUs("token", 1.5), {
+    const skus = renderHook(() => useProductSKUs(1.5), {
       wrapper: createWrapper().Wrapper,
     })
-    const categories = renderHook(
-      () => useProductCategories("token", false),
-      { wrapper: createWrapper().Wrapper },
-    )
+    const categories = renderHook(() => useProductCategories(false), {
+      wrapper: createWrapper().Wrapper,
+    })
 
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(product.result.current.fetchStatus).toBe("idle")

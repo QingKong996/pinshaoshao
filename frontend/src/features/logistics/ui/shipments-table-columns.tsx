@@ -1,24 +1,14 @@
 import { useMemo } from "react"
-import { createColumnHelper, tableFeatures } from "@tanstack/react-table"
 import { ArrowUpRight } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { buttonVariants } from "@/shared/ui/button"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table"
 import { formatDateTimeSeconds } from "@/shared/lib/format"
 import type { ShipmentSummary } from "../types"
 import { ShipmentStatusBadge } from "./shipment-status-badge"
 
-export const shipmentTableFeatures = tableFeatures({
-  columnMeta: {} as {
-    cellClassName?: string
-    headerClassName?: string
-  },
-})
-
-const shipmentColumnHelper = createColumnHelper<
-  typeof shipmentTableFeatures,
-  ShipmentSummary
->()
+const shipmentColumnHelper = createDataTableColumnHelper<ShipmentSummary>()
 
 export function useShipmentColumns() {
   const { t } = useTranslation("logistics")

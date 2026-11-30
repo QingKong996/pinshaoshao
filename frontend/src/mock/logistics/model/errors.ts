@@ -1,25 +1,23 @@
 import type { TFunction } from "i18next"
-import { ApiError } from "@/shared/api/client"
+import { describeMockStatusError } from "@/mock/shared/errors"
 
-function statusMessage(
+function describeError(
   error: unknown,
   t: TFunction<"mocklogistics">,
-  messages: Partial<Record<number, string>>,
+  statuses: Partial<Record<number, string>>,
 ) {
-  if (!(error instanceof ApiError)) {
-    return t("errors.unknown")
-  }
-  if (error.status === 0) {
-    return t("errors.network")
-  }
-  return messages[error.status] ?? t("errors.unknown")
+  return describeMockStatusError(error, {
+    unknown: t("errors.unknown"),
+    network: t("errors.network"),
+    statuses,
+  })
 }
 
 export function describeCreateShipmentError(
   error: unknown,
   t: TFunction<"mocklogistics">,
 ) {
-  return statusMessage(error, t, {
+  return describeError(error, t, {
     400: t("errors.invalidRequest"),
     409: t("errors.duplicateOrder"),
     500: t("errors.server"),
@@ -30,7 +28,7 @@ export function describeShipmentError(
   error: unknown,
   t: TFunction<"mocklogistics">,
 ) {
-  return statusMessage(error, t, {
+  return describeError(error, t, {
     400: t("errors.invalidShipment"),
     404: t("errors.notFound"),
     500: t("errors.server"),
@@ -41,7 +39,7 @@ export function describeShipmentActionError(
   error: unknown,
   t: TFunction<"mocklogistics">,
 ) {
-  return statusMessage(error, t, {
+  return describeError(error, t, {
     400: t("errors.invalidShipment"),
     404: t("errors.notFound"),
     409: t("errors.invalidTransition"),
@@ -53,7 +51,7 @@ export function describeNotificationError(
   error: unknown,
   t: TFunction<"mocklogistics">,
 ) {
-  return statusMessage(error, t, {
+  return describeError(error, t, {
     400: t("errors.invalidRequest"),
     404: t("errors.notificationNotFound"),
     409: t("errors.notificationNotRetryable"),

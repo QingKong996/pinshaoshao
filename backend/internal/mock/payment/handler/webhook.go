@@ -3,30 +3,31 @@ package handler
 import (
 	"context"
 	"net/http"
+	"time"
 
-	"pinshaoshao/internal/mock/payment/dto"
 	"pinshaoshao/internal/mock/payment/model"
+	"pinshaoshao/internal/mock/webhookstore"
 
 	"github.com/gin-gonic/gin"
 )
 
-type NotificationLookupService interface {
-	ListByPaymentNo(ctx context.Context, paymentNo string) ([]*model.Notification, error)
-	Retry(ctx context.Context, paymentNo string) (*model.Notification, error)
+type NotificationStore interface {
+	ListByParentKey(ctx context.Context, paymentNo string) ([]*webhookstore.Record, error)
+	RetryByEventType(ctx context.Context, paymentNo string, eventType string, now time.Time) (*webhookstore.Record, error)
 }
 
 type WebhookHandler struct {
 	payments      PaymentService
-	notifications NotificationLookupService
+	notifications NotificationStore
 }
 
 func NewWebhookHandler(
 	paymentService PaymentService,
-	notificationService NotificationLookupService,
+	notifications NotificationStore,
 ) *WebhookHandler {
 	return &WebhookHandler{
 		payments:      paymentService,
-		notifications: notificationService,
+		notifications: notifications,
 	}
 }
 
@@ -37,16 +38,12 @@ func (h *WebhookHandler) List(ctx *gin.Context) {
 		return
 	}
 
-	notifications, err := h.notifications.ListByPaymentNo(ctx.Request.Context(), paymentNo)
+	notifications, err := h.notifications.ListByParentKey(ctx.Request.Context(), paymentNo)
 	if err != nil {
 		writeMockPaymentError(ctx, "list mock payment notifications", err)
 		return
 	}
-	items := make([]dto.NotificationResponse, 0, len(notifications))
-	for _, notification := range notifications {
-		items = append(items, newNotificationResponse(notification))
-	}
-	ctx.JSON(http.StatusOK, dto.NotificationListResponse{Items: items})
+	ctx.JSON(http.StatusOK, webhookstore.NewNotificationListResponse(notifications))
 }
 
 func (h *WebhookHandler) Retry(ctx *gin.Context) {
@@ -56,28 +53,15 @@ func (h *WebhookHandler) Retry(ctx *gin.Context) {
 		return
 	}
 
-	notification, err := h.notifications.Retry(ctx.Request.Context(), paymentNo)
+	notification, err := h.notifications.RetryByEventType(
+		ctx.Request.Context(),
+		paymentNo,
+		model.EventTypePaymentPaid,
+		time.Now().UTC(),
+	)
 	if err != nil {
 		writeMockPaymentError(ctx, "retry mock payment notification", err)
 		return
 	}
-	ctx.JSON(http.StatusOK, newNotificationResponse(notification))
-}
-
-func newNotificationResponse(notification *model.Notification) dto.NotificationResponse {
-	return dto.NotificationResponse{
-		ID:            notification.ID,
-		EventID:       notification.EventID,
-		EventType:     notification.EventType,
-		TargetURL:     notification.TargetURL,
-		Status:        string(notification.Status),
-		AttemptCount:  notification.AttemptCount,
-		MaxAttempts:   notification.MaxAttempts,
-		NextAttemptAt: notification.NextAttemptAt,
-		LastAttemptAt: notification.LastAttemptAt,
-		DeliveredAt:   notification.DeliveredAt,
-		LastError:     notification.LastError,
-		CreatedAt:     notification.CreatedAt,
-		UpdatedAt:     notification.UpdatedAt,
-	}
+	ctx.JSON(http.StatusOK, webhookstore.NewNotificationResponse(notification))
 }

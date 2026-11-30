@@ -10,30 +10,29 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
+import { QueryError } from "@/shared/ui/query-error"
+import { formatSpecs } from "@/shared/lib/format"
 import type { ProductSKU, CatalogChanged } from "../types"
 import { useDeleteProductSKU } from "../model/mutations"
 import { describeConsoleError } from "../model/errors"
 import { useProductSKUs } from "../model/queries"
-import { DeleteSKUDialog } from "./delete-sku-dialog"
-import { QueryError } from "./query-error"
 import { SKUFormDialog } from "./sku-form-dialog"
 import { SKUTable } from "./sku-table"
 
 const EMPTY_SKUS: ProductSKU[] = []
 
 export function SKUSection({
-  token,
   productID,
   onCatalogChanged,
 }: {
-  token: string
   productID: number
   onCatalogChanged: CatalogChanged
 }) {
   const { t } = useTranslation("console")
 
-  const skus = useProductSKUs(token, productID)
-  const deleteProductSKUMutation = useDeleteProductSKU(token, onCatalogChanged)
+  const skus = useProductSKUs(productID)
+  const deleteProductSKUMutation = useDeleteProductSKU(onCatalogChanged)
 
   const [skuDialogOpen, setSkuDialogOpen] = useState(false)
   const [editingSKU, setEditingSKU] = useState<ProductSKU | null>(null)
@@ -92,7 +91,12 @@ export function SKUSection({
           ) : null}
 
           {skus.error ? (
-            <QueryError error={skus.error} onRetry={skus.refetch} />
+            <QueryError
+              title={t("common.loadError")}
+              description={describeConsoleError(skus.error, t)}
+              retryLabel={t("common.retry")}
+              onRetry={skus.refetch}
+            />
           ) : null}
 
           <SKUTable
@@ -107,7 +111,6 @@ export function SKUSection({
 
       {skuDialogOpen ? (
         <SKUFormDialog
-          token={token}
           onCatalogChanged={onCatalogChanged}
           key={editingSKU ? `edit-${editingSKU.id}` : "create"}
           open
@@ -122,14 +125,22 @@ export function SKUSection({
         />
       ) : null}
 
-      <DeleteSKUDialog
-        sku={deletingSKU}
-        pending={deleteProductSKUMutation.isPending}
-        onOpenChange={(open) => {
-          if (!open && !deleteProductSKUMutation.isPending) {
-            setDeletingSKU(null)
-          }
-        }}
+      <ConfirmDialog
+        open={deletingSKU !== null}
+        title={t("productDetail.skus.deleteDialog.title")}
+        description={t("productDetail.skus.deleteDialog.description", {
+          specs: deletingSKU
+            ? formatSpecs(
+                deletingSKU.specs,
+                t("productDetail.skus.defaultSpecs"),
+              )
+            : "",
+        })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("productDetail.skus.deleteDialog.confirm")}
+        confirmVariant="destructive"
+        isPending={deleteProductSKUMutation.isPending}
+        onClose={() => setDeletingSKU(null)}
         onConfirm={handleDeleteSKU}
       />
     </>

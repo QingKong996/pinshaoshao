@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next"
-import { MockNotificationList } from "@/shared/ui/mock-notification-list"
+import {
+  MockNotificationList,
+  MockNotificationStatusBadge,
+} from "@/mock/shared/mock-notification-list"
 import type { PaymentStatus } from "../dto/payment"
 import { describeNotificationError } from "../model/errors"
 import { useRetryMockPaymentNotification } from "../model/mutations"
 import { useMockPaymentNotifications } from "../model/queries"
-import { NotificationStatusBadge } from "./payment-status-badge"
 
 export function NotificationList({
   paymentNo,
@@ -58,7 +60,12 @@ export function NotificationList({
       formatAttempts={(attempts, max) =>
         t("detail.notifications.attemptValue", { attempts, max })
       }
-      renderStatus={(status) => <NotificationStatusBadge status={status} />}
+      renderStatus={(status) => (
+        <MockNotificationStatusBadge
+          status={status}
+          label={t(`notificationStatus.${status}`)}
+        />
+      )}
     />
   )
 }

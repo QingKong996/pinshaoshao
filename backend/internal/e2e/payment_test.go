@@ -1028,7 +1028,7 @@ func startTestAppWithReconciliation(
 			RefundInterval:         25 * time.Millisecond,
 			RefundBatch:            10,
 		},
-		outbox.NewWriter(),
+		outbox.NewWriter(testPool),
 	)
 	if err != nil {
 		t.Fatalf("create payment module: %v", err)

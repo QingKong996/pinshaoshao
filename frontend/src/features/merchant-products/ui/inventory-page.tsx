@@ -2,29 +2,28 @@ import { useDeferredValue, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Card } from "@/shared/ui/card"
 import { PageHeader } from "@/shared/ui/page-header"
+import { QueryError } from "@/shared/ui/query-error"
+import { TablePagination } from "@/shared/ui/table-pagination"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import type { CatalogChanged, InventoryItem } from "../types"
+import { describeConsoleError } from "../model/errors"
 import { useInventory } from "../model/queries"
 import {
   ALL,
   filterInventory,
   type StockFilter,
 } from "../model/inventory"
-import { DEFAULT_PAGE_SIZE } from "../model/pagination"
 import { InventoryFilters } from "./inventory-filters"
 import { InventoryTable } from "./inventory-table"
-import { QueryError } from "./query-error"
 import { StockFormDialog } from "./stock-form-dialog"
-import { TablePagination } from "@/shared/ui/table-pagination"
 
+const DEFAULT_PAGE_SIZE = 10
 const EMPTY_INVENTORY: InventoryItem[] = []
 
 export default function MerchantConsoleInventoryPage({
-  token,
   productHref,
   onCatalogChanged,
 }: {
-  token: string
   productHref: (productID: number) => string
   onCatalogChanged: CatalogChanged
 }) {
@@ -39,7 +38,7 @@ export default function MerchantConsoleInventoryPage({
   const [stockTarget, setStockTarget] = useState<InventoryItem | null>(null)
 
   const deferredSearch = useDeferredValue(search)
-  const inventoryQuery = useInventory(token)
+  const inventoryQuery = useInventory()
   const items = inventoryQuery.data ?? EMPTY_INVENTORY
   const filteredItems = useMemo(
     () =>
@@ -99,7 +98,9 @@ export default function MerchantConsoleInventoryPage({
 
       {inventoryQuery.error && !inventoryQuery.data ? (
         <QueryError
-          error={inventoryQuery.error}
+          title={t("common.loadError")}
+          description={describeConsoleError(inventoryQuery.error, t)}
+          retryLabel={t("common.retry")}
           onRetry={inventoryQuery.refetch}
         />
       ) : (
@@ -117,7 +118,9 @@ export default function MerchantConsoleInventoryPage({
           {inventoryQuery.error ? (
             <div className="px-4 pt-4">
               <QueryError
-                error={inventoryQuery.error}
+                title={t("common.loadError")}
+                description={describeConsoleError(inventoryQuery.error, t)}
+                retryLabel={t("common.retry")}
                 onRetry={inventoryQuery.refetch}
               />
             </div>
@@ -143,7 +146,6 @@ export default function MerchantConsoleInventoryPage({
       )}
 
       <StockFormDialog
-        token={token}
         onCatalogChanged={onCatalogChanged}
         item={stockTarget}
         onClose={() => setStockTarget(null)}

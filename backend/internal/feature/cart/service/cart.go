@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/cart/apperr"
 	"pinshaoshao/internal/feature/cart/model"
 )
@@ -22,10 +23,14 @@ type CartRepository interface {
 
 type CartService struct {
 	cartRepository CartRepository
+	transactor     database.TxManager
 }
 
-func NewCartService(cartRepository CartRepository) *CartService {
-	return &CartService{cartRepository: cartRepository}
+func NewCartService(cartRepository CartRepository, transactor database.TxManager) *CartService {
+	return &CartService{
+		cartRepository: cartRepository,
+		transactor:     transactor,
+	}
 }
 
 func (s *CartService) List(ctx context.Context, userID int) ([]model.CartItem, error) {
@@ -44,24 +49,35 @@ func (s *CartService) Add(ctx context.Context, userID int, skuID int, quantity i
 		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrInvalidCartQuantity)
 	}
 
-	catalogSKU, err := s.cartRepository.FindCatalogSKU(ctx, skuID)
-	if err != nil {
-		return nil, fmt.Errorf("service.AddCartItem: %w", err)
-	}
-	if catalogSKU == nil {
-		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrProductNotFound)
-	}
-	if !catalogSKU.AvailableForCart() {
-		return nil, fmt.Errorf("service.AddCartItem: %w", apperr.ErrProductUnavailable)
+	var item *model.CartItem
+	run := func(ctx context.Context) error {
+		catalogSKU, err := s.cartRepository.FindCatalogSKU(ctx, skuID)
+		if err != nil {
+			return err
+		}
+		if catalogSKU == nil {
+			return apperr.ErrProductNotFound
+		}
+		if !catalogSKU.AvailableForCart() {
+			return apperr.ErrProductUnavailable
+		}
+
+		item, err = s.cartRepository.AddItem(ctx, userID, model.CartItemSnapshot{
+			ProductID:      catalogSKU.ProductID,
+			SKUID:          catalogSKU.SKUID,
+			ProductName:    catalogSKU.ProductName,
+			Specs:          catalogSKU.Specs,
+			UnitPriceCents: catalogSKU.PriceCents,
+		}, quantity)
+		return err
 	}
 
-	item, err := s.cartRepository.AddItem(ctx, userID, model.CartItemSnapshot{
-		ProductID:      catalogSKU.ProductID,
-		SKUID:          catalogSKU.SKUID,
-		ProductName:    catalogSKU.ProductName,
-		Specs:          catalogSKU.Specs,
-		UnitPriceCents: catalogSKU.PriceCents,
-	}, quantity)
+	var err error
+	if s.transactor != nil {
+		err = s.transactor.WithinTx(ctx, run)
+	} else {
+		err = run(ctx)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("service.AddCartItem: %w", err)
 	}

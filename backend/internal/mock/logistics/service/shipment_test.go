@@ -63,13 +63,23 @@ func (r *fakeShipmentRepository) Transition(
 	_ string,
 	action model.Action,
 	now time.Time,
-	details model.EventDetails,
+	detailsFor func(model.Shipment, model.Status) model.EventDetails,
 ) (*model.Shipment, error) {
-	r.transitionCalls++
+	if r.shipment == nil {
+		return nil, model.ErrShipmentNotFound
+	}
+	if action == model.ActionOutbound && r.shipment.IsDispatched() {
+		return r.shipment, nil
+	}
+	if action == model.ActionComplete && r.shipment.Status.IsTerminal() {
+		return r.shipment, nil
+	}
 	transition, err := r.shipment.Apply(action, now)
 	if err != nil {
 		return nil, err
 	}
+	r.transitionCalls++
+	details := detailsFor(*r.shipment, transition.Status)
 	r.shipment.CurrentLocation = details.Location
 	r.shipment.Events = append(r.shipment.Events, model.Event{
 		Sequence:    len(r.shipment.Events) + 1,

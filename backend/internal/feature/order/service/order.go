@@ -32,29 +32,25 @@ const (
 type OrderRepository interface {
 	ClaimCheckout(
 		ctx context.Context,
-		db database.DBTX,
 		userID int,
 		claim model.CheckoutClaim,
 	) (model.CheckoutClaimResult, error)
 	SaveCheckout(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 		draft model.CheckoutDraft,
 	) error
 	LockPaymentTarget(
 		ctx context.Context,
-		db database.DBTX,
 		userID int,
 		orderID int,
 	) (*model.PaymentTarget, error)
 	LockSettlementTarget(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 	) (*model.PaymentTarget, error)
-	MarkPaid(ctx context.Context, db database.DBTX, orderID int, paidAt time.Time) error
-	MarkSubOrdersAwaitingShipment(ctx context.Context, db database.DBTX, orderID int) error
+	MarkPaid(ctx context.Context, orderID int, paidAt time.Time) error
+	MarkSubOrdersAwaitingShipment(ctx context.Context, orderID int) error
 	GetShippingTarget(
 		ctx context.Context,
 		shopID int,
@@ -62,32 +58,27 @@ type OrderRepository interface {
 	) (*model.ShipmentTarget, error)
 	LoadShippingTarget(
 		ctx context.Context,
-		db database.DBTX,
 		shopID int,
 		subOrderID int,
 		forUpdate bool,
 	) (*model.ShipmentTarget, error)
-	LockOrder(ctx context.Context, db database.DBTX, orderID int) error
+	LockOrder(ctx context.Context, orderID int) error
 	MarkSubOrderShipped(
 		ctx context.Context,
-		db database.DBTX,
 		subOrderID int,
 		shippedAt time.Time,
 	) error
 	MarkSubOrderCompleted(
 		ctx context.Context,
-		db database.DBTX,
 		subOrderID int,
 		deliveredAt time.Time,
 	) error
 	LoadSubOrderStatusCounts(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 	) (model.SubOrderStatusCounts, error)
 	SetOrderStatus(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 		status model.OrderStatus,
 	) error
@@ -120,11 +111,7 @@ type OrderService struct {
 	checkout        checkoutport.Checkout
 	catalog         catalogport.Catalog
 	reservation     inventory.Reservation
-	transactor      Transactor
-}
-
-type Transactor interface {
-	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
+	txManager       database.TxManager
 }
 
 func NewOrderService(
@@ -132,14 +119,14 @@ func NewOrderService(
 	checkout checkoutport.Checkout,
 	catalog catalogport.Catalog,
 	reservation inventory.Reservation,
-	transactor Transactor,
+	txManager database.TxManager,
 ) *OrderService {
 	return &OrderService{
 		orderRepository: orderRepository,
 		checkout:        checkout,
 		catalog:         catalog,
 		reservation:     reservation,
-		transactor:      transactor,
+		txManager:       txManager,
 	}
 }
 
@@ -150,10 +137,9 @@ func (s *OrderService) Create(ctx context.Context, userID int, input CreateOrder
 	}
 
 	var orderID int
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+	err = s.txManager.WithinTx(ctx, func(ctx context.Context) error {
 		claim, err := s.orderRepository.ClaimCheckout(
 			ctx,
-			db,
 			userID,
 			model.CheckoutClaim{
 				CheckoutKey:     normalized.CheckoutKey,
@@ -174,7 +160,7 @@ func (s *OrderService) Create(ctx context.Context, userID int, input CreateOrder
 			return nil
 		}
 
-		return s.createCheckout(ctx, db, userID, orderID, normalized.Items)
+		return s.createCheckout(ctx, userID, orderID, normalized.Items)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("service.CreateOrder: %w", err)
@@ -193,10 +179,9 @@ func (s *OrderService) CreateDirect(ctx context.Context, userID int, input Creat
 	}
 
 	var orderID int
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
+	err = s.txManager.WithinTx(ctx, func(ctx context.Context) error {
 		claim, err := s.orderRepository.ClaimCheckout(
 			ctx,
-			db,
 			userID,
 			model.CheckoutClaim{
 				CheckoutKey:     normalized.CheckoutKey,
@@ -218,8 +203,6 @@ func (s *OrderService) CreateDirect(ctx context.Context, userID int, input Creat
 		}
 		return s.createDirectCheckout(
 			ctx,
-			db,
-			userID,
 			orderID,
 			normalized.SKUID,
 			normalized.Quantity,
@@ -237,7 +220,6 @@ func (s *OrderService) CreateDirect(ctx context.Context, userID int, input Creat
 
 func (s *OrderService) createCheckout(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 	items []model.CreateOrderItem,
@@ -249,7 +231,7 @@ func (s *OrderService) createCheckout(
 			Quantity:   item.Quantity,
 		})
 	}
-	cartItems, err := s.checkout.ConsumeSelected(ctx, db, userID, selections)
+	cartItems, err := s.checkout.ConsumeSelected(ctx, userID, selections)
 	if err != nil {
 		if errors.Is(err, checkoutport.ErrItemsChanged) {
 			return apperr.ErrCartItemsChanged
@@ -261,7 +243,7 @@ func (s *OrderService) createCheckout(
 	for _, item := range cartItems {
 		skuIDs = append(skuIDs, int64(item.SKUID))
 	}
-	catalog, err := s.catalog.LockSKUs(ctx, db, skuIDs)
+	catalog, err := s.catalog.LockSKUs(ctx, skuIDs)
 	if err != nil {
 		return err
 	}
@@ -285,25 +267,23 @@ func (s *OrderService) createCheckout(
 		})
 		reservations[item.SKUID] += item.Quantity
 	}
-	if err := s.freeze(ctx, db, reservations); err != nil {
+	if err := s.freeze(ctx, reservations); err != nil {
 		return err
 	}
 	draft, err := model.NewCheckoutDraft(checkoutItems, time.Now())
 	if err != nil {
 		return err
 	}
-	return s.orderRepository.SaveCheckout(ctx, db, orderID, draft)
+	return s.orderRepository.SaveCheckout(ctx, orderID, draft)
 }
 
 func (s *OrderService) createDirectCheckout(
 	ctx context.Context,
-	db database.DBTX,
-	userID int,
 	orderID int,
 	skuID int,
 	quantity int,
 ) error {
-	catalog, err := s.catalog.LockSKUs(ctx, db, []int64{int64(skuID)})
+	catalog, err := s.catalog.LockSKUs(ctx, []int64{int64(skuID)})
 	if err != nil {
 		return err
 	}
@@ -311,7 +291,7 @@ func (s *OrderService) createDirectCheckout(
 	if !ok || !sku.Available() {
 		return apperr.ErrProductUnavailable
 	}
-	if err := s.freeze(ctx, db, map[int]int{skuID: quantity}); err != nil {
+	if err := s.freeze(ctx, map[int]int{skuID: quantity}); err != nil {
 		return err
 	}
 
@@ -328,12 +308,11 @@ func (s *OrderService) createDirectCheckout(
 	if err != nil {
 		return err
 	}
-	return s.orderRepository.SaveCheckout(ctx, db, orderID, draft)
+	return s.orderRepository.SaveCheckout(ctx, orderID, draft)
 }
 
 func (s *OrderService) freeze(
 	ctx context.Context,
-	db database.DBTX,
 	quantities map[int]int,
 ) error {
 	items := make([]inventory.ReservationItem, 0, len(quantities))
@@ -346,7 +325,7 @@ func (s *OrderService) freeze(
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].SKUID < items[j].SKUID
 	})
-	if err := s.reservation.Freeze(ctx, db, items); err != nil {
+	if err := s.reservation.Freeze(ctx, items); err != nil {
 		switch {
 		case errors.Is(err, inventory.ErrInsufficientStock):
 			return apperr.ErrInsufficientStock

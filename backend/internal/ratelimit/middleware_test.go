@@ -14,15 +14,15 @@ import (
 )
 
 type stubLimiter struct {
-	decision  Decision
+	decision  DualWindowDecision
 	err       error
 	principal Principal
 }
 
 type stubEntryLimiter struct {
-	totalDecision   TotalDecision
-	publicDecision  PublicDecision
-	webhookDecision WebhookDecision
+	totalDecision   WindowDecision
+	publicDecision  DualWindowDecision
+	webhookDecision DualWindowDecision
 	err             error
 	totalCalls      int
 	publicCalls     int
@@ -31,7 +31,7 @@ type stubEntryLimiter struct {
 	webhookIP       string
 }
 
-func (s *stubEntryLimiter) AcquireAPI(context.Context) (TotalDecision, error) {
+func (s *stubEntryLimiter) AcquireAPI(context.Context) (WindowDecision, error) {
 	s.totalCalls++
 	return s.totalDecision, s.err
 }
@@ -39,7 +39,7 @@ func (s *stubEntryLimiter) AcquireAPI(context.Context) (TotalDecision, error) {
 func (s *stubEntryLimiter) AcquirePublic(
 	_ context.Context,
 	ip string,
-) (PublicDecision, error) {
+) (DualWindowDecision, error) {
 	s.publicCalls++
 	s.ip = ip
 	return s.publicDecision, s.err
@@ -48,13 +48,13 @@ func (s *stubEntryLimiter) AcquirePublic(
 func (s *stubEntryLimiter) AcquireWebhook(
 	_ context.Context,
 	ip string,
-) (WebhookDecision, error) {
+) (DualWindowDecision, error) {
 	s.webhookCalls++
 	s.webhookIP = ip
 	return s.webhookDecision, s.err
 }
 
-func (s *stubLimiter) Acquire(_ context.Context, principal Principal) (Decision, error) {
+func (s *stubLimiter) Acquire(_ context.Context, principal Principal) (DualWindowDecision, error) {
 	s.principal = principal
 	return s.decision, s.err
 }
@@ -64,30 +64,30 @@ func TestUserMiddleware(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		decision   Decision
+		decision   DualWindowDecision
 		wantStatus int
 		wantLayer  string
 	}{
 		{
 			name: "allowed",
-			decision: Decision{
-				Allowed:          true,
-				APILimit:         60,
-				APIRemaining:     59,
-				SubjectLimit:     300,
-				SubjectRemaining: 299,
+			decision: DualWindowDecision{
+				Allowed:            true,
+				PrimaryLimit:       60,
+				PrimaryRemaining:   59,
+				SecondaryLimit:     300,
+				SecondaryRemaining: 299,
 			},
 			wantStatus: http.StatusOK,
 			wantLayer:  "api, subject",
 		},
 		{
 			name: "API layer denied",
-			decision: Decision{
-				APILimit:         60,
-				SubjectLimit:     300,
-				SubjectRemaining: 200,
-				Layer:            LayerAPI,
-				RetryAfter:       1500 * time.Millisecond,
+			decision: DualWindowDecision{
+				PrimaryLimit:       60,
+				SecondaryLimit:     300,
+				SecondaryRemaining: 200,
+				Layer:              LayerAPI,
+				RetryAfter:         1500 * time.Millisecond,
 			},
 			wantStatus: http.StatusTooManyRequests,
 			wantLayer:  "api",
@@ -163,9 +163,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 		noRoute          bool
 		public           bool
 		webhook          bool
-		totalDecision    TotalDecision
-		publicDecision   PublicDecision
-		webhookDecision  WebhookDecision
+		totalDecision    WindowDecision
+		publicDecision   DualWindowDecision
+		webhookDecision  DualWindowDecision
 		wantStatus       int
 		wantTotalCalls   int
 		wantPublicCalls  int
@@ -178,7 +178,7 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			method: http.MethodGet,
 			path:   "/api/v1/orders",
 			route:  "/api/v1/orders",
-			totalDecision: TotalDecision{
+			totalDecision: WindowDecision{
 				Allowed: true, Limit: 3000, Remaining: 2999,
 			},
 			wantStatus:      http.StatusOK,
@@ -192,9 +192,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			path:   "/api/v1/login",
 			route:  "/api/v1/login",
 			public: true,
-			publicDecision: PublicDecision{
-				Allowed: true, APITotalLimit: 3000, APITotalRemaining: 2999,
-				UnauthenticatedLimit: 60, UnauthenticatedRemaining: 59,
+			publicDecision: DualWindowDecision{
+				Allowed: true, PrimaryLimit: 3000, PrimaryRemaining: 2999,
+				SecondaryLimit: 60, SecondaryRemaining: 59,
 			},
 			wantStatus:      http.StatusOK,
 			wantTotalCalls:  0,
@@ -207,9 +207,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			path:   "/api/v1/login",
 			route:  "/api/v1/login",
 			public: true,
-			publicDecision: PublicDecision{
-				Layer: PublicLayerAPI, APITotalLimit: 3000,
-				UnauthenticatedLimit: 60, UnauthenticatedRemaining: 60,
+			publicDecision: DualWindowDecision{
+				Layer: LayerPrimary, PrimaryLimit: 3000,
+				SecondaryLimit: 60, SecondaryRemaining: 60,
 				RetryAfter: time.Second,
 			},
 			wantStatus:      http.StatusTooManyRequests,
@@ -223,9 +223,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			path:   "/api/v1/login",
 			route:  "/api/v1/login",
 			public: true,
-			publicDecision: PublicDecision{
-				Layer: PublicLayerUnauthenticated, APITotalLimit: 3000,
-				APITotalRemaining: 2999, UnauthenticatedLimit: 60,
+			publicDecision: DualWindowDecision{
+				Layer: LayerSecondary, PrimaryLimit: 3000,
+				PrimaryRemaining: 2999, SecondaryLimit: 60,
 				RetryAfter: time.Second,
 			},
 			wantStatus:      http.StatusTooManyRequests,
@@ -240,9 +240,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			route:   "/api/v1/payment/webhook",
 			public:  true,
 			webhook: true,
-			webhookDecision: WebhookDecision{
-				Allowed: true, APITotalLimit: 3000, APITotalRemaining: 2999,
-				WebhookLimit: 3000, WebhookRemaining: 2999,
+			webhookDecision: DualWindowDecision{
+				Allowed: true, PrimaryLimit: 3000, PrimaryRemaining: 2999,
+				SecondaryLimit: 3000, SecondaryRemaining: 2999,
 			},
 			wantStatus:       http.StatusOK,
 			wantWebhookCalls: 1,
@@ -255,9 +255,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			route:   "/api/v1/payment/webhook",
 			public:  true,
 			webhook: true,
-			webhookDecision: WebhookDecision{
-				Layer: PublicLayerAPI, APITotalLimit: 3000,
-				WebhookLimit: 3000, WebhookRemaining: 3000,
+			webhookDecision: DualWindowDecision{
+				Layer: LayerPrimary, PrimaryLimit: 3000,
+				SecondaryLimit: 3000, SecondaryRemaining: 3000,
 				RetryAfter: time.Second,
 			},
 			wantStatus:       http.StatusTooManyRequests,
@@ -271,9 +271,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			route:   "/api/v1/payment/webhook",
 			public:  true,
 			webhook: true,
-			webhookDecision: WebhookDecision{
-				Layer: PublicLayerUnauthenticated, APITotalLimit: 3000,
-				APITotalRemaining: 2999, WebhookLimit: 3000,
+			webhookDecision: DualWindowDecision{
+				Layer: LayerSecondary, PrimaryLimit: 3000,
+				PrimaryRemaining: 2999, SecondaryLimit: 3000,
 				RetryAfter: time.Second,
 			},
 			wantStatus:       http.StatusTooManyRequests,
@@ -285,9 +285,9 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			method:  http.MethodGet,
 			path:    "/api/v1/unknown",
 			noRoute: true,
-			publicDecision: PublicDecision{
-				Allowed: true, APITotalLimit: 3000, APITotalRemaining: 2999,
-				UnauthenticatedLimit: 60, UnauthenticatedRemaining: 59,
+			publicDecision: DualWindowDecision{
+				Allowed: true, PrimaryLimit: 3000, PrimaryRemaining: 2999,
+				SecondaryLimit: 60, SecondaryRemaining: 59,
 			},
 			wantStatus:      http.StatusOK,
 			wantTotalCalls:  0,
@@ -299,7 +299,7 @@ func TestAPIEntryMiddleware(t *testing.T) {
 			method: http.MethodGet,
 			path:   "/health",
 			route:  "/health",
-			totalDecision: TotalDecision{
+			totalDecision: WindowDecision{
 				Allowed: true,
 			},
 			wantStatus:      http.StatusOK,
@@ -378,9 +378,9 @@ func TestCORSPreflightAppliesRateLimits(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	limiter := &stubEntryLimiter{
-		publicDecision: PublicDecision{
-			Allowed: true, APITotalLimit: 3000, APITotalRemaining: 2999,
-			UnauthenticatedLimit: 60, UnauthenticatedRemaining: 59,
+		publicDecision: DualWindowDecision{
+			Allowed: true, PrimaryLimit: 3000, PrimaryRemaining: 2999,
+			SecondaryLimit: 60, SecondaryRemaining: 59,
 		},
 	}
 	r := gin.New()

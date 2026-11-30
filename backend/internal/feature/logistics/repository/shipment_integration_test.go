@@ -42,7 +42,7 @@ func TestShipmentRepositoryPersistsAndReadsShipments(t *testing.T) {
 		CurrentLocation:    "Shanghai merchant warehouse",
 		ShippedAt:          shippedAt,
 	}
-	created, isNew, err := repository.Create(ctx, testPool, shipment)
+	created, isNew, err := repository.Create(ctx, shipment)
 	if err != nil {
 		t.Fatalf("create shipment: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestShipmentRepositoryPersistsAndReadsShipments(t *testing.T) {
 		t.Fatalf("stored shipment = %+v, found = %v", stored, found)
 	}
 
-	replayed, replayedIsNew, err := repository.Create(ctx, testPool, &model.Shipment{
+	replayed, replayedIsNew, err := repository.Create(ctx, &model.Shipment{
 		ShipmentNo:         uuid.NewString(),
 		SubOrderID:         seed.subOrderID,
 		OrderID:            seed.orderID,
@@ -89,7 +89,7 @@ func TestShipmentRepositoryPersistsEvents(t *testing.T) {
 	seed := insertShippableSubOrder(t)
 	repository := logisticsrepository.NewShipmentRepository(testPool)
 
-	created, _, err := repository.Create(ctx, testPool, &model.Shipment{
+	created, _, err := repository.Create(ctx, &model.Shipment{
 		ShipmentNo:         uuid.NewString(),
 		SubOrderID:         seed.subOrderID,
 		OrderID:            seed.orderID,
@@ -127,7 +127,7 @@ func TestShipmentRepositoryPersistsEvents(t *testing.T) {
 	created.CurrentLocation = callback.Location
 	created.DeliveredAt = &deliveredAt
 	created.UpdatedAt = deliveredAt
-	delivered, err := repository.ApplyEvent(ctx, testPool, created, callback)
+	delivered, err := repository.ApplyEvent(ctx, created, callback)
 	if err != nil {
 		t.Fatalf("apply event: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestShipmentRepositoryPersistsEvents(t *testing.T) {
 		t.Fatalf("delivered shipment = %+v", delivered)
 	}
 
-	shipmentID, found, err := repository.FindEventShipment(ctx, testPool, callback.EventID)
+	shipmentID, found, err := repository.FindEventShipment(ctx, callback.EventID)
 	if err != nil {
 		t.Fatalf("find event shipment: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestShipmentRepositoryPersistsEvents(t *testing.T) {
 		t.Fatalf("event shipment ID = %d, found = %v", shipmentID, found)
 	}
 
-	_, err = repository.ApplyEvent(ctx, testPool, created, model.Callback{
+	_, err = repository.ApplyEvent(ctx, created, model.Callback{
 		EventID:            uuid.NewString(),
 		EventType:          model.EventTypeShipmentDelivered,
 		ShipmentNo:         created.ShipmentNo,

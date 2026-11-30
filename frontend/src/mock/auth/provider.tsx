@@ -7,14 +7,15 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { Navigate, useLocation } from "react-router"
+import type { AxiosInstance } from "axios"
+import { Navigate, Outlet, useLocation } from "react-router"
 import {
   MOCK_SESSION_REJECTED_EVENT,
   createMockApiClient,
   readMockSession,
   writeMockSession,
   type MockSession,
-} from "@/shared/api/mock-client"
+} from "@/mock/shared/mock-client"
 
 type MockAuthContextValue = {
   session: MockSession | null
@@ -23,13 +24,17 @@ type MockAuthContextValue = {
 }
 
 type MockAuthConfig = {
-  apiBaseURL: string
   signInPath: string
   storageKey: string
-}
+} & (
+  | { client: AxiosInstance; apiBaseURL?: never }
+  | { apiBaseURL: string; client?: never }
+)
 
 export function createMockAuth(config: MockAuthConfig) {
-  const client = createMockApiClient(config.apiBaseURL, config.storageKey)
+  const client =
+    config.client ??
+    createMockApiClient(config.apiBaseURL, config.storageKey)
   const Context = createContext<MockAuthContextValue | null>(null)
 
   function Provider({
@@ -150,9 +155,18 @@ export function createMockAuth(config: MockAuthConfig) {
     return children
   }
 
+  function ProtectedOutlet() {
+    return (
+      <RequireMockAuth>
+        <Outlet />
+      </RequireMockAuth>
+    )
+  }
+
   return {
     Provider,
     RequireMockAuth,
+    ProtectedOutlet,
     client,
     useMockAuth,
   }

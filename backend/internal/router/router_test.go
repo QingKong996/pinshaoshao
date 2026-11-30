@@ -159,7 +159,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 			GatewayUsername: "mockpay-test",
 			GatewayPassword: "mockpay-test-password",
 		},
-		outbox.NewWriter(),
+		outbox.NewWriter(nil),
 	)
 	if err != nil {
 		t.Fatalf("create payment module: %v", err)
@@ -276,9 +276,12 @@ func TestPublicAPIRouteSet(t *testing.T) {
 	}
 }
 
-func TestPaymentWebhookRouteUsesWebhookLimit(t *testing.T) {
+func TestWebhookRoutesUseWebhookLimit(t *testing.T) {
 	if !router.IsWebhookAPI(http.MethodPost, "/api/v1/payment/webhook") {
 		t.Fatal("payment webhook must use the webhook rate limit")
+	}
+	if !router.IsWebhookAPI(http.MethodPost, "/api/v1/logistics/webhook") {
+		t.Fatal("logistics webhook must use the webhook rate limit")
 	}
 	if router.IsWebhookAPI(http.MethodPost, "/api/v1/login") {
 		t.Fatal("login must not use the webhook rate limit")

@@ -7,15 +7,6 @@ import {
   XCircle,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/shared/ui/alert-dialog"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
 import {
@@ -24,18 +15,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { QueryError } from "@/shared/ui/query-error"
 import { formatDateTime, formatPriceCents } from "@/shared/lib/format"
 import {
-  CheckoutUnavailableError,
-  PaymentClosedError,
   describeClosePaymentError,
   describeStartPaymentError,
 } from "../model/errors"
 import { useClosePayment, useStartPayment } from "../model/mutations"
 
 type OrderPaymentPanelProps = {
-  token: string
   orderID: number
   orderStatus: "pending_payment" | "paid"
   amountCents: number
@@ -51,7 +40,6 @@ function openCheckout(checkoutURL: string) {
 }
 
 export function OrderPaymentPanel({
-  token,
   orderID,
   orderStatus,
   amountCents,
@@ -62,51 +50,40 @@ export function OrderPaymentPanel({
   onCheckout = openCheckout,
 }: OrderPaymentPanelProps) {
   const { t } = useTranslation("payment")
-  const startPayment = useStartPayment(token)
-  const closePayment = useClosePayment(token)
+  const startPayment = useStartPayment()
+  const closePayment = useClosePayment()
   const [settled, setSettled] = useState(false)
   const [closed, setClosed] = useState(false)
   const [closeOpen, setCloseOpen] = useState(false)
-  const [localError, setLocalError] = useState<unknown>(null)
   const paid = orderStatus === "paid" || settled
   const busy = startPayment.isPending || closePayment.isPending
-  const error = localError ?? startPayment.error ?? closePayment.error
+  const error = startPayment.error ?? closePayment.error
 
   async function handlePay() {
-    setLocalError(null)
     closePayment.reset()
     startPayment.reset()
 
     try {
-      const result = await startPayment.mutateAsync(orderID)
-      if (result.payment.status === "succeeded") {
+      const outcome = await startPayment.mutateAsync(orderID)
+      if (outcome.kind === "settled") {
         setSettled(true)
         onPaymentSettled?.()
         return
       }
-      if (result.payment.status === "closed") {
-        setLocalError(new PaymentClosedError())
-        return
-      }
-      if (!result.checkoutURL) {
-        setLocalError(new CheckoutUnavailableError())
-        return
-      }
-      onCheckout(result.checkoutURL)
+      onCheckout(outcome.checkoutURL)
     } catch {
       // the mutation state renders the error
     }
   }
 
   async function handleClose() {
-    setLocalError(null)
     startPayment.reset()
     closePayment.reset()
 
     try {
-      const payment = await closePayment.mutateAsync(orderID)
+      const outcome = await closePayment.mutateAsync(orderID)
       setCloseOpen(false)
-      if (payment.status === "succeeded") {
+      if (outcome.kind === "settled") {
         setSettled(true)
         onPaymentSettled?.()
         return
@@ -120,7 +97,6 @@ export function OrderPaymentPanel({
   }
 
   function dismissError() {
-    setLocalError(null)
     startPayment.reset()
     closePayment.reset()
   }
@@ -245,42 +221,21 @@ export function OrderPaymentPanel({
         </CardContent>
       ) : null}
 
-      <AlertDialog
+      <ConfirmDialog
         open={closeOpen}
-        onOpenChange={(open) => {
-          if (!busy) {
-            setCloseOpen(open)
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("panel.closeDialog.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("panel.closeDialog.description", { id: orderID })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>
-              {t("panel.closeDialog.keep")}
-            </AlertDialogCancel>
-            <Button
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void handleClose()}
-            >
-              {closePayment.isPending ? (
-                <LoaderCircle className="animate-spin" aria-hidden />
-              ) : (
-                <XCircle aria-hidden />
-              )}
-              {closePayment.isPending
-                ? t("panel.closeDialog.closing")
-                : t("panel.closeDialog.confirm")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("panel.closeDialog.title")}
+        description={t("panel.closeDialog.description", { id: orderID })}
+        cancelLabel={t("panel.closeDialog.keep")}
+        confirmLabel={
+          closePayment.isPending
+            ? t("panel.closeDialog.closing")
+            : t("panel.closeDialog.confirm")
+        }
+        confirmVariant="destructive"
+        isPending={busy}
+        onClose={() => setCloseOpen(false)}
+        onConfirm={() => void handleClose()}
+      />
     </Card>
   )
 }

@@ -234,7 +234,7 @@ func TestUserAuthRunsGuardWithAuthenticatedID(t *testing.T) {
 	r := gin.New()
 	r.GET(
 		"/protected",
-		AuthMiddlewareWithGuard(
+		AuthMiddlewareWithGuards(
 			&stubUserAuthenticator{user: &model.User{ID: userID, Status: model.UserStatusActive}},
 			func(c *gin.Context) {
 				authenticatedID, ok := authctx.UserID(c)
@@ -244,6 +244,7 @@ func TestUserAuthRunsGuardWithAuthenticatedID(t *testing.T) {
 				}
 				c.AbortWithStatus(http.StatusTooManyRequests)
 			},
+			nil,
 		),
 		func(c *gin.Context) {
 			handlerCalled = true

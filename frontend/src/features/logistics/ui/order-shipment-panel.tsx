@@ -12,19 +12,16 @@ import { ShipmentStatusBadge } from "./shipment-status-badge"
 type SubOrderStatus = "awaiting_shipment" | "shipped" | "completed"
 
 export function OrderShipmentPanel({
-  token,
   orderID,
   subOrderID,
   subOrderStatus,
 }: {
-  token: string
   orderID: number
   subOrderID: number
   subOrderStatus: SubOrderStatus
 }) {
   const { t } = useTranslation("logistics")
   const shipmentsQuery = useOrderShipments(
-    token,
     orderID,
     subOrderStatus !== "awaiting_shipment",
   )

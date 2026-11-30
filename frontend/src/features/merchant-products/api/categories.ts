@@ -1,46 +1,32 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { merchantApiClient } from "@/shared/api/client"
 import type { ProductCategory, ProductCategoryInput } from "../types"
 
-export async function listProductCategories(token: string) {
-  const { data } = await apiClient.get<ProductCategory[]>(
+export async function listProductCategories() {
+  const { data } = await merchantApiClient.get<ProductCategory[]>(
     "/merchant/categories",
-    authorized(token),
   )
   return data
 }
 
-export async function createProductCategory(
-  token: string,
-  input: ProductCategoryInput,
-) {
-  const { data } = await apiClient.post<ProductCategory>(
+export async function createProductCategory(input: ProductCategoryInput) {
+  const { data } = await merchantApiClient.post<ProductCategory>(
     "/merchant/categories",
     input,
-    authorized(token),
   )
   return data
 }
 
 export async function updateProductCategory(
-  token: string,
   categoryID: number,
   input: ProductCategoryInput,
 ) {
-  const { data } = await apiClient.patch<ProductCategory>(
+  const { data } = await merchantApiClient.patch<ProductCategory>(
     `/merchant/categories/${categoryID}`,
     input,
-    authorized(token),
   )
   return data
 }
 
-export async function deleteProductCategory(
-  token: string,
-  categoryID: number,
-) {
-  await apiClient.delete(
-    `/merchant/categories/${categoryID}`,
-    authorized(token),
-  )
+export async function deleteProductCategory(categoryID: number) {
+  await merchantApiClient.delete(`/merchant/categories/${categoryID}`)
 }

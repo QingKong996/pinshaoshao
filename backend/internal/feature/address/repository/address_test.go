@@ -17,7 +17,7 @@ func TestAddressRepositoryPersistsAndLists(t *testing.T) {
 	resetAddressDatabase(t)
 	user := insertAddressUser(t, "buyer01")
 
-	first, err := repository.Create(ctx, testPool, user.ID, model.Address{
+	first, err := repository.Create(ctx, user.ID, model.Address{
 		ReceiverName:    "Alice",
 		ReceiverPhone:   "123",
 		ShippingAddress: "Shanghai",
@@ -26,7 +26,7 @@ func TestAddressRepositoryPersistsAndLists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create first address: %v", err)
 	}
-	second, err := repository.Create(ctx, testPool, user.ID, model.Address{
+	second, err := repository.Create(ctx, user.ID, model.Address{
 		ReceiverName:    "Robert",
 		ReceiverPhone:   "456",
 		ShippingAddress: "Beijing",
@@ -60,7 +60,7 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 	user := insertAddressUser(t, "buyer01")
 	otherUser := insertAddressUser(t, "buyer02")
 
-	first, err := repository.Create(ctx, testPool, user.ID, model.Address{
+	first, err := repository.Create(ctx, user.ID, model.Address{
 		ReceiverName:    "Alice",
 		ReceiverPhone:   "123",
 		ShippingAddress: "Shanghai",
@@ -69,7 +69,7 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create first address: %v", err)
 	}
-	second, err := repository.Create(ctx, testPool, user.ID, model.Address{
+	second, err := repository.Create(ctx, user.ID, model.Address{
 		ReceiverName:    "Robert",
 		ReceiverPhone:   "456",
 		ShippingAddress: "Beijing",
@@ -78,21 +78,21 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 		t.Fatalf("create second address: %v", err)
 	}
 
-	_, err = repository.Update(ctx, testPool, otherUser.ID, first.ID, model.Address{
+	_, err = repository.Update(ctx, otherUser.ID, first.ID, model.Address{
 		ReceiverName:    "Mallory",
 		ReceiverPhone:   "000",
 		ShippingAddress: "Other",
 	})
 	requireAddressErrorIs(t, err, apperr.ErrAddressNotFound)
-	_, err = repository.SetDefault(ctx, testPool, otherUser.ID, second.ID)
+	_, err = repository.SetDefault(ctx, otherUser.ID, second.ID)
 	requireAddressErrorIs(t, err, apperr.ErrAddressNotFound)
-	err = repository.Delete(ctx, testPool, otherUser.ID, first.ID)
+	err = repository.Delete(ctx, otherUser.ID, first.ID)
 	requireAddressErrorIs(t, err, apperr.ErrAddressNotFound)
 
-	if err := repository.ClearOtherDefaults(ctx, testPool, user.ID, second.ID); err != nil {
+	if err := repository.ClearOtherDefaults(ctx, user.ID, second.ID); err != nil {
 		t.Fatalf("clear other defaults: %v", err)
 	}
-	updated, err := repository.Update(ctx, testPool, user.ID, second.ID, model.Address{
+	updated, err := repository.Update(ctx, user.ID, second.ID, model.Address{
 		ReceiverName:    "Carol",
 		ReceiverPhone:   "789",
 		ShippingAddress: "Shenzhen",
@@ -105,7 +105,7 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 		t.Fatalf("updated address = %+v", updated)
 	}
 
-	selected, err := repository.SetDefault(ctx, testPool, user.ID, second.ID)
+	selected, err := repository.SetDefault(ctx, user.ID, second.ID)
 	if err != nil {
 		t.Fatalf("set default address: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestAddressRepositoryMutationsAreUserScoped(t *testing.T) {
 		t.Fatalf("selected address = %+v, want default", selected)
 	}
 
-	if err := repository.Delete(ctx, testPool, user.ID, first.ID); err != nil {
+	if err := repository.Delete(ctx, user.ID, first.ID); err != nil {
 		t.Fatalf("delete address: %v", err)
 	}
 	addresses, err := repository.ListByUserID(ctx, user.ID)

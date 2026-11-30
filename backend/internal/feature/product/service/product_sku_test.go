@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"pinshaoshao/internal/database"
 	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/mocks"
@@ -37,8 +36,8 @@ func expectProductSKULock(
 	repository *mocks.MockProductSKURepository,
 	skus ...model.ProductSKU,
 ) {
-	repository.EXPECT().LockProduct(ctx, nil, testProduct.ID).Return(nil)
-	repository.EXPECT().ListProductSKUs(ctx, nil, testProduct.ID).Return(skus, nil)
+	repository.EXPECT().LockProduct(ctx, testProduct.ID).Return(nil)
+	repository.EXPECT().ListProductSKUsByProductID(ctx, testProduct.ID).Return(skus, nil)
 }
 
 func TestCreateProductSKU(t *testing.T) {
@@ -49,7 +48,7 @@ func TestCreateProductSKU(t *testing.T) {
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository)
-		skuRepository.EXPECT().CreateProductSKU(ctx, nil, gomock.Any()).DoAndReturn(func(_ context.Context, _ database.DBTX, sku *model.ProductSKU) error {
+		skuRepository.EXPECT().CreateProductSKU(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, sku *model.ProductSKU) error {
 			sku.ID = 1
 			return nil
 		})
@@ -81,7 +80,7 @@ func TestCreateProductSKU(t *testing.T) {
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository)
-		skuRepository.EXPECT().CreateProductSKU(ctx, nil, gomock.Any()).Return(nil)
+		skuRepository.EXPECT().CreateProductSKU(ctx, gomock.Any()).Return(nil)
 
 		sku, err := skuService.Create(ctx, testProduct.ShopID, 1, service.CreateProductSKUInput{
 			Specs:     map[string]string{"color": "black"},
@@ -100,7 +99,7 @@ func TestCreateProductSKU(t *testing.T) {
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository)
-		skuRepository.EXPECT().CreateProductSKU(ctx, nil, gomock.Any()).Return(nil)
+		skuRepository.EXPECT().CreateProductSKU(ctx, gomock.Any()).Return(nil)
 
 		sku, err := skuService.Create(ctx, testProduct.ShopID, 1, service.CreateProductSKUInput{})
 		if err != nil {
@@ -119,7 +118,7 @@ func TestCreateProductSKU(t *testing.T) {
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository)
-		skuRepository.EXPECT().CreateProductSKU(ctx, nil, gomock.Any()).Return(nil)
+		skuRepository.EXPECT().CreateProductSKU(ctx, gomock.Any()).Return(nil)
 
 		sku, err := skuService.Create(ctx, testProduct.ShopID, 1, service.CreateProductSKUInput{
 			Specs: map[string]string{" color ": " black "},
@@ -189,7 +188,7 @@ func TestCreateProductSKU(t *testing.T) {
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository)
 		skuRepository.EXPECT().
-			CreateProductSKU(ctx, nil, gomock.Any()).
+			CreateProductSKU(ctx, gomock.Any()).
 			Return(fmt.Errorf("sku repository: %w", apperr.ErrProductSKUAlreadyExists))
 
 		_, err := skuService.Create(ctx, testProduct.ShopID, 1, service.CreateProductSKUInput{
@@ -279,8 +278,8 @@ func TestUpdateProductSKU(t *testing.T) {
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository, model.ProductSKU{ID: 5})
 		skuRepository.EXPECT().
-			UpdateProductSKU(ctx, nil, 1, 5, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, productID, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
+			UpdateProductSKU(ctx, 1, 5, gomock.Any()).
+			DoAndReturn(func(_ context.Context, productID, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
 				if productID != 1 || skuID != 5 {
 					t.Fatalf("product/sku = %d/%d, want 1/5", productID, skuID)
 				}
@@ -311,8 +310,8 @@ func TestUpdateProductSKU(t *testing.T) {
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository, model.ProductSKU{ID: 5})
 		skuRepository.EXPECT().
-			UpdateProductSKU(ctx, nil, 1, 5, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, _, _ int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
+			UpdateProductSKU(ctx, 1, 5, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _, _ int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
 				if update.Specs == nil || update.Specs["color"] != "black" {
 					t.Fatalf("specs = %v, want color=black", update.Specs)
 				}
@@ -337,8 +336,8 @@ func TestUpdateProductSKU(t *testing.T) {
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository, model.ProductSKU{ID: 5})
 		skuRepository.EXPECT().
-			UpdateProductSKU(ctx, nil, 1, 5, gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ database.DBTX, _, _ int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
+			UpdateProductSKU(ctx, 1, 5, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _, _ int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
 				if update.PriceCents == nil || *update.PriceCents != 2999 {
 					t.Fatalf("price update = %v, want 2999", update.PriceCents)
 				}
@@ -428,7 +427,7 @@ func TestUpdateProductSKU(t *testing.T) {
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
 		expectProductSKULock(ctx, skuRepository, model.ProductSKU{ID: 5})
 		skuRepository.EXPECT().
-			UpdateProductSKU(ctx, nil, 1, 5, gomock.Any()).
+			UpdateProductSKU(ctx, 1, 5, gomock.Any()).
 			Return(nil, fmt.Errorf("sku repository: %w", apperr.ErrProductSKUAlreadyExists))
 
 		price := int64(0)
@@ -436,6 +435,7 @@ func TestUpdateProductSKU(t *testing.T) {
 		requireErrorIs(t, err, apperr.ErrProductSKUAlreadyExists)
 	})
 }
+
 func TestDeleteProductSKU(t *testing.T) {
 	ctx := context.Background()
 
@@ -443,8 +443,8 @@ func TestDeleteProductSKU(t *testing.T) {
 		skuService, productReader, skuRepository := newTestProductSKUService(t)
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
-		skuRepository.EXPECT().LockProduct(ctx, nil, 1).Return(nil)
-		skuRepository.EXPECT().DeleteProductSKU(ctx, nil, 1, 5).Return(nil)
+		skuRepository.EXPECT().LockProduct(ctx, 1).Return(nil)
+		skuRepository.EXPECT().DeleteProductSKU(ctx, 1, 5).Return(nil)
 
 		if err := skuService.Delete(ctx, testProduct.ShopID, 1, 5); err != nil {
 			t.Fatalf("delete sku: %v", err)
@@ -476,9 +476,9 @@ func TestDeleteProductSKU(t *testing.T) {
 		skuService, productReader, skuRepository := newTestProductSKUService(t)
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
-		skuRepository.EXPECT().LockProduct(ctx, nil, 1).Return(nil)
+		skuRepository.EXPECT().LockProduct(ctx, 1).Return(nil)
 		skuRepository.EXPECT().
-			DeleteProductSKU(ctx, nil, 1, 99).
+			DeleteProductSKU(ctx, 1, 99).
 			Return(fmt.Errorf("sku repository: %w", apperr.ErrProductSKUNotFound))
 
 		err := skuService.Delete(ctx, testProduct.ShopID, 1, 99)
@@ -499,7 +499,7 @@ func TestDeleteProductSKU(t *testing.T) {
 		)
 
 		productReader.EXPECT().GetProductByID(ctx, 1).Return(testProduct, nil)
-		skuRepository.EXPECT().LockProduct(ctx, nil, 1).Return(nil)
+		skuRepository.EXPECT().LockProduct(ctx, 1).Return(nil)
 
 		err := skuService.Delete(ctx, testProduct.ShopID, 1, 5)
 		requireErrorIs(t, err, apperr.ErrProductSKUHasInventory)

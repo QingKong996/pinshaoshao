@@ -24,7 +24,6 @@ describe("ShipmentDetailPage", () => {
 
     renderWithProviders(
       <ShipmentDetailPage
-        token="buyer-token"
         shipmentNo={shipmentNo}
         scope="buyer"
         backTo="/orders/12"
@@ -55,7 +54,6 @@ describe("ShipmentDetailPage", () => {
 
     renderWithProviders(
       <ShipmentDetailPage
-        token="merchant-token"
         shipmentNo={shipmentNo}
         scope="merchant"
         backTo="/merchant/logistics"

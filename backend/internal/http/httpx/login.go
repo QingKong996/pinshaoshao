@@ -3,6 +3,7 @@ package httpx
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -38,6 +39,7 @@ func Login(
 				Error: banned.Error(),
 			})
 		default:
+			slog.ErrorContext(c.Request.Context(), "login failed", "error", err)
 			c.JSON(http.StatusInternalServerError, ErrorResponse{
 				Error: InternalServerMessage,
 			})

@@ -3,40 +3,25 @@ package model
 import (
 	"encoding/json"
 	"time"
+
+	"pinshaoshao/internal/mock/webhookstore"
 )
 
 const (
-	DefaultNotificationMaxAttempts = 7
+	DefaultNotificationMaxAttempts = webhookstore.DefaultMaxAttempts
 	EventTypePaymentPaid           = "payment.paid"
 )
 
-type NotificationStatus string
+type NotificationStatus = webhookstore.Status
 
 const (
-	NotificationStatusPending    NotificationStatus = "pending"
-	NotificationStatusDelivering NotificationStatus = "delivering"
-	NotificationStatusSucceeded  NotificationStatus = "succeeded"
-	NotificationStatusExhausted  NotificationStatus = "exhausted"
+	NotificationStatusPending    = webhookstore.StatusPending
+	NotificationStatusDelivering = webhookstore.StatusDelivering
+	NotificationStatusSucceeded  = webhookstore.StatusSucceeded
+	NotificationStatusExhausted  = webhookstore.StatusExhausted
 )
 
-type Notification struct {
-	ID            int64
-	EventID       string
-	PaymentID     int64
-	EventType     string
-	TargetURL     string
-	Payload       []byte
-	Status        NotificationStatus
-	AttemptCount  int
-	MaxAttempts   int
-	NextAttemptAt time.Time
-	LockedUntil   *time.Time
-	LastAttemptAt *time.Time
-	DeliveredAt   *time.Time
-	LastError     *string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
+type Notification = webhookstore.Record
 
 type PaymentEvent struct {
 	ID         string           `json:"id"`
@@ -82,15 +67,15 @@ func NewPaidNotification(
 	payload []byte,
 	maxAttempts int,
 	now time.Time,
-) *Notification {
+) *webhookstore.Record {
 	now = now.UTC()
-	return &Notification{
+	return &webhookstore.Record{
 		EventID:       eventID,
-		PaymentID:     payment.ID,
+		ParentID:      payment.ID,
 		EventType:     EventTypePaymentPaid,
 		TargetURL:     payment.NotifyURL,
 		Payload:       payload,
-		Status:        NotificationStatusPending,
+		Status:        webhookstore.StatusPending,
 		MaxAttempts:   maxAttempts,
 		NextAttemptAt: now,
 		CreatedAt:     now,

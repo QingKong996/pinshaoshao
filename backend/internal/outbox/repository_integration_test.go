@@ -83,7 +83,7 @@ func resetOutbox(t *testing.T) {
 func TestWriterEnqueueDeduplicatesByEventKey(t *testing.T) {
 	resetOutbox(t)
 	ctx := context.Background()
-	writer := outbox.NewWriter()
+	writer := outbox.NewWriter(testPool)
 	event := outbox.Event{
 		Key:           "payment.close:1",
 		Topic:         outbox.TopicPaymentCloseProvider,
@@ -92,13 +92,13 @@ func TestWriterEnqueueDeduplicatesByEventKey(t *testing.T) {
 		Payload:       []byte(`{"provider_transaction_id":"provider-1"}`),
 	}
 
-	if err := writer.Enqueue(ctx, testPool, event); err != nil {
+	if err := writer.Enqueue(ctx, event); err != nil {
 		t.Fatalf("enqueue first event: %v", err)
 	}
 	event.Topic = "other"
 	event.AggregateID = 2
 	event.Payload = []byte(`{"provider_transaction_id":"provider-2"}`)
-	if err := writer.Enqueue(ctx, testPool, event); err != nil {
+	if err := writer.Enqueue(ctx, event); err != nil {
 		t.Fatalf("enqueue duplicate event: %v", err)
 	}
 
@@ -119,9 +119,9 @@ func TestWriterEnqueueDeduplicatesByEventKey(t *testing.T) {
 func TestRepositoryClaimSkipsLockedEvents(t *testing.T) {
 	resetOutbox(t)
 	ctx := context.Background()
-	writer := outbox.NewWriter()
+	writer := outbox.NewWriter(testPool)
 	for index, key := range []string{"event-1", "event-2"} {
-		if err := writer.Enqueue(ctx, testPool, outbox.Event{
+		if err := writer.Enqueue(ctx, outbox.Event{
 			Key:           key,
 			Topic:         outbox.TopicPaymentCloseProvider,
 			AggregateType: "payment",
@@ -158,8 +158,8 @@ func TestRepositoryClaimSkipsLockedEvents(t *testing.T) {
 func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 	resetOutbox(t)
 	ctx := context.Background()
-	writer := outbox.NewWriter()
-	if err := writer.Enqueue(ctx, testPool, outbox.Event{
+	writer := outbox.NewWriter(testPool)
+	if err := writer.Enqueue(ctx, outbox.Event{
 		Key:           "event-1",
 		Topic:         outbox.TopicPaymentCloseProvider,
 		AggregateType: "payment",
@@ -232,7 +232,7 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 func TestRepositoryMarkPublishedCompletesEvent(t *testing.T) {
 	resetOutbox(t)
 	ctx := context.Background()
-	if err := outbox.NewWriter().Enqueue(ctx, testPool, outbox.Event{
+	if err := outbox.NewWriter(testPool).Enqueue(ctx, outbox.Event{
 		Key:           "event-1",
 		Topic:         outbox.TopicPaymentCloseProvider,
 		AggregateType: "payment",
@@ -279,7 +279,7 @@ func TestRepositoryMarkPublishedCompletesEvent(t *testing.T) {
 func TestRepositoryIgnoresStaleClaimResult(t *testing.T) {
 	resetOutbox(t)
 	ctx := context.Background()
-	if err := outbox.NewWriter().Enqueue(ctx, testPool, outbox.Event{
+	if err := outbox.NewWriter(testPool).Enqueue(ctx, outbox.Event{
 		Key:           "event-1",
 		Topic:         outbox.TopicPaymentCloseProvider,
 		AggregateType: "payment",

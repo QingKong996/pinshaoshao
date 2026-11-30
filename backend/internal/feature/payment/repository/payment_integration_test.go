@@ -85,7 +85,7 @@ func TestPaymentRepositoryPersistsProviderState(t *testing.T) {
 	repository := newPaymentRepository()
 
 	paymentNo := uuid.NewString()
-	payment, err := repository.CreatePending(ctx, testPool, paymentNo, orderID, 3998)
+	payment, err := repository.CreatePending(ctx, paymentNo, orderID, 3998)
 	if err != nil {
 		t.Fatalf("create pending payment: %v", err)
 	}
@@ -106,7 +106,6 @@ func TestPaymentRepositoryPersistsProviderState(t *testing.T) {
 	nextReconciliationAt := time.Now().UTC().Add(30 * time.Second)
 	if err := repository.MarkProviderCreateAttempted(
 		ctx,
-		testPool,
 		payment.ID,
 		nextReconciliationAt,
 	); err != nil {
@@ -122,7 +121,7 @@ func TestPaymentRepositoryPersistsProviderState(t *testing.T) {
 		t.Fatalf("set provider transaction: %v", err)
 	}
 
-	stored, err := repository.GetByPaymentNo(ctx, testPool, paymentNo, false)
+	stored, err := repository.GetByPaymentNo(ctx, paymentNo, false)
 	if err != nil {
 		t.Fatalf("get stored payment: %v", err)
 	}
@@ -136,10 +135,10 @@ func TestPaymentRepositoryPersistsProviderState(t *testing.T) {
 	if err := stored.MarkSucceeded(providerTransactionID, paidAt); err != nil {
 		t.Fatalf("mark payment succeeded: %v", err)
 	}
-	if err := repository.SavePaid(ctx, testPool, stored); err != nil {
+	if err := repository.SavePaid(ctx, stored); err != nil {
 		t.Fatalf("save paid payment: %v", err)
 	}
-	paid, err := repository.GetByPaymentNo(ctx, testPool, paymentNo, false)
+	paid, err := repository.GetByPaymentNo(ctx, paymentNo, false)
 	if err != nil {
 		t.Fatalf("get paid payment: %v", err)
 	}
@@ -157,11 +156,11 @@ func TestPaymentRepositoryPersistsClosedReconciliation(t *testing.T) {
 	orderID := insertOrder(t, userID, 3998)
 	repository := newPaymentRepository()
 
-	payment, err := repository.CreatePending(ctx, testPool, uuid.NewString(), orderID, 3998)
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), orderID, 3998)
 	if err != nil {
 		t.Fatalf("create pending payment: %v", err)
 	}
-	if err := repository.SaveClosed(ctx, testPool, &model.Payment{
+	if err := repository.SaveClosed(ctx, &model.Payment{
 		ID:        payment.ID,
 		UpdatedAt: time.Now().UTC(),
 	}, true); err != nil {
@@ -211,11 +210,11 @@ func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	repository := newPaymentRepository()
 	refundRepository := paymentrepository.NewRefundRepository(testPool)
 
-	payment, err := repository.CreatePending(ctx, testPool, uuid.NewString(), orderID, 3998)
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), orderID, 3998)
 	if err != nil {
 		t.Fatalf("create pending payment: %v", err)
 	}
-	refund, err := repository.EnsureCancelledRefund(ctx, testPool, payment)
+	refund, err := repository.EnsureCancelledRefund(ctx, payment)
 	if err != nil {
 		t.Fatalf("ensure cancelled refund: %v", err)
 	}
@@ -267,13 +266,13 @@ func TestPaymentRepositoryEnqueuesDuplicateRefund(t *testing.T) {
 	orderID := insertOrder(t, userID, 3998)
 	repository := newPaymentRepository()
 
-	payment, err := repository.CreatePending(ctx, testPool, uuid.NewString(), orderID, 3998)
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), orderID, 3998)
 	if err != nil {
 		t.Fatalf("create pending payment: %v", err)
 	}
 	providerTransactionID := uuid.NewString()
 	refund := model.NewDuplicateRefund(payment, providerTransactionID)
-	if err := repository.EnqueueDuplicateRefund(ctx, testPool, refund); err != nil {
+	if err := repository.EnqueueDuplicateRefund(ctx, refund); err != nil {
 		t.Fatalf("enqueue duplicate refund: %v", err)
 	}
 
@@ -307,7 +306,7 @@ func newPaymentRepository() *paymentrepository.PaymentRepository {
 	return paymentrepository.NewPaymentRepository(
 		testPool,
 		refundRepository,
-		outbox.NewWriter(),
+		outbox.NewWriter(testPool),
 	)
 }
 

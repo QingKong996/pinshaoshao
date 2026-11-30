@@ -20,7 +20,7 @@ const paymentColumns = `id, payment_no::text, order_id, provider, provider_trans
 provider_create_attempted_at, status::text, amount_cents, paid_at, created_at, updated_at`
 
 type PaymentOutboxWriter interface {
-	Enqueue(ctx context.Context, db database.DBTX, event outbox.Event) error
+	Enqueue(ctx context.Context, event outbox.Event) error
 }
 
 type PaymentRepository struct {
@@ -43,7 +43,6 @@ func NewPaymentRepository(
 
 func (r *PaymentRepository) CreatePending(
 	ctx context.Context,
-	db database.DBTX,
 	paymentNo string,
 	orderID int,
 	amountCents int64,
@@ -52,7 +51,7 @@ func (r *PaymentRepository) CreatePending(
     (payment_no, order_id, provider, status, amount_cents)
 VALUES ($1::uuid, $2, $3, 'pending', $4)
 RETURNING ` + paymentColumns
-	payment, err := scanPayment(db.QueryRow(
+	payment, err := scanPayment(database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		query,
 		paymentNo,
@@ -79,14 +78,14 @@ WHERE payment_no = $1::uuid
       FROM orders
       WHERE id = payments.order_id AND user_id = $2
   )`
-	payment, err := scanPayment(r.pool.QueryRow(ctx, query, paymentNo, userID))
+	payment, err := scanPayment(database.Conn(ctx, r.pool).QueryRow(ctx, query, paymentNo, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrPaymentNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("repository.GetPayment: %w", err)
 	}
-	if err := r.attachRefund(ctx, r.pool, payment); err != nil {
+	if err := r.AttachRefund(ctx, payment); err != nil {
 		return nil, err
 	}
 	return payment, nil
@@ -106,14 +105,14 @@ WHERE order_id = $1
       WHERE id = $1 AND user_id = $2
   )`
 
-	payment, err := scanPayment(r.pool.QueryRow(ctx, query, orderID, userID))
+	payment, err := scanPayment(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrPaymentNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("repository.GetPaymentForOrder: %w", err)
 	}
-	if err := r.attachRefund(ctx, r.pool, payment); err != nil {
+	if err := r.AttachRefund(ctx, payment); err != nil {
 		return nil, fmt.Errorf("repository.GetPaymentForOrder: %w", err)
 	}
 	return payment, nil
@@ -121,19 +120,17 @@ WHERE order_id = $1
 
 func (r *PaymentRepository) GetByPaymentNo(
 	ctx context.Context,
-	db database.DBTX,
 	paymentNo string,
 	forUpdate bool,
 ) (*model.Payment, error) {
-	return getByPaymentNo(ctx, db, paymentNo, forUpdate)
+	return getByPaymentNo(ctx, database.Conn(ctx, r.pool), paymentNo, forUpdate)
 }
 
 func (r *PaymentRepository) GetByOrderForUpdate(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) (*model.Payment, error) {
-	payment, err := getByOrderForUpdate(ctx, db, orderID)
+	payment, err := getByOrderForUpdate(ctx, database.Conn(ctx, r.pool), orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrPaymentNotFound
 	}
@@ -142,7 +139,6 @@ func (r *PaymentRepository) GetByOrderForUpdate(
 
 func (r *PaymentRepository) MarkProviderCreateAttempted(
 	ctx context.Context,
-	db database.DBTX,
 	paymentID int64,
 	nextReconciliationAt time.Time,
 ) error {
@@ -151,7 +147,7 @@ SET provider_create_attempted_at = now(),
     reconciliation_next_at = GREATEST(reconciliation_next_at, $2),
     updated_at = now()
 WHERE id = $1 AND status = 'pending'`
-	if _, err := db.Exec(ctx, query, paymentID, nextReconciliationAt.UTC()); err != nil {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, paymentID, nextReconciliationAt.UTC()); err != nil {
 		return fmt.Errorf("mark provider create attempted: %w", err)
 	}
 	return nil
@@ -170,7 +166,8 @@ WHERE payment_no = $1::uuid
   AND status IN ('pending', 'succeeded')
   AND (provider_transaction_id IS NULL OR provider_transaction_id = $2)`
 
-	tag, err := r.pool.Exec(ctx, query, paymentNo, providerTransactionID)
+	db := database.Conn(ctx, r.pool)
+	tag, err := db.Exec(ctx, query, paymentNo, providerTransactionID)
 	if err != nil {
 		return fmt.Errorf("set provider transaction: %w", err)
 	}
@@ -179,7 +176,7 @@ WHERE payment_no = $1::uuid
 	}
 
 	var status string
-	if err := r.pool.QueryRow(
+	if err := db.QueryRow(
 		ctx,
 		`SELECT status::text FROM payments WHERE payment_no = $1::uuid`,
 		paymentNo,
@@ -205,7 +202,7 @@ func (r *PaymentRepository) EnqueueProviderClose(
 	}
 
 	var paymentID int64
-	if err := r.pool.QueryRow(
+	if err := database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		`SELECT id FROM payments WHERE payment_no = $1::uuid`,
 		paymentNo,
@@ -216,42 +213,16 @@ func (r *PaymentRepository) EnqueueProviderClose(
 		return fmt.Errorf("read payment id for close event: %w", err)
 	}
 
-	return enqueueProviderClose(
-		ctx,
-		r.outbox,
-		r.pool,
-		paymentID,
-		paymentNo,
-		providerTransactionID,
-	)
+	return r.EnqueueProviderCloseByID(ctx, paymentID, paymentNo, providerTransactionID)
 }
 
-func (r *PaymentRepository) EnqueueProviderCloseTx(
+func (r *PaymentRepository) EnqueueProviderCloseByID(
 	ctx context.Context,
-	db database.DBTX,
 	paymentID int64,
 	paymentNo string,
 	providerTransactionID string,
 ) error {
-	return enqueueProviderClose(
-		ctx,
-		r.outbox,
-		db,
-		paymentID,
-		paymentNo,
-		providerTransactionID,
-	)
-}
-
-func enqueueProviderClose(
-	ctx context.Context,
-	outboxWriter PaymentOutboxWriter,
-	db database.DBTX,
-	paymentID int64,
-	paymentNo string,
-	providerTransactionID string,
-) error {
-	if outboxWriter == nil {
+	if r.outbox == nil {
 		return apperr.ErrInternalServer
 	}
 	payload, err := json.Marshal(struct {
@@ -264,7 +235,7 @@ func enqueueProviderClose(
 	if err != nil {
 		return fmt.Errorf("encode payment close event: %w", err)
 	}
-	return outboxWriter.Enqueue(ctx, db, outbox.Event{
+	return r.outbox.Enqueue(ctx, outbox.Event{
 		Key:           "payment.close:" + paymentNo,
 		Topic:         outbox.TopicPaymentCloseProvider,
 		AggregateType: "payment",
@@ -275,7 +246,6 @@ func enqueueProviderClose(
 
 func (r *PaymentRepository) SavePaid(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) error {
 	const query = `UPDATE payments
@@ -287,7 +257,7 @@ SET provider_transaction_id = $2,
     reconciliation_last_error = NULL,
     updated_at = now()
 WHERE id = $1 AND status IN ('pending', 'closed')`
-	tag, err := db.Exec(
+	tag, err := database.Conn(ctx, r.pool).Exec(
 		ctx,
 		query,
 		payment.ID,
@@ -305,18 +275,16 @@ WHERE id = $1 AND status IN ('pending', 'closed')`
 
 func (r *PaymentRepository) EnsureCancelledRefund(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) (*model.Refund, error) {
 	if r.refunds == nil {
 		return nil, apperr.ErrInternalServer
 	}
-	return r.refunds.EnsureForCancelledPayment(ctx, db, payment)
+	return r.refunds.EnsureForCancelledPayment(ctx, payment)
 }
 
 func (r *PaymentRepository) EnqueueDuplicateRefund(
 	ctx context.Context,
-	db database.DBTX,
 	refund model.DuplicateRefund,
 ) error {
 	if r.outbox == nil {
@@ -338,7 +306,7 @@ func (r *PaymentRepository) EnqueueDuplicateRefund(
 	if err != nil {
 		return fmt.Errorf("encode duplicate payment refund event: %w", err)
 	}
-	if err := r.outbox.Enqueue(ctx, db, outbox.Event{
+	if err := r.outbox.Enqueue(ctx, outbox.Event{
 		Key: "payment.refund_duplicate:" +
 			refund.PaymentNo + ":" + refund.ProviderTransactionID,
 		Topic:         outbox.TopicPaymentRefundDuplicate,
@@ -363,7 +331,7 @@ FROM payments p
 JOIN orders o ON o.id = p.order_id
 WHERE p.order_id = $1 AND o.user_id = $2`
 
-	return scanProviderCloseTarget(r.pool.QueryRow(ctx, query, orderID, userID))
+	return scanProviderCloseTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID, userID))
 }
 
 func (r *PaymentRepository) GetProviderCloseTarget(
@@ -377,7 +345,7 @@ FROM payments p
 JOIN orders o ON o.id = p.order_id
 WHERE p.order_id = $1`
 
-	return scanProviderCloseTarget(r.pool.QueryRow(ctx, query, orderID))
+	return scanProviderCloseTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID))
 }
 
 func scanProviderCloseTarget(row rowScanner) (*model.ProviderCloseTarget, error) {
@@ -403,15 +371,14 @@ func scanProviderCloseTarget(row rowScanner) (*model.ProviderCloseTarget, error)
 	return &target, nil
 }
 
-func (r *PaymentRepository) attachRefund(
+func (r *PaymentRepository) AttachRefund(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) error {
 	if r.refunds == nil {
 		return nil
 	}
-	refund, err := r.refunds.GetByPayment(ctx, db, payment.ID)
+	refund, err := r.refunds.GetByPayment(ctx, payment.ID)
 	if err != nil {
 		return err
 	}
@@ -419,17 +386,8 @@ func (r *PaymentRepository) attachRefund(
 	return nil
 }
 
-func (r *PaymentRepository) AttachRefund(
-	ctx context.Context,
-	db database.DBTX,
-	payment *model.Payment,
-) error {
-	return r.attachRefund(ctx, db, payment)
-}
-
 func (r *PaymentRepository) SaveClosed(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 	stopReconciliation bool,
 ) error {
@@ -445,7 +403,7 @@ SET status = 'closed',
     END,
     updated_at = $2
 WHERE id = $1 AND status IN ('pending', 'closed')`
-	tag, err := db.Exec(ctx, query, payment.ID, payment.UpdatedAt, stopReconciliation)
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, query, payment.ID, payment.UpdatedAt, stopReconciliation)
 	if err != nil {
 		return fmt.Errorf("save closed payment: %w", err)
 	}
@@ -471,7 +429,8 @@ SET provider_transaction_id = $2,
 WHERE payment_no = $1::uuid
   AND status IN ('pending', 'closed')
   AND (provider_transaction_id IS NULL OR provider_transaction_id = $2)`
-	tag, err := r.pool.Exec(ctx, query, paymentNo, providerTransactionID)
+	db := database.Conn(ctx, r.pool)
+	tag, err := db.Exec(ctx, query, paymentNo, providerTransactionID)
 	if err != nil {
 		return fmt.Errorf("prepare late payment: %w", err)
 	}
@@ -481,7 +440,7 @@ WHERE payment_no = $1::uuid
 
 	var status string
 	var existingProviderTransactionID *string
-	if err := r.pool.QueryRow(
+	if err := db.QueryRow(
 		ctx,
 		`SELECT status::text, provider_transaction_id
 FROM payments

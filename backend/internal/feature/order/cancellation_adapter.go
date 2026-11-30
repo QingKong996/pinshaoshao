@@ -6,7 +6,6 @@ import (
 	"time"
 
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
@@ -22,11 +21,10 @@ func newCancellationOrderStore(repository *orderrepository.OrderRepository) canc
 
 func (s cancellationOrderStore) LockForCancel(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*cancelport.CancelTarget, error) {
-	target, err := s.repository.LockForCancel(ctx, db, userID, orderID)
+	target, err := s.repository.LockForCancel(ctx, userID, orderID)
 	if err != nil {
 		return nil, mapCancellationOrderError(err)
 	}
@@ -35,13 +33,11 @@ func (s cancellationOrderStore) LockForCancel(
 
 func (s cancellationOrderStore) LockDueForCancel(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	now time.Time,
 ) (*cancelport.CancelTarget, error) {
 	target, err := s.repository.LockDueForCancel(
 		ctx,
-		db,
 		orderID,
 		now.Add(-model.PendingPaymentTTL),
 	)
@@ -53,10 +49,9 @@ func (s cancellationOrderStore) LockDueForCancel(
 
 func (s cancellationOrderStore) MarkCancelled(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) error {
-	return mapCancellationOrderError(s.repository.MarkCancelled(ctx, db, orderID))
+	return mapCancellationOrderError(s.repository.MarkCancelled(ctx, orderID))
 }
 
 func (s cancellationOrderStore) ListExpiredOrderIDs(

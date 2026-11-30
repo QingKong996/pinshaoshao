@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { describe, expect, it } from "vitest"
-import { useAuth } from "@/features/auth/model/user-context"
-import { UserAuthProvider } from "@/features/auth/model/user-provider"
+import {
+  UserAuthProvider,
+  useAuth,
+} from "@/features/auth/model/session-provider"
 import { SignInForm } from "@/features/auth/ui/sign-in-form"
 import { server } from "@/test/server"
 

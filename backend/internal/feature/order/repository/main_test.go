@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"pinshaoshao/internal/database"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	ordermodel "pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
@@ -25,7 +26,6 @@ import (
 	userrepository "pinshaoshao/internal/feature/user/repository"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -110,16 +110,11 @@ func insertBuyer(t *testing.T, username string) *usermodel.User {
 		PasswordHash: "test-password-hash",
 	}
 	userRepo := userrepository.NewUserRepository(testPool)
-	if err := userRepo.CreateUser(
-		context.Background(),
-		testPool,
-		user,
-	); err != nil {
+	if err := userRepo.CreateUser(context.Background(), user); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 	if err := userRepo.CreateSession(
 		context.Background(),
-		testPool,
 		user,
 		[]byte("test-session-"+username),
 	); err != nil {
@@ -147,10 +142,10 @@ func insertCatalogSKU(
 		Email:        shopUsername + "@example.com",
 	}
 	shopRepo := shoprepository.NewShopRepository(testPool)
-	if err := shopRepo.CreateShop(ctx, testPool, shop); err != nil {
+	if err := shopRepo.CreateShop(ctx, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
 	}
-	if err := shopRepo.CreateSession(ctx, testPool, shop, []byte("test-shop-session-"+shopUsername)); err != nil {
+	if err := shopRepo.CreateSession(ctx, shop, []byte("test-shop-session-"+shopUsername)); err != nil {
 		t.Fatalf("create shop session: %v", err)
 	}
 
@@ -170,11 +165,11 @@ func insertCatalogSKU(
 		PriceCents: priceCents,
 		IsEnabled:  enabled,
 	}
-	if err := pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := productrepository.NewProductSKURepository(testPool).CreateProductSKU(ctx, tx, sku); err != nil {
+	if err := database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := productrepository.NewProductSKURepository(testPool).CreateProductSKU(ctx, sku); err != nil {
 			return err
 		}
-		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, tx, sku.ID)
+		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, sku.ID)
 	}); err != nil {
 		t.Fatalf("create sku: %v", err)
 	}
@@ -203,11 +198,7 @@ func createTestOrder(
 	for _, line := range lines {
 		skuIDs = append(skuIDs, int64(line.SKUID))
 	}
-	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(
-		ctx,
-		testPool,
-		skuIDs,
-	)
+	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(ctx, skuIDs)
 	if err != nil {
 		t.Fatalf("lock catalog SKUs: %v", err)
 	}
@@ -235,7 +226,7 @@ func createTestOrder(
 	if checkoutKey == "" {
 		checkoutKey = uuid.NewString()
 	}
-	claim, err := repository.ClaimCheckout(ctx, testPool, userID, ordermodel.CheckoutClaim{
+	claim, err := repository.ClaimCheckout(ctx, userID, ordermodel.CheckoutClaim{
 		CheckoutKey:     checkoutKey,
 		RequestHash:     testRequestHash("a"),
 		ReceiverName:    "Alice",
@@ -248,7 +239,7 @@ func createTestOrder(
 	if !claim.Created {
 		t.Fatalf("checkout claim = %+v, want a new order", claim)
 	}
-	if err := repository.SaveCheckout(ctx, testPool, claim.OrderID, draft); err != nil {
+	if err := repository.SaveCheckout(ctx, claim.OrderID, draft); err != nil {
 		t.Fatalf("save checkout: %v", err)
 	}
 	order, err := repository.Get(ctx, userID, claim.OrderID)

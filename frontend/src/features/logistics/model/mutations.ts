@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { createShipment } from "../api/shipments"
-import { shipmentQueryKeys } from "./query-keys"
+import type { CreateShipmentInput } from "../types"
+import { shipmentQueryKeys } from "./queries"
 
-export function useCreateShipment(token: string) {
+export function useCreateShipment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: Parameters<typeof createShipment>[1]) =>
-      createShipment(token, input),
+    mutationFn: (input: CreateShipmentInput) => createShipment(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: shipmentQueryKeys.all(),

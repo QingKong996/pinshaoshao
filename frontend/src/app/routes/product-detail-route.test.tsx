@@ -62,7 +62,7 @@ describe("ProductDetailRoute", () => {
     const user = userEvent.setup()
     const requestBody = vi.fn<(body: unknown) => void>()
     const queryClient = createTestQueryClient({ gcTime: 60_000 })
-    queryClient.setQueryData(cartQueryKeys.cart("token"), [])
+    queryClient.setQueryData(cartQueryKeys.cart(), [])
     server.use(
       http.get("*/api/v1/products/7", () => HttpResponse.json(product)),
       http.post("*/api/v1/cart/items", async ({ request }) => {
@@ -106,8 +106,7 @@ describe("ProductDetailRoute", () => {
     })
     await waitFor(() => {
       expect(
-        queryClient.getQueryState(cartQueryKeys.cart("token"))
-          ?.isInvalidated,
+        queryClient.getQueryState(cartQueryKeys.cart())?.isInvalidated,
       ).toBe(true)
     })
   })

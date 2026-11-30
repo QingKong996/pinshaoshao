@@ -1,14 +1,12 @@
-import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { MockShell } from "@/shared/ui/mock-shell"
+import { Outlet } from "react-router"
+import { MockShell } from "@/mock/shared/mock-shell"
 import { mockPaymentAuth } from "../model/auth"
 import { MOCK_PAYMENT_ROUTE_PATHS } from "../model/paths"
 
-const { useMockAuth } = mockPaymentAuth
-
-export function MockPaymentShell({ children }: { children: ReactNode }) {
+function MockPaymentShellLayout() {
   const { t } = useTranslation("mockpayment")
-  const { session, signOut } = useMockAuth()
+  const { session, signOut } = mockPaymentAuth.useMockAuth()
 
   return (
     <MockShell
@@ -21,7 +19,21 @@ export function MockPaymentShell({ children }: { children: ReactNode }) {
       signOut={() => void signOut()}
       signOutLabel={t("auth.signOut")}
     >
-      {children}
+      <Outlet />
     </MockShell>
   )
 }
+
+export function MockPaymentLayout({
+  onSessionChange,
+}: {
+  onSessionChange?: () => void
+}) {
+  return (
+    <mockPaymentAuth.Provider onSessionChange={onSessionChange}>
+      <MockPaymentShellLayout />
+    </mockPaymentAuth.Provider>
+  )
+}
+
+export const MockPaymentProtected = mockPaymentAuth.ProtectedOutlet

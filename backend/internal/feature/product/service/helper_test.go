@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
-
-	"pinshaoshao/internal/database"
 )
 
 type testTransactor struct{}
 
-func (testTransactor) WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error {
-	return fn(ctx, nil)
+func (testTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 type testInventoryLifecycle struct {
@@ -20,15 +18,15 @@ type testInventoryLifecycle struct {
 	deleteProductErr error
 }
 
-func (s testInventoryLifecycle) CreateEmptyForSKU(context.Context, database.DBTX, int) error {
+func (s testInventoryLifecycle) CreateEmptyForSKU(context.Context, int) error {
 	return s.createErr
 }
 
-func (s testInventoryLifecycle) DeleteEmptyForSKU(context.Context, database.DBTX, int, int) error {
+func (s testInventoryLifecycle) DeleteEmptyForSKU(context.Context, int, int) error {
 	return s.deleteSKUErr
 }
 
-func (s testInventoryLifecycle) DeleteEmptyForProduct(context.Context, database.DBTX, int) error {
+func (s testInventoryLifecycle) DeleteEmptyForProduct(context.Context, int) error {
 	return s.deleteProductErr
 }
 

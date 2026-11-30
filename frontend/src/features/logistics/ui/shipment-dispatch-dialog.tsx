@@ -31,13 +31,11 @@ import { useCreateShipment } from "../model/mutations"
 import type { Shipment } from "../types"
 
 export function ShipmentDispatchDialog({
-  token,
   open,
   onOpenChange,
   subOrderID,
   onCreated,
 }: {
-  token: string
   open: boolean
   onOpenChange: (open: boolean) => void
   subOrderID?: number
@@ -48,7 +46,7 @@ export function ShipmentDispatchDialog({
     mutateAsync: createShipment,
     reset: resetMutation,
     error: mutationError,
-  } = useCreateShipment(token)
+  } = useCreateShipment()
   const [localError, setLocalError] = useState<unknown>(null)
   const {
     register,

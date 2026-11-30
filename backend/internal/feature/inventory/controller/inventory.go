@@ -10,7 +10,7 @@ import (
 	"pinshaoshao/internal/feature/inventory/model"
 	"pinshaoshao/internal/feature/inventory/service"
 	"pinshaoshao/internal/http/authctx"
-	"strconv"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -45,7 +45,7 @@ func (c *InventoryController) List(ctx *gin.Context) {
 	items, err := c.inventoryService.List(ctx.Request.Context(), authctx.MustShopID(ctx))
 	if err != nil {
 		slog.ErrorContext(ctx.Request.Context(), "list inventory", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -77,9 +77,9 @@ func (c *InventoryController) List(ctx *gin.Context) {
 // @Security    BearerAuth
 // @Router      /merchant/inventory/{skuID} [patch]
 func (c *InventoryController) Update(ctx *gin.Context) {
-	skuID, err := strconv.Atoi(ctx.Param("skuID"))
-	if err != nil || skuID <= 0 {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+	skuID, ok := httpx.PathID(ctx, "skuID")
+	if !ok {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidSKUID.Error(),
 		})
 		return
@@ -87,7 +87,7 @@ func (c *InventoryController) Update(ctx *gin.Context) {
 
 	var req dto.UpdateInventoryRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidInventoryUpdate.Error(),
 		})
 		return
@@ -100,24 +100,24 @@ func (c *InventoryController) Update(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrInvalidInventoryUpdate):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidInventoryUpdate.Error(),
 			})
 		case errors.Is(err, apperr.ErrInventoryItemNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrInventoryItemNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrInventoryVersion):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrInventoryVersion.Error(),
 			})
 		case errors.Is(err, apperr.ErrInventoryBelowFrozen):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrInventoryBelowFrozen.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update inventory", "sku_id", skuID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}

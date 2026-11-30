@@ -125,11 +125,15 @@ func TestUpdateInventoryTotalStock(t *testing.T) {
 	sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
 	setTestInventory(t, ctx, sku.ID, 5, 2)
 
-	if err := repository.UpdateInventoryTotalStock(ctx, testPool, sku.ID, 8); err != nil {
+	version, _, err := repository.UpdateInventoryTotalStock(ctx, sku.ID, 8)
+	if err != nil {
 		t.Fatalf("update inventory: %v", err)
 	}
+	if version <= 0 {
+		t.Fatalf("version = %d, want > 0", version)
+	}
 
-	item, err := repository.GetInventoryItem(ctx, testPool, shop.ID, sku.ID)
+	item, err := repository.LockInventoryItem(ctx, shop.ID, sku.ID)
 	if err != nil {
 		t.Fatalf("get inventory: %v", err)
 	}

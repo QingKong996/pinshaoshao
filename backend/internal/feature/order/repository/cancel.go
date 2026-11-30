@@ -15,7 +15,6 @@ import (
 
 func (r *OrderRepository) LockForCancel(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*model.CancelTarget, error) {
@@ -23,7 +22,7 @@ func (r *OrderRepository) LockForCancel(
 FROM orders
 WHERE id = $1 AND user_id = $2
 FOR UPDATE`
-	target, err := lockCancelTarget(ctx, db, query, orderID, userID)
+	target, err := lockCancelTarget(ctx, database.Conn(ctx, r.pool), query, orderID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrOrderNotFound
 	}
@@ -32,7 +31,6 @@ FOR UPDATE`
 
 func (r *OrderRepository) LockDueForCancel(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	dueBefore time.Time,
 ) (*model.CancelTarget, error) {
@@ -42,7 +40,7 @@ WHERE id = $1
   AND status = 'pending_payment'
   AND created_at <= $2
 FOR UPDATE`
-	target, err := lockCancelTarget(ctx, db, query, orderID, dueBefore.UTC())
+	target, err := lockCancelTarget(ctx, database.Conn(ctx, r.pool), query, orderID, dueBefore.UTC())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -109,7 +107,8 @@ ORDER BY ois.sku_id`
 	return items, nil
 }
 
-func (r *OrderRepository) MarkCancelled(ctx context.Context, db database.DBTX, orderID int) error {
+func (r *OrderRepository) MarkCancelled(ctx context.Context, orderID int) error {
+	db := database.Conn(ctx, r.pool)
 	if _, err := db.Exec(
 		ctx,
 		`UPDATE sub_orders SET status = 'cancelled', updated_at = now()
@@ -135,11 +134,10 @@ WHERE id = $1 AND status = 'pending_payment'`,
 
 func (r *OrderRepository) Load(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*model.Order, error) {
-	return loadOrder(ctx, db, userID, orderID)
+	return loadOrder(ctx, database.Conn(ctx, r.pool), userID, orderID)
 }
 
 func (r *OrderRepository) ListDueOrderIDs(

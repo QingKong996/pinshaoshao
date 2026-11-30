@@ -4,7 +4,9 @@ import { useTranslation } from "react-i18next"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
 import { Card } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { PageHeader } from "@/shared/ui/page-header"
+import { QueryError } from "@/shared/ui/query-error"
 import { SearchInput } from "@/shared/ui/search-input"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import type { CatalogChanged, ProductCategory } from "../types"
@@ -12,17 +14,13 @@ import { useDeleteProductCategory } from "../model/mutations"
 import { describeConsoleError } from "../model/errors"
 import { useProductCategories } from "../model/queries"
 import { CategoriesTable } from "./categories-table"
-import { CategoryDeleteDialog } from "./category-delete-dialog"
 import { CategoryFormDialog } from "./category-form-dialog"
-import { QueryError } from "./query-error"
 
 const EMPTY_CATEGORIES: ProductCategory[] = []
 
 export default function MerchantConsoleCategoriesPage({
-  token,
   onCatalogChanged,
 }: {
-  token: string
   onCatalogChanged: CatalogChanged
 }) {
   const { t } = useTranslation("console")
@@ -38,11 +36,8 @@ export default function MerchantConsoleCategoriesPage({
   )
 
   const deferredSearch = useDeferredValue(search)
-  const categoriesQuery = useProductCategories(token)
-  const deleteCategoryMutation = useDeleteProductCategory(
-    token,
-    onCatalogChanged,
-  )
+  const categoriesQuery = useProductCategories()
+  const deleteCategoryMutation = useDeleteProductCategory(onCatalogChanged)
   const categories = categoriesQuery.data ?? EMPTY_CATEGORIES
   const normalizedSearch = deferredSearch.trim().toLocaleLowerCase()
   const filteredCategories = useMemo(
@@ -86,7 +81,9 @@ export default function MerchantConsoleCategoriesPage({
 
       {categoriesQuery.error && !categoriesQuery.data ? (
         <QueryError
-          error={categoriesQuery.error}
+          title={t("common.loadError")}
+          description={describeConsoleError(categoriesQuery.error, t)}
+          retryLabel={t("common.retry")}
           onRetry={categoriesQuery.refetch}
         />
       ) : (
@@ -107,7 +104,9 @@ export default function MerchantConsoleCategoriesPage({
           {categoriesQuery.error ? (
             <div className="px-4 pt-4">
               <QueryError
-                error={categoriesQuery.error}
+                title={t("common.loadError")}
+                description={describeConsoleError(categoriesQuery.error, t)}
+                retryLabel={t("common.retry")}
                 onRetry={categoriesQuery.refetch}
               />
             </div>
@@ -138,7 +137,6 @@ export default function MerchantConsoleCategoriesPage({
       )}
 
       <CategoryFormDialog
-        token={token}
         onCatalogChanged={onCatalogChanged}
         open={form.open}
         onOpenChange={(open) =>
@@ -147,8 +145,16 @@ export default function MerchantConsoleCategoriesPage({
         category={form.category ?? undefined}
       />
 
-      <CategoryDeleteDialog
-        category={deleteTarget}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("categories.deleteDialog.title")}
+        description={t("categories.deleteDialog.description", {
+          name: deleteTarget?.name ?? "",
+          count: deleteTarget?.product_count ?? 0,
+        })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("categories.deleteDialog.confirm")}
+        confirmVariant="destructive"
         isPending={deleteCategoryMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}

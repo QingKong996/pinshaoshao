@@ -13,10 +13,10 @@ import (
 
 func (r *OrderRepository) ClaimCheckout(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	claim model.CheckoutClaim,
 ) (model.CheckoutClaimResult, error) {
+	db := database.Conn(ctx, r.pool)
 	const insertQuery = `INSERT INTO orders
     (user_id, checkout_key, request_hash, receiver_name, receiver_phone, shipping_address)
 VALUES ($1, $2::uuid, $3, $4, $5, $6)
@@ -66,10 +66,10 @@ WHERE user_id = $1 AND checkout_key = $2::uuid`
 
 func (r *OrderRepository) SaveCheckout(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	draft model.CheckoutDraft,
 ) error {
+	db := database.Conn(ctx, r.pool)
 	for _, subOrder := range draft.SubOrders {
 		const insertSubOrder = `INSERT INTO sub_orders
     (order_id, shop_id, shop_name, status, total_amount_cents)

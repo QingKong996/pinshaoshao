@@ -14,6 +14,7 @@ const auth = vi.hoisted(() => ({
 
 vi.mock("@/features/auth", () => ({
   useAuth: () => auth,
+  UserMenu: () => <div data-testid="user-menu" />,
 }))
 
 function renderLayout() {

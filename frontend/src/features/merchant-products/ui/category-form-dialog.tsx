@@ -25,27 +25,19 @@ import {
 import { FormDialog } from "./form-dialog"
 
 export function CategoryFormDialog({
-  token,
   onCatalogChanged,
   open,
   onOpenChange,
   category,
 }: {
-  token: string
   onCatalogChanged: CatalogChanged
   open: boolean
   onOpenChange: (open: boolean) => void
   category?: ProductCategory
 }) {
   const { t } = useTranslation("console")
-  const createCategoryMutation = useCreateProductCategory(
-    token,
-    onCatalogChanged,
-  )
-  const updateCategoryMutation = useUpdateProductCategory(
-    token,
-    onCatalogChanged,
-  )
+  const createCategoryMutation = useCreateProductCategory(onCatalogChanged)
+  const updateCategoryMutation = useUpdateProductCategory(onCatalogChanged)
   const saveError = category
     ? updateCategoryMutation.error
     : createCategoryMutation.error

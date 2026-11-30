@@ -93,14 +93,12 @@ func insertAddressUser(t *testing.T, username string) *usermodel.User {
 	repository := userrepository.NewUserRepository(testPool)
 	if err := repository.CreateUser(
 		context.Background(),
-		testPool,
 		user,
 	); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 	if err := repository.CreateSession(
 		context.Background(),
-		testPool,
 		user,
 		[]byte("test-session-"+username),
 	); err != nil {

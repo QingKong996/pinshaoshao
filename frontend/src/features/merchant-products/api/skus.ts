@@ -1,49 +1,38 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { merchantApiClient } from "@/shared/api/client"
 import type { ProductSKU, ProductSKUInput } from "../types"
 
-export async function listProductSKUs(token: string, productID: number) {
-  const { data } = await apiClient.get<ProductSKU[]>(
+export async function listProductSKUs(productID: number) {
+  const { data } = await merchantApiClient.get<ProductSKU[]>(
     `/merchant/products/${productID}/skus`,
-    authorized(token),
   )
   return data
 }
 
 export async function createProductSKU(
-  token: string,
   productID: number,
   input: ProductSKUInput,
 ) {
-  const { data } = await apiClient.post<ProductSKU>(
+  const { data } = await merchantApiClient.post<ProductSKU>(
     `/merchant/products/${productID}/skus`,
     input,
-    authorized(token),
   )
   return data
 }
 
 export async function updateProductSKU(
-  token: string,
   productID: number,
   skuID: number,
   input: ProductSKUInput,
 ) {
-  const { data } = await apiClient.patch<ProductSKU>(
+  const { data } = await merchantApiClient.patch<ProductSKU>(
     `/merchant/products/${productID}/skus/${skuID}`,
     input,
-    authorized(token),
   )
   return data
 }
 
-export async function deleteProductSKU(
-  token: string,
-  productID: number,
-  skuID: number,
-) {
-  await apiClient.delete(
+export async function deleteProductSKU(productID: number, skuID: number) {
+  await merchantApiClient.delete(
     `/merchant/products/${productID}/skus/${skuID}`,
-    authorized(token),
   )
 }

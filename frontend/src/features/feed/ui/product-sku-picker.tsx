@@ -2,7 +2,7 @@ import type { TFunction } from "i18next"
 import { useTranslation } from "react-i18next"
 import { cn } from "cn"
 import { Badge } from "@/shared/ui/badge"
-import { formatPriceCents } from "@/shared/lib/format"
+import { formatPriceCents, formatSpecs } from "@/shared/lib/format"
 import {
   getSKUStatus,
   type ProductSKUStatus,
@@ -15,7 +15,6 @@ import {
   type ProductSKUSelection,
 } from "../model/sku-options"
 import type { ProductSKU } from "../types"
-import { formatProductSpecs } from "./format-specs"
 
 export function ProductSKUPicker({
   skus,
@@ -162,7 +161,7 @@ function ProductSKUList({
                 <input
                   type="radio"
                   name="product-sku"
-                  aria-label={formatProductSpecs(
+                  aria-label={formatSpecs(
                     sku.specs,
                     t("detail.skus.noSpecs"),
                   )}
@@ -174,7 +173,7 @@ function ProductSKUList({
                 <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
                   <span className="min-w-0">
                     <span className="block font-medium">
-                      {formatProductSpecs(
+                      {formatSpecs(
                         sku.specs,
                         t("detail.skus.noSpecs"),
                       )}
