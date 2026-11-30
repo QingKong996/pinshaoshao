@@ -15,13 +15,8 @@ type Selection struct {
 }
 
 type Item struct {
-	ID             int
-	ProductID      int
-	SKUID          int
-	ProductName    string
-	Specs          map[string]string
-	UnitPriceCents int64
-	Quantity       int
+	SKUID    int
+	Quantity int
 }
 
 // Checkout exposes the cart writes required by order placement.

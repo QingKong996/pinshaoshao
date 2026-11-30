@@ -17,6 +17,7 @@ import (
 	mockpayrepository "pinshaoshao/internal/mock/payment/repository"
 	mockpayservice "pinshaoshao/internal/mock/payment/service"
 	"pinshaoshao/internal/mock/webhookpolicy"
+	mockworker "pinshaoshao/internal/mock/worker"
 	"pinshaoshao/internal/webhooksig"
 
 	"github.com/gin-gonic/gin"
@@ -85,11 +86,11 @@ type Module struct {
 	notifications   *mockpayservice.NotificationService
 	authService     *mockauth.Service
 	config          Config
+	notification    *mockworker.Poller
+	expiry          *mockworker.Poller
 
 	mu      sync.Mutex
 	started bool
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
 }
 
 func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
@@ -129,7 +130,7 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 		},
 	)
 
-	return &Module{
+	module := &Module{
 		paymentHandler:  mockpayhandler.NewPaymentHandler(paymentService, config.PublicBaseURL),
 		refundHandler:   mockpayhandler.NewRefundHandler(refundService),
 		checkoutHandler: mockpayhandler.NewCheckoutHandler(paymentService),
@@ -139,7 +140,16 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 		payments:        paymentService,
 		notifications:   notificationService,
 		config:          config,
-	}, nil
+	}
+	module.notification = mockworker.New(
+		config.NotificationPollInterval,
+		module.deliverNotifications,
+	)
+	module.expiry = mockworker.New(
+		config.ExpiryPollInterval,
+		module.closeExpiredPayments,
+	)
+	return module, nil
 }
 
 func (m *Module) BootstrapAuth(ctx context.Context) error {
@@ -177,12 +187,9 @@ func (m *Module) Start(ctx context.Context) {
 		return
 	}
 
-	workerCtx, cancel := context.WithCancel(ctx)
-	m.cancel = cancel
 	m.started = true
-	m.wg.Add(2)
-	go m.runNotificationWorker(workerCtx)
-	go m.runExpiryWorker(workerCtx)
+	m.notification.Start(ctx)
+	m.expiry.Start(ctx)
 }
 
 func (m *Module) Stop() {
@@ -191,50 +198,25 @@ func (m *Module) Stop() {
 		m.mu.Unlock()
 		return
 	}
-	cancel := m.cancel
 	m.started = false
 	m.mu.Unlock()
 
-	cancel()
-	m.wg.Wait()
+	m.notification.Stop()
+	m.expiry.Stop()
 }
 
-func (m *Module) runNotificationWorker(ctx context.Context) {
-	defer m.wg.Done()
-	ticker := time.NewTicker(m.config.NotificationPollInterval)
-	defer ticker.Stop()
-
-	for {
-		if err := m.notifications.DeliverDue(ctx, m.config.NotificationBatchSize); err != nil &&
-			ctx.Err() == nil {
-			slog.ErrorContext(ctx, "deliver mock payment notifications", "error", err)
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+func (m *Module) deliverNotifications(ctx context.Context) {
+	if err := m.notifications.DeliverDue(ctx, m.config.NotificationBatchSize); err != nil &&
+		ctx.Err() == nil {
+		slog.ErrorContext(ctx, "deliver mock payment notifications", "error", err)
 	}
 }
 
-func (m *Module) runExpiryWorker(ctx context.Context) {
-	defer m.wg.Done()
-	ticker := time.NewTicker(m.config.ExpiryPollInterval)
-	defer ticker.Stop()
-
-	for {
-		closed, err := m.payments.CloseExpired(ctx, m.config.PaymentExpiryBatchSize)
-		if err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "close expired mock payments", "error", err)
-		} else if closed > 0 {
-			slog.InfoContext(ctx, "closed expired mock payments", "count", closed)
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+func (m *Module) closeExpiredPayments(ctx context.Context) {
+	closed, err := m.payments.CloseExpired(ctx, m.config.PaymentExpiryBatchSize)
+	if err != nil && ctx.Err() == nil {
+		slog.ErrorContext(ctx, "close expired mock payments", "error", err)
+	} else if closed > 0 {
+		slog.InfoContext(ctx, "closed expired mock payments", "count", closed)
 	}
 }

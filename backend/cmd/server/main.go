@@ -167,6 +167,7 @@ func main() {
 	orderModule := ordermodule.NewModule(
 		pool,
 		cartModule.Checkout(),
+		productModule.Catalog(),
 		inventoryModule.Reservation(),
 	)
 	logisticsModule, err := logisticsmodule.NewModule(
@@ -194,7 +195,6 @@ func main() {
 		database.NewTransactor(pool),
 	)
 	orderModule.SetCancellation(cancellationService)
-	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	paymentModule.SetOrderLifecycle(cancellationService)
 	cancellationWorker := cancellation.NewExpiryWorker(cancellationService, time.Minute, 100)
 

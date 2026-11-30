@@ -28,6 +28,10 @@ jobs:
         working-directory: backend
         run: go test ./...
 
+      - name: Check architecture
+        working-directory: backend
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check
+
       - name: Run integration tests
         working-directory: backend
         run: go test -tags=integration ./...

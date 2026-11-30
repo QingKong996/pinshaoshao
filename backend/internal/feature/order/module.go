@@ -12,6 +12,7 @@ import (
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	orderservice "pinshaoshao/internal/feature/order/service"
 	"pinshaoshao/internal/feature/order/shippingport"
+	"pinshaoshao/internal/feature/product/catalogport"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -34,12 +35,14 @@ type Module struct {
 func NewModule(
 	pool *pgxpool.Pool,
 	checkout checkoutport.Checkout,
+	catalog catalogport.Catalog,
 	reservation inventoryfeature.Reservation,
 ) *Module {
 	orderRepository := orderrepository.NewOrderRepository(pool)
 	orderService := orderservice.NewOrderService(
 		orderRepository,
 		checkout,
+		catalog,
 		reservation,
 		database.NewTransactor(pool),
 	)
@@ -56,10 +59,6 @@ func (m *Module) SetCancellation(canceller CancellationService) {
 	adapter := orderCancellationAdapter{service: canceller}
 	m.canceller = adapter
 	m.controller.SetCanceller(adapter)
-}
-
-func (m *Module) SetPaymentReconciler(reconciler orderservice.PaymentReconciler) {
-	m.orderService.SetPaymentReconciler(reconciler)
 }
 
 // CancellationOrderPort returns the order operations needed by cancellation.

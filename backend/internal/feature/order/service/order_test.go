@@ -17,6 +17,7 @@ import (
 	"pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/order/service"
+	"pinshaoshao/internal/feature/product/catalogport"
 
 	"go.uber.org/mock/gomock"
 )
@@ -26,7 +27,7 @@ const testCheckoutKey = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
 func newTestService(t *testing.T) (*service.OrderService, *mocks.MockOrderRepository) {
 	t.Helper()
 
-	orderService, repository, _, _ := newTestServiceWithCheckout(t)
+	orderService, repository, _, _, _ := newTestServiceWithCheckout(t)
 	return orderService, repository
 }
 
@@ -36,19 +37,22 @@ func newTestServiceWithCheckout(
 	*service.OrderService,
 	*mocks.MockOrderRepository,
 	*fakeCheckout,
+	*fakeCatalog,
 	*fakeReservation,
 ) {
 	t.Helper()
 
 	repository := mocks.NewMockOrderRepository(gomock.NewController(t))
 	checkout := &fakeCheckout{}
+	catalog := &fakeCatalog{skus: make(map[int]catalogport.SKU)}
 	reservation := &fakeReservation{}
 	return service.NewOrderService(
 		repository,
 		checkout,
+		catalog,
 		reservation,
 		noopTransactor{},
-	), repository, checkout, reservation
+	), repository, checkout, catalog, reservation
 }
 
 type noopTransactor struct{}
@@ -76,6 +80,20 @@ func (f *fakeCheckout) ConsumeSelected(
 		return nil, nil
 	}
 	return f.consume(ctx, db, userID, selections)
+}
+
+type fakeCatalog struct {
+	skus  map[int]catalogport.SKU
+	locks [][]int64
+}
+
+func (f *fakeCatalog) LockSKUs(
+	_ context.Context,
+	_ database.DBTX,
+	skuIDs []int64,
+) (map[int]catalogport.SKU, error) {
+	f.locks = append(f.locks, skuIDs)
+	return f.skus, nil
 }
 
 type fakeReservation struct {
@@ -111,24 +129,9 @@ func (f *fakeReservation) Commit(
 	return f.commitErr
 }
 
-type fakePaymentReconciler struct {
-	changed bool
-	err     error
-	calls   int
-}
-
-func (f *fakePaymentReconciler) ReconcileOrder(
-	context.Context,
-	int,
-	int,
-) (bool, error) {
-	f.calls++
-	return f.changed, f.err
-}
-
 func TestOrderServiceCreateFromCart(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, checkout, reservation := newTestServiceWithCheckout(t)
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	order := &model.Order{ID: 42}
 
 	checkout.consume = func(
@@ -147,23 +150,39 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 		}
 		return []checkoutport.Item{
 			{
-				ID:             1,
-				ProductID:      10,
-				SKUID:          5,
-				ProductName:    "T-shirt",
-				Specs:          map[string]string{"color": "black"},
-				UnitPriceCents: 1999,
-				Quantity:       2,
+				SKUID:    5,
+				Quantity: 2,
 			},
 			{
-				ID:             2,
-				ProductID:      11,
-				SKUID:          6,
-				ProductName:    "Socks",
-				UnitPriceCents: 2999,
-				Quantity:       1,
+				SKUID:    6,
+				Quantity: 1,
 			},
 		}, nil
+	}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {
+			SKUID:       5,
+			ProductID:   10,
+			ProductName: "T-shirt",
+			Specs:       map[string]string{"color": "black"},
+			PriceCents:  1999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
+		6: {
+			SKUID:       6,
+			ProductID:   11,
+			ProductName: "Socks",
+			PriceCents:  2999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
 	}
 
 	repository.EXPECT().
@@ -192,33 +211,6 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 			}, nil
 		})
 	repository.EXPECT().
-		LockCatalogSKUs(ctx, nil, []int64{5, 6}).
-		Return(map[int]model.CatalogSKU{
-			5: {
-				SKUID:       5,
-				ProductID:   10,
-				ProductName: "T-shirt",
-				Specs:       map[string]string{"color": "black"},
-				PriceCents:  1999,
-				ShopID:      3,
-				ShopName:    "Example shop",
-				ShopStatus:  "active",
-				Status:      "on_shelf",
-				Enabled:     true,
-			},
-			6: {
-				SKUID:       6,
-				ProductID:   11,
-				ProductName: "Socks",
-				PriceCents:  2999,
-				ShopID:      3,
-				ShopName:    "Example shop",
-				ShopStatus:  "active",
-				Status:      "on_shelf",
-				Enabled:     true,
-			},
-		}, nil)
-	repository.EXPECT().
 		SaveCheckout(ctx, nil, 42, gomock.Any()).
 		DoAndReturn(func(
 			_ context.Context,
@@ -229,7 +221,9 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 			if draft.Status != model.OrderStatusPendingPayment ||
 				draft.TotalAmountCents != 6997 ||
 				len(draft.SubOrders) != 1 ||
-				len(draft.SubOrders[0].Items) != 2 {
+				len(draft.SubOrders[0].Items) != 2 ||
+				draft.SubOrders[0].Items[0].ProductName != "T-shirt" ||
+				draft.SubOrders[0].Items[1].ProductName != "Socks" {
 				t.Fatalf("draft = %+v", draft)
 			}
 			return nil
@@ -258,11 +252,14 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 		reservation.frozen[0][1].SKUID != 6 {
 		t.Fatalf("frozen reservations = %+v", reservation.frozen)
 	}
+	if len(catalog.locks) != 1 || len(catalog.locks[0]) != 2 {
+		t.Fatalf("catalog locks = %+v, want one lookup for two SKUs", catalog.locks)
+	}
 }
 
 func TestOrderServiceCreateIsIdempotentByCheckoutKey(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, checkout, _ := newTestServiceWithCheckout(t)
+	orderService, repository, checkout, _, _ := newTestServiceWithCheckout(t)
 	order := &model.Order{ID: 42}
 
 	repository.EXPECT().
@@ -297,7 +294,7 @@ func TestOrderServiceCreateIsIdempotentByCheckoutKey(t *testing.T) {
 
 func TestOrderServiceCreateRejectsCheckoutConflict(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, _, _ := newTestServiceWithCheckout(t)
+	orderService, repository, _, _, _ := newTestServiceWithCheckout(t)
 
 	repository.EXPECT().
 		ClaimCheckout(ctx, nil, 7, gomock.Any()).
@@ -370,8 +367,21 @@ func TestOrderServiceCreateRejectsInvalidInput(t *testing.T) {
 
 func TestOrderServiceCreateDirect(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, checkout, reservation := newTestServiceWithCheckout(t)
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	order := &model.Order{ID: 42}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {
+			SKUID:       5,
+			ProductID:   10,
+			ProductName: "T-shirt",
+			PriceCents:  1999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
+	}
 
 	repository.EXPECT().
 		ClaimCheckout(ctx, nil, 7, gomock.Any()).
@@ -387,21 +397,6 @@ func TestOrderServiceCreateDirect(t *testing.T) {
 				Created:     true,
 			}, nil
 		})
-	repository.EXPECT().
-		LockCatalogSKUs(ctx, nil, []int64{5}).
-		Return(map[int]model.CatalogSKU{
-			5: {
-				SKUID:       5,
-				ProductID:   10,
-				ProductName: "T-shirt",
-				PriceCents:  1999,
-				ShopID:      3,
-				ShopName:    "Example shop",
-				ShopStatus:  "active",
-				Status:      "on_shelf",
-				Enabled:     true,
-			},
-		}, nil)
 	repository.EXPECT().
 		SaveCheckout(ctx, nil, 42, gomock.Any()).
 		DoAndReturn(func(
@@ -442,15 +437,16 @@ func TestOrderServiceCreateDirect(t *testing.T) {
 
 func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, checkout, reservation := newTestServiceWithCheckout(t)
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	checkout.consume = func(
 		context.Context,
 		database.DBTX,
 		int,
 		[]checkoutport.Selection,
 	) ([]checkoutport.Item, error) {
-		return []checkoutport.Item{{ID: 1, ProductID: 10, SKUID: 5, Quantity: 1}}, nil
+		return []checkoutport.Item{{SKUID: 5, Quantity: 1}}, nil
 	}
+	catalog.skus = map[int]catalogport.SKU{5: {SKUID: 5, Status: "off_shelf"}}
 
 	repository.EXPECT().
 		ClaimCheckout(ctx, nil, 7, gomock.Any()).
@@ -466,10 +462,6 @@ func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
 				Created:     true,
 			}, nil
 		})
-	repository.EXPECT().
-		LockCatalogSKUs(ctx, nil, []int64{5}).
-		Return(map[int]model.CatalogSKU{5: {SKUID: 5, Status: "off_shelf"}}, nil)
-
 	_, err := orderService.Create(ctx, 7, service.CreateOrderInput{
 		CheckoutKey:     testCheckoutKey,
 		Items:           []model.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
@@ -487,14 +479,17 @@ func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
 
 func TestOrderServiceCreateMapsInsufficientStock(t *testing.T) {
 	ctx := context.Background()
-	orderService, repository, checkout, reservation := newTestServiceWithCheckout(t)
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	checkout.consume = func(
 		context.Context,
 		database.DBTX,
 		int,
 		[]checkoutport.Selection,
 	) ([]checkoutport.Item, error) {
-		return []checkoutport.Item{{ID: 1, ProductID: 10, SKUID: 5, Quantity: 1}}, nil
+		return []checkoutport.Item{{SKUID: 5, Quantity: 1}}, nil
+	}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {SKUID: 5, Status: "on_shelf", ShopStatus: "active", Enabled: true},
 	}
 	reservation.freezeErr = inventoryapperr.ErrInsufficientStock
 
@@ -512,12 +507,6 @@ func TestOrderServiceCreateMapsInsufficientStock(t *testing.T) {
 				Created:     true,
 			}, nil
 		})
-	repository.EXPECT().
-		LockCatalogSKUs(ctx, nil, []int64{5}).
-		Return(map[int]model.CatalogSKU{
-			5: {SKUID: 5, Status: "on_shelf", ShopStatus: "active", Enabled: true},
-		}, nil)
-
 	_, err := orderService.Create(ctx, 7, service.CreateOrderInput{
 		CheckoutKey:     testCheckoutKey,
 		Items:           []model.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
@@ -605,28 +594,6 @@ func TestOrderServiceListAndGet(t *testing.T) {
 	}
 }
 
-func TestOrderServiceGetReconcilesPendingPayment(t *testing.T) {
-	ctx := context.Background()
-	orderService, repository := newTestService(t)
-	reconciler := &fakePaymentReconciler{changed: true}
-	orderService.SetPaymentReconciler(reconciler)
-
-	repository.EXPECT().
-		Get(ctx, 7, 42).
-		Return(&model.Order{ID: 42, Status: model.OrderStatusPendingPayment}, nil)
-	repository.EXPECT().
-		Get(ctx, 7, 42).
-		Return(&model.Order{ID: 42, Status: model.OrderStatusPaid}, nil)
-
-	order, err := orderService.Get(ctx, 7, 42)
-	if err != nil {
-		t.Fatalf("get order: %v", err)
-	}
-	if order.Status != model.OrderStatusPaid || reconciler.calls != 1 {
-		t.Fatalf("order/reconcile calls = %+v/%d", order, reconciler.calls)
-	}
-}
-
 func TestOrderServiceSettlePayment(t *testing.T) {
 	ctx := context.Background()
 	paidAt := time.Now().UTC()
@@ -688,7 +655,7 @@ func TestOrderServiceSettlePayment(t *testing.T) {
 func TestOrderServiceShipSubOrder(t *testing.T) {
 	ctx := context.Background()
 	shippedAt := time.Now().UTC()
-	orderService, repository, _, reservation := newTestServiceWithCheckout(t)
+	orderService, repository, _, _, reservation := newTestServiceWithCheckout(t)
 	target := &model.ShipmentTarget{
 		SubOrderID: 12,
 		OrderID:    8,

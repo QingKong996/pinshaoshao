@@ -16,7 +16,7 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 	ctx := context.Background()
 	cartRepository := newTestCartRepository()
 
-	t.Run("snapshots catalog data and accumulates quantity", func(t *testing.T) {
+	t.Run("keeps snapshot metadata and accumulates quantity", func(t *testing.T) {
 		resetDatabase(t)
 		user := insertUser(t, "buyer01")
 		product, sku := insertCatalogSKU(t, productmodel.ProductStatusOnShelf, true, 10)
@@ -43,16 +43,16 @@ func TestCartRepositoryAddAndList(t *testing.T) {
 		if second.ID != first.ID || second.Quantity != 5 {
 			t.Fatalf("cart item = %+v, want one item with quantity 5", second)
 		}
-		if second.ProductName != "T-shirt" || second.Specs["color"] != "black" || second.UnitPriceCents != 1999 {
-			t.Fatalf("cart item = %+v, want original snapshot", second)
+		if second.ProductName != "T-shirt" || second.Specs["color"] != "black" || second.UnitPriceCents != 2999 {
+			t.Fatalf("cart item = %+v, want snapshot metadata with current price", second)
 		}
 
 		items, err := cartRepository.ListByUserID(ctx, user.ID)
 		if err != nil {
 			t.Fatalf("list cart: %v", err)
 		}
-		if len(items) != 1 || items[0].ID != first.ID {
-			t.Fatalf("items = %+v, want one cart item", items)
+		if len(items) != 1 || items[0].ID != first.ID || items[0].UnitPriceCents != 2999 {
+			t.Fatalf("items = %+v, want one cart item with current price", items)
 		}
 	})
 

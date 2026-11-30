@@ -3,6 +3,7 @@ package product
 import (
 	"pinshaoshao/internal/database"
 	inventoryfeature "pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/product/catalogport"
 	productcontroller "pinshaoshao/internal/feature/product/controller"
 	productrepository "pinshaoshao/internal/feature/product/repository"
 	productservice "pinshaoshao/internal/feature/product/service"
@@ -16,6 +17,7 @@ type Module struct {
 	categoryController *productcontroller.ProductCategoryController
 	productController  *productcontroller.ProductController
 	skuController      *productcontroller.ProductSKUController
+	catalog            catalogport.Catalog
 }
 
 // NewModule builds the product feature from its dependencies.
@@ -35,7 +37,13 @@ func NewModule(pool *pgxpool.Pool, inventoryLifecycle inventoryfeature.Lifecycle
 		skuController: productcontroller.NewProductSKUController(
 			productservice.NewProductSKUService(productRepository, skuRepository, inventoryLifecycle, transactor),
 		),
+		catalog: skuRepository,
 	}
+}
+
+// Catalog returns the authoritative SKU snapshot used by checkout.
+func (m *Module) Catalog() catalogport.Catalog {
+	return m.catalog
 }
 
 // Register mounts the product routes on the engine.

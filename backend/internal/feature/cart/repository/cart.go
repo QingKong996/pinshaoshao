@@ -15,7 +15,7 @@ import (
 )
 
 const cartItemSelect = `SELECT ci.id, ci.user_id, ci.product_id, ci.sku_id, ci.product_name, ci.sku_specs,
-       ci.unit_price_cents, ci.quantity, ci.created_at, ci.updated_at,
+       COALESCE(ps.price_cents, ci.unit_price_cents), ci.quantity, ci.created_at, ci.updated_at,
        p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
 FROM cart_items ci
 LEFT JOIN products p ON p.id = ci.product_id
@@ -105,7 +105,7 @@ WITH upserted AS (
               unit_price_cents, quantity, created_at, updated_at
 )
 SELECT u.id, u.user_id, u.product_id, u.sku_id, u.product_name, u.sku_specs,
-       u.unit_price_cents, u.quantity, u.created_at, u.updated_at,
+       COALESCE(ps.price_cents, u.unit_price_cents), u.quantity, u.created_at, u.updated_at,
        p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
 FROM upserted u
 LEFT JOIN products p ON p.id = u.product_id
@@ -144,7 +144,7 @@ WITH updated AS (
               unit_price_cents, quantity, created_at, updated_at
 )
 SELECT u.id, u.user_id, u.product_id, u.sku_id, u.product_name, u.sku_specs,
-       u.unit_price_cents, u.quantity, u.created_at, u.updated_at,
+       COALESCE(ps.price_cents, u.unit_price_cents), u.quantity, u.created_at, u.updated_at,
        p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
 FROM updated u
 LEFT JOIN products p ON p.id = u.product_id
@@ -186,7 +186,7 @@ func (r *CartRepository) ConsumeSelected(
 		quantities[selection.CartItemID] = selection.Quantity
 	}
 
-	const query = `SELECT id, product_id, sku_id, product_name, sku_specs, unit_price_cents, quantity
+	const query = `SELECT id, sku_id, quantity
 FROM cart_items
 WHERE user_id = $1 AND id = ANY($2::bigint[])
 ORDER BY id
@@ -200,19 +200,16 @@ FOR UPDATE`
 
 	items := make([]checkoutport.Item, 0, len(selections))
 	for rows.Next() {
+		var itemID int
 		var item checkoutport.Item
 		if err := rows.Scan(
-			&item.ID,
-			&item.ProductID,
+			&itemID,
 			&item.SKUID,
-			&item.ProductName,
-			&item.Specs,
-			&item.UnitPriceCents,
 			&item.Quantity,
 		); err != nil {
 			return nil, fmt.Errorf("repository.ConsumeSelected: %w", err)
 		}
-		if quantities[item.ID] != item.Quantity {
+		if quantities[itemID] != item.Quantity {
 			return nil, fmt.Errorf("repository.ConsumeSelected: %w", checkoutport.ErrItemsChanged)
 		}
 		items = append(items, item)

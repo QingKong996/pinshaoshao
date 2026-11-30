@@ -142,7 +142,13 @@ func newTestRouter(t *testing.T) *gin.Engine {
 
 	inventoryModule := inventorymodule.NewModule(nil)
 	cartModule := cartmodule.NewModule(nil)
-	orderModule := ordermodule.NewModule(nil, cartModule.Checkout(), inventoryModule.Reservation())
+	productModule := productmodule.NewModule(nil, inventoryModule.Lifecycle())
+	orderModule := ordermodule.NewModule(
+		nil,
+		cartModule.Checkout(),
+		productModule.Catalog(),
+		inventoryModule.Reservation(),
+	)
 	paymentModule, err := paymentmodule.NewModule(
 		nil,
 		orderModule.PaymentLifecycle(),
@@ -166,7 +172,6 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		database.NewTransactor(nil),
 	)
 	orderModule.SetCancellation(cancellationService)
-	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	paymentModule.SetOrderLifecycle(cancellationService)
 	logisticsModule, err := logisticsmodule.NewModule(
 		nil,
@@ -208,7 +213,7 @@ func newTestRouter(t *testing.T) *gin.Engine {
 	router.Register(r, router.Modules{
 		User:              usermodule.NewModule(nil),
 		Shop:              shopmodule.NewModule(nil),
-		Product:           productmodule.NewModule(nil, inventoryModule.Lifecycle()),
+		Product:           productModule,
 		Inventory:         inventoryModule,
 		Cart:              cartmodule.NewModule(nil),
 		Address:           addressmodule.NewModule(nil),
