@@ -9,6 +9,7 @@ import (
 	ordermodel "pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	productmodel "pinshaoshao/internal/feature/product/model"
+	productrepository "pinshaoshao/internal/feature/product/repository"
 
 	"github.com/google/uuid"
 )
@@ -113,7 +114,7 @@ func TestOrderRepositorySavesCheckoutDraft(t *testing.T) {
 	}
 }
 
-func TestOrderRepositoryLocksCatalogSKUs(t *testing.T) {
+func TestProductRepositoryLocksCatalogSKUs(t *testing.T) {
 	ctx := context.Background()
 	resetDatabase(t)
 	shop, product, available := insertCatalogSKU(
@@ -135,7 +136,7 @@ func TestOrderRepositoryLocksCatalogSKUs(t *testing.T) {
 		10,
 	)
 
-	catalog, err := orderrepository.NewOrderRepository(testPool).LockCatalogSKUs(
+	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(
 		ctx,
 		testPool,
 		[]int64{int64(available.ID), int64(unavailable.ID), 999999},

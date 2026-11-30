@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/delivery"
@@ -15,6 +14,7 @@ import (
 	"pinshaoshao/internal/feature/inventory"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
+	"pinshaoshao/internal/feature/product/catalogport"
 	"sort"
 	"time"
 
@@ -42,11 +42,6 @@ type OrderRepository interface {
 		orderID int,
 		draft model.CheckoutDraft,
 	) error
-	LockCatalogSKUs(
-		ctx context.Context,
-		db database.DBTX,
-		skuIDs []int64,
-	) (map[int]model.CatalogSKU, error)
 	LockPaymentTarget(
 		ctx context.Context,
 		db database.DBTX,
@@ -121,37 +116,31 @@ type CreateDirectOrderInput struct {
 }
 
 type OrderService struct {
-	orderRepository   OrderRepository
-	checkout          checkoutport.Checkout
-	reservation       inventory.Reservation
-	transactor        Transactor
-	paymentReconciler PaymentReconciler
+	orderRepository OrderRepository
+	checkout        checkoutport.Checkout
+	catalog         catalogport.Catalog
+	reservation     inventory.Reservation
+	transactor      Transactor
 }
 
 type Transactor interface {
 	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
 }
 
-type PaymentReconciler interface {
-	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
-}
-
 func NewOrderService(
 	orderRepository OrderRepository,
 	checkout checkoutport.Checkout,
+	catalog catalogport.Catalog,
 	reservation inventory.Reservation,
 	transactor Transactor,
 ) *OrderService {
 	return &OrderService{
 		orderRepository: orderRepository,
 		checkout:        checkout,
+		catalog:         catalog,
 		reservation:     reservation,
 		transactor:      transactor,
 	}
-}
-
-func (s *OrderService) SetPaymentReconciler(reconciler PaymentReconciler) {
-	s.paymentReconciler = reconciler
 }
 
 func (s *OrderService) Create(ctx context.Context, userID int, input CreateOrderInput) (*model.Order, error) {
@@ -272,7 +261,7 @@ func (s *OrderService) createCheckout(
 	for _, item := range cartItems {
 		skuIDs = append(skuIDs, int64(item.SKUID))
 	}
-	catalog, err := s.orderRepository.LockCatalogSKUs(ctx, db, skuIDs)
+	catalog, err := s.catalog.LockSKUs(ctx, db, skuIDs)
 	if err != nil {
 		return err
 	}
@@ -285,11 +274,11 @@ func (s *OrderService) createCheckout(
 			return apperr.ErrProductUnavailable
 		}
 		checkoutItems = append(checkoutItems, model.CheckoutItem{
-			ProductID:      item.ProductID,
-			SKUID:          item.SKUID,
-			ProductName:    item.ProductName,
-			Specs:          item.Specs,
-			UnitPriceCents: item.UnitPriceCents,
+			ProductID:      sku.ProductID,
+			SKUID:          sku.SKUID,
+			ProductName:    sku.ProductName,
+			Specs:          sku.Specs,
+			UnitPriceCents: sku.PriceCents,
 			Quantity:       item.Quantity,
 			ShopID:         sku.ShopID,
 			ShopName:       sku.ShopName,
@@ -314,7 +303,7 @@ func (s *OrderService) createDirectCheckout(
 	skuID int,
 	quantity int,
 ) error {
-	catalog, err := s.orderRepository.LockCatalogSKUs(ctx, db, []int64{int64(skuID)})
+	catalog, err := s.catalog.LockSKUs(ctx, db, []int64{int64(skuID)})
 	if err != nil {
 		return err
 	}
@@ -392,22 +381,7 @@ func (s *OrderService) Get(ctx context.Context, userID int, orderID int) (*model
 	if err != nil {
 		return nil, fmt.Errorf("service.GetOrder: %w", err)
 	}
-	if order.Status != model.OrderStatusPendingPayment || s.paymentReconciler == nil {
-		return order, nil
-	}
-	changed, err := s.paymentReconciler.ReconcileOrder(ctx, userID, orderID)
-	if err != nil {
-		slog.WarnContext(ctx, "reconcile order payment", "order_id", orderID, "error", err)
-		return order, nil
-	}
-	if !changed {
-		return order, nil
-	}
-	reloaded, err := s.orderRepository.Get(ctx, userID, orderID)
-	if err != nil {
-		return nil, fmt.Errorf("service.GetOrder: %w", err)
-	}
-	return reloaded, nil
+	return order, nil
 }
 
 func normalizeOrderListFilter(filter model.OrderListFilter) (model.OrderListFilter, error) {

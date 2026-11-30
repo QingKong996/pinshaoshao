@@ -184,23 +184,6 @@ type ReservationItem struct {
 	Quantity int
 }
 
-type CatalogSKU struct {
-	SKUID       int
-	ProductID   int
-	ProductName string
-	Specs       map[string]string
-	PriceCents  int64
-	ShopID      int
-	ShopName    string
-	ShopStatus  string
-	Status      string
-	Enabled     bool
-}
-
-func (s CatalogSKU) Available() bool {
-	return s.Status == "on_shelf" && s.ShopStatus == "active" && s.Enabled
-}
-
 type CheckoutItem struct {
 	ProductID      int
 	SKUID          int

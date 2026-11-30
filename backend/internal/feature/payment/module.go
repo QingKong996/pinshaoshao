@@ -92,17 +92,12 @@ type Module struct {
 	paymentController      *paymentcontroller.PaymentController
 	opsController          *paymentcontroller.OperationsController
 	webhookHandler         *paymentcontroller.WebhookHandler
-	paymentRepository      *paymentrepository.PaymentRepository
-	paymentService         *paymentservice.PaymentService
+	cancellationService    *paymentservice.PaymentCancellationService
 	reconcileWorker        *paymentservice.ReconciliationWorker
 	refundWorker           *paymentservice.RefundWorker
 	closeHandler           outbox.Handler
 	duplicateRefundHandler outbox.Handler
 	opsToken               string
-}
-
-type PaymentReconciler interface {
-	ReconcileOrder(ctx context.Context, userID int, orderID int) (bool, error)
 }
 
 func NewModule(
@@ -149,17 +144,16 @@ func NewModule(
 	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
 	operationsService := paymentservice.NewOperationsService(paymentRepository)
 	return &Module{
-		paymentController: paymentcontroller.NewPaymentController(paymentService),
+		paymentController: paymentcontroller.NewPaymentController(paymentService.PaymentSessionService),
 		opsController:     paymentcontroller.NewOperationsController(operationsService),
 		webhookHandler: paymentcontroller.NewWebhookHandler(
-			paymentService,
+			paymentService.PaymentSettlementService,
 			config.WebhookSecret,
 			config.WebhookTolerance,
 		),
-		paymentRepository: paymentRepository,
-		paymentService:    paymentService,
+		cancellationService: paymentService.PaymentCancellationService,
 		reconcileWorker: paymentservice.NewReconciliationWorker(
-			paymentService,
+			paymentService.PaymentReconciliationService,
 			config.ReconciliationInterval,
 			config.ReconciliationBatch,
 		),
@@ -175,19 +169,15 @@ func NewModule(
 }
 
 func (m *Module) PaymentCloser() cancelport.PaymentCloser {
-	return m.paymentService
+	return m.cancellationService
 }
 
 func (m *Module) PaymentProviderCloser() cancelport.PaymentProviderCloser {
-	return m.paymentService
-}
-
-func (m *Module) PaymentReconciler() PaymentReconciler {
-	return m.paymentService
+	return m.cancellationService
 }
 
 func (m *Module) SetOrderLifecycle(lifecycle paymentservice.OrderLifecycle) {
-	m.paymentService.SetOrderLifecycle(lifecycle)
+	m.cancellationService.SetOrderLifecycle(lifecycle)
 }
 
 func (m *Module) StartBackgroundWorkers(ctx context.Context) {

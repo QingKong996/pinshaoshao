@@ -203,7 +203,11 @@ func createTestOrder(
 	for _, line := range lines {
 		skuIDs = append(skuIDs, int64(line.SKUID))
 	}
-	catalog, err := repository.LockCatalogSKUs(ctx, testPool, skuIDs)
+	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(
+		ctx,
+		testPool,
+		skuIDs,
+	)
 	if err != nil {
 		t.Fatalf("lock catalog SKUs: %v", err)
 	}

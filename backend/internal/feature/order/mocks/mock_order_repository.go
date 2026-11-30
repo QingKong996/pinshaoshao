@@ -163,21 +163,6 @@ func (mr *MockOrderRepositoryMockRecorder) LoadShippingTarget(ctx, db, shopID, s
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadShippingTarget", reflect.TypeOf((*MockOrderRepository)(nil).LoadShippingTarget), ctx, db, shopID, subOrderID, forUpdate)
 }
 
-// LoadSubOrderReservationItems mocks base method.
-func (m *MockOrderRepository) LoadSubOrderReservationItems(ctx context.Context, db database.DBTX, subOrderID int) ([]model.ReservationItem, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LoadSubOrderReservationItems", ctx, db, subOrderID)
-	ret0, _ := ret[0].([]model.ReservationItem)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// LoadSubOrderReservationItems indicates an expected call of LoadSubOrderReservationItems.
-func (mr *MockOrderRepositoryMockRecorder) LoadSubOrderReservationItems(ctx, db, subOrderID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadSubOrderReservationItems", reflect.TypeOf((*MockOrderRepository)(nil).LoadSubOrderReservationItems), ctx, db, subOrderID)
-}
-
 // LoadSubOrderStatusCounts mocks base method.
 func (m *MockOrderRepository) LoadSubOrderStatusCounts(ctx context.Context, db database.DBTX, orderID int) (model.SubOrderStatusCounts, error) {
 	m.ctrl.T.Helper()
@@ -191,21 +176,6 @@ func (m *MockOrderRepository) LoadSubOrderStatusCounts(ctx context.Context, db d
 func (mr *MockOrderRepositoryMockRecorder) LoadSubOrderStatusCounts(ctx, db, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadSubOrderStatusCounts", reflect.TypeOf((*MockOrderRepository)(nil).LoadSubOrderStatusCounts), ctx, db, orderID)
-}
-
-// LockCatalogSKUs mocks base method.
-func (m *MockOrderRepository) LockCatalogSKUs(ctx context.Context, db database.DBTX, skuIDs []int64) (map[int]model.CatalogSKU, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockCatalogSKUs", ctx, db, skuIDs)
-	ret0, _ := ret[0].(map[int]model.CatalogSKU)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// LockCatalogSKUs indicates an expected call of LockCatalogSKUs.
-func (mr *MockOrderRepositoryMockRecorder) LockCatalogSKUs(ctx, db, skuIDs any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockCatalogSKUs", reflect.TypeOf((*MockOrderRepository)(nil).LockCatalogSKUs), ctx, db, skuIDs)
 }
 
 // LockOrder mocks base method.

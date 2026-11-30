@@ -28,6 +28,7 @@ import (
 	orderdto "pinshaoshao/internal/feature/order/dto"
 	paymentmodule "pinshaoshao/internal/feature/payment"
 	paymentdto "pinshaoshao/internal/feature/payment/dto"
+	productmodule "pinshaoshao/internal/feature/product"
 	"pinshaoshao/internal/http/authctx"
 	mockauth "pinshaoshao/internal/mock/auth"
 	mocklogisticsmodule "pinshaoshao/internal/mock/logistics"
@@ -307,11 +308,11 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	}
 }
 
-func TestOrderLoadReconcilesPaidPaymentWithoutWebhook(t *testing.T) {
+func TestBackgroundReconciliationSettlesPaidPaymentWithoutWebhook(t *testing.T) {
 	resetDatabase(t)
 	buyerID := insertBuyer(t)
 	skuID, _ := insertSellableSKU(t)
-	app := startTestApp(t, buyerID)
+	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
 	var order orderdto.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
@@ -345,14 +346,17 @@ func TestOrderLoadReconcilesPaidPaymentWithoutWebhook(t *testing.T) {
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
 	var reconciled orderdto.OrderResponse
-	app.doJSON(
-		t,
-		http.MethodGet,
-		fmt.Sprintf("/api/v1/orders/%d", order.ID),
-		nil,
-		http.StatusOK,
-		&reconciled,
-	)
+	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
+		app.doJSON(
+			t,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/orders/%d", order.ID),
+			nil,
+			http.StatusOK,
+			&reconciled,
+		)
+		return reconciled.Status == "paid"
+	})
 	if reconciled.Status != "paid" ||
 		reconciled.PaidAt == nil ||
 		len(reconciled.SubOrders) != 1 ||
@@ -774,7 +778,7 @@ func TestTimelyPaymentSettledAfterOrderTTLClockIsNotRefunded(t *testing.T) {
 	resetDatabase(t)
 	buyerID := insertBuyer(t)
 	skuID, _ := insertSellableSKU(t)
-	app := startTestApp(t, buyerID)
+	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
 	var order orderdto.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
@@ -823,14 +827,17 @@ WHERE payment_no = $1::uuid AND status = 'pending'`,
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
 	var settledOrder orderdto.OrderResponse
-	app.doJSON(
-		t,
-		http.MethodGet,
-		fmt.Sprintf("/api/v1/orders/%d", order.ID),
-		nil,
-		http.StatusOK,
-		&settledOrder,
-	)
+	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
+		app.doJSON(
+			t,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/orders/%d", order.ID),
+			nil,
+			http.StatusOK,
+			&settledOrder,
+		)
+		return settledOrder.Status == "paid"
+	})
 	if settledOrder.Status != "paid" ||
 		len(settledOrder.SubOrders) != 1 ||
 		settledOrder.SubOrders[0].Status != "awaiting_shipment" {
@@ -911,7 +918,7 @@ func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *t
 	resetDatabase(t)
 	buyerID := insertBuyer(t)
 	skuID, _ := insertSellableSKU(t)
-	app := startTestApp(t, buyerID)
+	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
 	var order orderdto.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
@@ -957,14 +964,17 @@ func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *t
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
 	var cancelledOrder orderdto.OrderResponse
-	app.doJSON(
-		t,
-		http.MethodGet,
-		fmt.Sprintf("/api/v1/orders/%d", order.ID),
-		nil,
-		http.StatusOK,
-		&cancelledOrder,
-	)
+	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
+		app.doJSON(
+			t,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/orders/%d", order.ID),
+			nil,
+			http.StatusOK,
+			&cancelledOrder,
+		)
+		return cancelledOrder.Status == "cancelled"
+	})
 	if cancelledOrder.Status != "cancelled" {
 		t.Fatalf("order = %+v, want cancelled after provider closed", cancelledOrder)
 	}
@@ -995,9 +1005,11 @@ func startTestAppWithReconciliation(
 	baseURL := "http://" + server.Listener.Addr().String()
 
 	inventoryModule := inventorymodule.NewModule(testPool)
+	productModule := productmodule.NewModule(testPool, inventoryModule.Lifecycle())
 	orderModule := ordermodule.NewModule(
 		testPool,
 		cartrepository.NewCartRepository(testPool),
+		productModule.Catalog(),
 		inventoryModule.Reservation(),
 	)
 	paymentModule, err := paymentmodule.NewModule(
@@ -1029,7 +1041,6 @@ func startTestAppWithReconciliation(
 		database.NewTransactor(testPool),
 	)
 	orderModule.SetCancellation(cancellationService)
-	orderModule.SetPaymentReconciler(paymentModule.PaymentReconciler())
 	paymentModule.SetOrderLifecycle(cancellationService)
 	logisticsModule, err := logisticsmodule.NewModule(
 		testPool,

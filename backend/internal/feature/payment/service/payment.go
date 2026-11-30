@@ -34,7 +34,7 @@ const (
 	providerCreateRetryDelay     = 30 * time.Second
 )
 
-type PaymentRepository interface {
+type sessionRepository interface {
 	CreatePending(
 		ctx context.Context,
 		db database.DBTX,
@@ -58,14 +58,16 @@ type PaymentRepository interface {
 		nextReconciliationAt time.Time,
 	) error
 	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
-	EnqueueProviderClose(ctx context.Context, paymentNo string, providerTransactionID string) error
-	EnqueueProviderCloseTx(
+	AttachRefund(ctx context.Context, db database.DBTX, payment *model.Payment) error
+}
+
+type settlementRepository interface {
+	GetByPaymentNo(
 		ctx context.Context,
 		db database.DBTX,
-		paymentID int64,
 		paymentNo string,
-		providerTransactionID string,
-	) error
+		forUpdate bool,
+	) (*model.Payment, error)
 	SavePaid(ctx context.Context, db database.DBTX, payment *model.Payment) error
 	EnsureCancelledRefund(
 		ctx context.Context,
@@ -77,16 +79,12 @@ type PaymentRepository interface {
 		db database.DBTX,
 		refund model.DuplicateRefund,
 	) error
-	AttachRefund(ctx context.Context, db database.DBTX, payment *model.Payment) error
 	PrepareLatePayment(ctx context.Context, paymentNo string, providerTransactionID string) error
-	GetProviderCloseTargetForUser(ctx context.Context, userID int, orderID int) (*model.ProviderCloseTarget, error)
-	GetProviderCloseTarget(ctx context.Context, orderID int) (*model.ProviderCloseTarget, error)
-	SaveClosed(
-		ctx context.Context,
-		db database.DBTX,
-		payment *model.Payment,
-		stopReconciliation bool,
-	) error
+	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
+	StopReconciliation(ctx context.Context, paymentNo string, lastError string) error
+}
+
+type reconciliationRepository interface {
 	ClaimReconciliationForOrder(
 		ctx context.Context,
 		userID int,
@@ -103,7 +101,36 @@ type PaymentRepository interface {
 		nextAt time.Time,
 		lastError string,
 	) error
+	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
 	StopReconciliation(ctx context.Context, paymentNo string, lastError string) error
+}
+
+type cancellationRepository interface {
+	GetByOrderForUpdate(ctx context.Context, db database.DBTX, orderID int) (*model.Payment, error)
+	EnqueueProviderClose(ctx context.Context, paymentNo string, providerTransactionID string) error
+	EnqueueProviderCloseTx(
+		ctx context.Context,
+		db database.DBTX,
+		paymentID int64,
+		paymentNo string,
+		providerTransactionID string,
+	) error
+	GetProviderCloseTargetForUser(ctx context.Context, userID int, orderID int) (*model.ProviderCloseTarget, error)
+	GetProviderCloseTarget(ctx context.Context, orderID int) (*model.ProviderCloseTarget, error)
+	SaveClosed(
+		ctx context.Context,
+		db database.DBTX,
+		payment *model.Payment,
+		stopReconciliation bool,
+	) error
+	SetProviderTransaction(ctx context.Context, paymentNo string, providerTransactionID string) error
+}
+
+type PaymentRepository interface {
+	sessionRepository
+	settlementRepository
+	reconciliationRepository
+	cancellationRepository
 }
 
 type PaymentGateway interface {
@@ -140,8 +167,7 @@ type Transactor interface {
 	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
 }
 
-type PaymentService struct {
-	repository     PaymentRepository
+type paymentCore struct {
 	gateway        PaymentGateway
 	orders         paymentport.Lifecycle
 	transactor     Transactor
@@ -149,6 +175,37 @@ type PaymentService struct {
 	orderExpirer   OrderExpirer
 	notifyURL      string
 	returnURLBase  string
+}
+
+type PaymentSessionService struct {
+	*paymentCore
+	repository   sessionRepository
+	settlement   *PaymentSettlementService
+	cancellation *PaymentCancellationService
+}
+
+type PaymentSettlementService struct {
+	*paymentCore
+	repository settlementRepository
+}
+
+type PaymentReconciliationService struct {
+	*paymentCore
+	repository reconciliationRepository
+	settlement *PaymentSettlementService
+}
+
+type PaymentCancellationService struct {
+	*paymentCore
+	repository cancellationRepository
+	settlement *PaymentSettlementService
+}
+
+type PaymentService struct {
+	*PaymentSessionService
+	*PaymentSettlementService
+	*PaymentReconciliationService
+	*PaymentCancellationService
 }
 
 type PaymentSession struct {
@@ -161,8 +218,7 @@ func NewPaymentService(
 	transactor Transactor,
 	config Config,
 ) *PaymentService {
-	return &PaymentService{
-		repository:     repository,
+	core := &paymentCore{
 		gateway:        config.Gateway,
 		orders:         config.Orders,
 		transactor:     transactor,
@@ -171,14 +227,43 @@ func NewPaymentService(
 		notifyURL:      config.NotifyURL,
 		returnURLBase:  strings.TrimRight(config.ReturnURLBase, "/"),
 	}
+	session := &PaymentSessionService{
+		paymentCore: core,
+		repository:  repository,
+	}
+	settlement := &PaymentSettlementService{
+		paymentCore: core,
+		repository:  repository,
+	}
+	cancellation := &PaymentCancellationService{
+		paymentCore: core,
+		repository:  repository,
+		settlement:  settlement,
+	}
+	session.cancellation = cancellation
+	session.settlement = settlement
+	return &PaymentService{
+		PaymentSessionService:    session,
+		PaymentSettlementService: settlement,
+		PaymentReconciliationService: &PaymentReconciliationService{
+			paymentCore: core,
+			repository:  repository,
+			settlement:  settlement,
+		},
+		PaymentCancellationService: cancellation,
+	}
 }
 
 func (s *PaymentService) SetOrderLifecycle(lifecycle OrderLifecycle) {
-	s.orderCanceller = lifecycle
-	s.orderExpirer = lifecycle
+	s.PaymentCancellationService.SetOrderLifecycle(lifecycle)
 }
 
-func (s *PaymentService) Create(
+func (s *PaymentCancellationService) SetOrderLifecycle(lifecycle OrderLifecycle) {
+	s.paymentCore.orderCanceller = lifecycle
+	s.paymentCore.orderExpirer = lifecycle
+}
+
+func (s *PaymentSessionService) Create(
 	ctx context.Context,
 	userID int,
 	orderID int,
@@ -231,7 +316,7 @@ func (s *PaymentService) Create(
 	return payment, created, nil
 }
 
-func (s *PaymentService) Get(
+func (s *PaymentSessionService) Get(
 	ctx context.Context,
 	userID int,
 	paymentNo string,
@@ -248,7 +333,7 @@ func (s *PaymentService) Get(
 	return payment, nil
 }
 
-func (s *PaymentService) GetForOrder(
+func (s *PaymentSessionService) GetForOrder(
 	ctx context.Context,
 	userID int,
 	orderID int,
@@ -264,7 +349,7 @@ func (s *PaymentService) GetForOrder(
 	return payment, nil
 }
 
-func (s *PaymentService) Pay(
+func (s *PaymentSessionService) Pay(
 	ctx context.Context,
 	userID int,
 	paymentNo string,
@@ -305,13 +390,13 @@ func (s *PaymentService) Pay(
 
 	switch result.Status {
 	case providerPaidStatus:
-		settled, err := s.settleProviderResult(ctx, payment.PaymentNo, result)
+		settled, err := s.settlement.settleProviderResult(ctx, payment.PaymentNo, result)
 		if err != nil {
 			return nil, fmt.Errorf("service.PayPayment: %w", err)
 		}
 		return &PaymentSession{Payment: settled}, nil
 	case providerClosedStatus:
-		if _, err := s.handleProviderClosed(
+		if _, err := s.settlement.handleProviderClosed(
 			ctx,
 			userID,
 			payment.OrderID,
@@ -326,7 +411,7 @@ func (s *PaymentService) Pay(
 	if err := s.repository.SetProviderTransaction(ctx, normalized, result.PaymentNo); err != nil {
 		if errors.Is(err, apperr.ErrPaymentConflict) ||
 			errors.Is(err, apperr.ErrPaymentClosed) {
-			s.closeOrphanProviderPayment(ctx, normalized, result.PaymentNo)
+			s.cancellation.closeOrphanProviderPayment(ctx, normalized, result.PaymentNo)
 		}
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
@@ -341,7 +426,7 @@ func (s *PaymentService) Pay(
 	}, nil
 }
 
-func (s *PaymentService) lockPaymentForProvider(
+func (s *PaymentSessionService) lockPaymentForProvider(
 	ctx context.Context,
 	userID int,
 	paymentNo string,
@@ -405,7 +490,7 @@ func (s *PaymentService) lockPaymentForProvider(
 	return result, nil
 }
 
-func (s *PaymentService) Close(
+func (s *PaymentSessionService) Close(
 	ctx context.Context,
 	userID int,
 	paymentNo string,
@@ -440,7 +525,7 @@ func (s *PaymentService) Close(
 	return closed, nil
 }
 
-func (s *PaymentService) CloseForCancellation(
+func (s *PaymentCancellationService) CloseForCancellation(
 	ctx context.Context,
 	db database.DBTX,
 	orderID int,
@@ -512,7 +597,7 @@ func (s *PaymentService) CloseForCancellation(
 	return result, nil
 }
 
-func (s *PaymentService) CloseProviderForUserOrder(
+func (s *PaymentCancellationService) CloseProviderForUserOrder(
 	ctx context.Context,
 	userID int,
 	orderID int,
@@ -524,7 +609,7 @@ func (s *PaymentService) CloseProviderForUserOrder(
 	return s.closeProviderTarget(ctx, target)
 }
 
-func (s *PaymentService) CloseProviderForOrder(
+func (s *PaymentCancellationService) CloseProviderForOrder(
 	ctx context.Context,
 	orderID int,
 ) (cancelport.ProviderCloseOutcome, error) {
@@ -535,7 +620,7 @@ func (s *PaymentService) CloseProviderForOrder(
 	return s.closeProviderTarget(ctx, target)
 }
 
-func (s *PaymentService) closeProviderTarget(
+func (s *PaymentCancellationService) closeProviderTarget(
 	ctx context.Context,
 	target *model.ProviderCloseTarget,
 ) (cancelport.ProviderCloseOutcome, error) {
@@ -579,7 +664,7 @@ func (s *PaymentService) closeProviderTarget(
 
 	switch result.Status {
 	case providerPaidStatus:
-		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+		if _, err := s.settlement.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
 			return cancelport.ProviderCloseNotNeeded, err
 		}
 		return cancelport.ProviderCloseAlreadyPaid, nil
@@ -604,7 +689,7 @@ func (s *PaymentService) closeProviderTarget(
 	}
 }
 
-func (s *PaymentService) closeKnownProviderTransaction(
+func (s *PaymentCancellationService) closeKnownProviderTransaction(
 	ctx context.Context,
 	target *model.ProviderCloseTarget,
 	providerTransactionID string,
@@ -638,7 +723,7 @@ func (s *PaymentService) closeKnownProviderTransaction(
 		if result.Status != providerPaidStatus {
 			return cancelport.ProviderCloseNotNeeded, apperr.ErrPaymentProviderInvalid
 		}
-		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+		if _, err := s.settlement.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
 			return cancelport.ProviderCloseNotNeeded, err
 		}
 		return cancelport.ProviderCloseAlreadyPaid, nil
@@ -647,7 +732,7 @@ func (s *PaymentService) closeKnownProviderTransaction(
 	}
 }
 
-func (s *PaymentService) HandlePaidCallback(
+func (s *PaymentSettlementService) HandlePaidCallback(
 	ctx context.Context,
 	request model.PaidCallback,
 ) (*model.Payment, error) {
@@ -711,7 +796,7 @@ func (s *PaymentService) HandlePaidCallback(
 	return payment, nil
 }
 
-func (s *PaymentService) ReconcileOrder(
+func (s *PaymentReconciliationService) ReconcileOrder(
 	ctx context.Context,
 	userID int,
 	orderID int,
@@ -739,7 +824,7 @@ func (s *PaymentService) ReconcileOrder(
 	return changed, nil
 }
 
-func (s *PaymentService) ReconcileDue(ctx context.Context, limit int) error {
+func (s *PaymentReconciliationService) ReconcileDue(ctx context.Context, limit int) error {
 	var errs []error
 	for processed := 0; processed < limit; processed++ {
 		if ctx.Err() != nil {
@@ -761,7 +846,7 @@ func (s *PaymentService) ReconcileDue(ctx context.Context, limit int) error {
 	return errors.Join(errs...)
 }
 
-func (s *PaymentService) reconcileTarget(
+func (s *PaymentReconciliationService) reconcileTarget(
 	ctx context.Context,
 	target *model.ReconciliationTarget,
 ) (bool, error) {
@@ -797,7 +882,7 @@ func (s *PaymentService) reconcileTarget(
 
 	switch result.Status {
 	case providerPaidStatus:
-		if _, err := s.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
+		if _, err := s.settlement.settleProviderResult(ctx, target.PaymentNo, result); err != nil {
 			return false, s.recordReconciliationFailure(ctx, target, err)
 		}
 		return true, nil
@@ -822,7 +907,7 @@ func (s *PaymentService) reconcileTarget(
 		}
 		return false, nil
 	case providerClosedStatus:
-		changed, err := s.handleProviderClosed(
+		changed, err := s.settlement.handleProviderClosed(
 			ctx,
 			target.UserID,
 			target.OrderID,
@@ -838,7 +923,7 @@ func (s *PaymentService) reconcileTarget(
 	}
 }
 
-func (s *PaymentService) handleUncreatedProviderPayment(
+func (s *PaymentReconciliationService) handleUncreatedProviderPayment(
 	ctx context.Context,
 	target *model.ReconciliationTarget,
 ) (bool, error) {
@@ -858,7 +943,7 @@ func (s *PaymentService) handleUncreatedProviderPayment(
 	return false, nil
 }
 
-func (s *PaymentService) closePendingProviderAfterLocalClose(
+func (s *PaymentReconciliationService) closePendingProviderAfterLocalClose(
 	ctx context.Context,
 	target *model.ReconciliationTarget,
 	providerTransactionID string,
@@ -868,7 +953,7 @@ func (s *PaymentService) closePendingProviderAfterLocalClose(
 	cancel()
 	switch {
 	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
-		changed, closeErr := s.handleProviderClosed(
+		changed, closeErr := s.settlement.handleProviderClosed(
 			ctx,
 			target.UserID,
 			target.OrderID,
@@ -884,7 +969,7 @@ func (s *PaymentService) closePendingProviderAfterLocalClose(
 	}
 }
 
-func (s *PaymentService) settleProviderResult(
+func (s *PaymentSettlementService) settleProviderResult(
 	ctx context.Context,
 	paymentNo string,
 	result *model.ProviderPaymentResult,
@@ -907,7 +992,7 @@ func (s *PaymentService) settleProviderResult(
 	return settled, nil
 }
 
-func (s *PaymentService) handleProviderClosed(
+func (s *PaymentSettlementService) handleProviderClosed(
 	ctx context.Context,
 	userID int,
 	orderID int,
@@ -934,7 +1019,7 @@ func (s *PaymentService) handleProviderClosed(
 	return changed, nil
 }
 
-func (s *PaymentService) closeOrphanProviderPayment(
+func (s *PaymentCancellationService) closeOrphanProviderPayment(
 	ctx context.Context,
 	paymentNo string,
 	providerTransactionID string,
@@ -970,7 +1055,7 @@ func (s *PaymentService) closeOrphanProviderPayment(
 	}
 }
 
-func (s *PaymentService) recordReconciliationFailure(
+func (s *PaymentReconciliationService) recordReconciliationFailure(
 	ctx context.Context,
 	target *model.ReconciliationTarget,
 	reconciliationErr error,
@@ -1036,7 +1121,7 @@ func (s *PaymentService) recordReconciliationFailure(
 	return reconciliationErr
 }
 
-func (s *PaymentService) settlePaid(
+func (s *PaymentSettlementService) settlePaid(
 	ctx context.Context,
 	request model.PaidCallback,
 ) (*model.Payment, error) {
@@ -1067,7 +1152,7 @@ func (s *PaymentService) settlePaid(
 	return payment, nil
 }
 
-func (s *PaymentService) settlePaidOnce(
+func (s *PaymentSettlementService) settlePaidOnce(
 	ctx context.Context,
 	request model.PaidCallback,
 ) (*model.Payment, error) {
@@ -1140,7 +1225,7 @@ func (s *PaymentService) settlePaidOnce(
 	return result, nil
 }
 
-func (s *PaymentService) returnURL(orderID int) string {
+func (s *PaymentSessionService) returnURL(orderID int) string {
 	if s.returnURLBase == "" {
 		return ""
 	}

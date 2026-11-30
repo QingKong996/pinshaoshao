@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/product/apperr"
+	"pinshaoshao/internal/feature/product/catalogport"
 	"pinshaoshao/internal/feature/product/model"
 
 	"github.com/jackc/pgx/v5"
@@ -97,6 +98,51 @@ func (r *ProductSKURepository) ListProductSKUs(
 		return nil, fmt.Errorf("repository.ListProductSKUs: %w", err)
 	}
 	return skus, nil
+}
+
+func (r *ProductSKURepository) LockSKUs(
+	ctx context.Context,
+	db database.DBTX,
+	skuIDs []int64,
+) (map[int]catalogport.SKU, error) {
+	const query = `SELECT ps.id, p.id, p.name, ps.specs, ps.price_cents,
+       p.shop_id, s.name, s.status::text, p.status::text, ps.is_enabled
+FROM product_skus ps
+JOIN products p ON p.id = ps.product_id
+JOIN shops s ON s.id = p.shop_id
+WHERE ps.id = ANY($1::bigint[])
+ORDER BY p.id, ps.id
+FOR SHARE OF p, ps, s`
+
+	rows, err := db.Query(ctx, query, skuIDs)
+	if err != nil {
+		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
+	}
+	defer rows.Close()
+
+	result := make(map[int]catalogport.SKU, len(skuIDs))
+	for rows.Next() {
+		var sku catalogport.SKU
+		if err := rows.Scan(
+			&sku.SKUID,
+			&sku.ProductID,
+			&sku.ProductName,
+			&sku.Specs,
+			&sku.PriceCents,
+			&sku.ShopID,
+			&sku.ShopName,
+			&sku.ShopStatus,
+			&sku.Status,
+			&sku.Enabled,
+		); err != nil {
+			return nil, fmt.Errorf("repository.LockSKUs: %w", err)
+		}
+		result[sku.SKUID] = sku
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
+	}
+	return result, nil
 }
 
 func listProductSKUs(ctx context.Context, db database.DBTX, productID int) ([]model.ProductSKU, error) {
