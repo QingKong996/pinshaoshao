@@ -1,7 +1,7 @@
 import { ExternalLink, Package, Truck } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { QueryError } from "@/shared/ui/query-error"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { describeShipmentError } from "../model/errors"

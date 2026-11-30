@@ -4,7 +4,8 @@ import { LoaderCircle, ShoppingBag } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
   CardContent,
@@ -163,7 +164,7 @@ export function CheckoutView({
           </Link>
         </Card>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid items-start gap-6 lg:layout-content-summary">
           <Card>
             <CardHeader>
               <CardTitle>{t("checkout.form.title")}</CardTitle>

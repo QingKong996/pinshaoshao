@@ -16,7 +16,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
   CardContent,
@@ -114,7 +115,7 @@ export function PaymentDetail({
       ) : null}
 
       <Card className="gap-5">
-        <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <CardContent className="grid gap-6 lg:layout-content-auto lg:items-end">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <PaymentStatusBadge status={payment.status} />
@@ -140,7 +141,7 @@ export function PaymentDetail({
               })}
             </p>
             {isExpired ? (
-              <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+              <p className="text-sm font-medium text-warning">
                 {t("detail.expiredNotice")}
               </p>
             ) : null}
@@ -173,7 +174,7 @@ export function PaymentDetail({
         </CardContent>
       </Card>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 lg:layout-content-sidebar">
         <PaymentInformation payment={payment} />
         <PaymentStateFlow status={payment.status} />
       </div>
@@ -319,9 +320,8 @@ function StateChip({
 }) {
   const { t } = useTranslation("mockpayment")
   const activeClass = {
-    pending:
-      "border-amber-600/30 bg-amber-500/10 text-amber-800 dark:text-amber-200",
-    paid: "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+    pending: "border-warning/30 bg-warning/10 text-warning",
+    paid: "border-success/30 bg-success/10 text-success",
     closed: "border-foreground/20 bg-foreground text-background",
   }[status]
 

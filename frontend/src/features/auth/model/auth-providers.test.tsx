@@ -5,9 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   MerchantAuthProvider,
   UserAuthProvider,
+} from "@/features/auth/model/session-provider"
+import {
   useAuth,
   useMerchantAuth,
-} from "@/features/auth/model/session-provider"
+} from "@/features/auth/model/session-hooks"
 import { server } from "@/test/server"
 
 const password = "a".repeat(12)

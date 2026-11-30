@@ -6,29 +6,29 @@ export function MerchantConsolePreview() {
   const { t } = useTranslation()
 
   return (
-    <div className="relative mx-auto w-full max-w-[31rem] lg:max-w-none">
+    <div className="relative mx-auto w-full max-w-preview lg:max-w-none">
       <div
         aria-hidden
-        className="absolute -inset-6 rounded-[3rem] bg-gradient-to-br from-orange-500/20 via-rose-500/10 to-transparent blur-3xl"
+        className="absolute -inset-6 rounded-5xl bg-gradient-to-br from-brand-start/20 via-brand-accent/10 to-transparent blur-3xl"
       />
 
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 text-white shadow-2xl shadow-neutral-950/25">
+      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-inverse text-inverse-foreground shadow-2xl shadow-inverse/25">
         <div className="flex items-center gap-1.5 border-b border-white/10 px-5 py-3.5">
           <span className="size-2 rounded-full bg-white/15" />
           <span className="size-2 rounded-full bg-white/15" />
           <span className="size-2 rounded-full bg-white/15" />
-          <span className="ml-2 text-[11px] font-medium tracking-wide text-white/60">
+          <span className="ml-2 text-2xs font-medium tracking-wide text-white/60">
             {t("home:merchant.preview.label")}
           </span>
-          <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-emerald-200">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
+          <span className="ml-auto inline-flex items-center gap-1.5 text-2xs text-success-inverse">
+            <span className="size-1.5 rounded-full bg-success-inverse" />
             {t("home:merchant.preview.active")}
           </span>
         </div>
 
         <div className="space-y-4 p-5 sm:p-6">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-rose-600 shadow-lg shadow-rose-950/30">
+            <span className="grid size-11 place-items-center rounded-xl bg-gradient-to-br from-brand-start to-brand-accent-strong shadow-lg shadow-brand-accent-strong/30">
               <Store className="size-5" aria-hidden />
             </span>
             <div className="min-w-0">
@@ -39,7 +39,7 @@ export function MerchantConsolePreview() {
                 {t("home:merchant.preview.shopMeta")}
               </p>
             </div>
-            <span className="ml-auto rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-medium text-emerald-200">
+            <span className="ml-auto rounded-full border border-success-inverse/20 bg-success-inverse/10 px-2.5 py-1 text-3xs font-medium text-success-inverse">
               {t("home:merchant.preview.status")}
             </span>
           </div>
@@ -64,7 +64,7 @@ export function MerchantConsolePreview() {
               <span className="text-xs font-medium text-white/75">
                 {t("home:merchant.preview.recent.title")}
               </span>
-              <span className="text-[10px] text-white/55">
+              <span className="text-3xs text-white/55">
                 {t("home:merchant.preview.recent.count")}
               </span>
             </div>
@@ -78,7 +78,7 @@ export function MerchantConsolePreview() {
                     <p className="truncate text-xs font-medium text-white/85">
                       {t(product.nameKey)}
                     </p>
-                    <p className="mt-0.5 truncate text-[10px] text-white/55">
+                    <p className="mt-0.5 truncate text-3xs text-white/55">
                       {t(product.metaKey)}
                     </p>
                   </div>
@@ -90,19 +90,19 @@ export function MerchantConsolePreview() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 rounded-xl border border-orange-400/20 bg-orange-400/[0.07] p-3.5">
-            <span className="grid size-9 place-items-center rounded-lg bg-orange-400/10 text-orange-300">
+          <div className="flex items-center gap-3 rounded-xl border border-brand-inverse/20 bg-brand-inverse/[0.07] p-3.5">
+            <span className="grid size-9 place-items-center rounded-lg bg-brand-inverse/10 text-brand-inverse">
               <Boxes className="size-4" aria-hidden />
             </span>
             <div>
-              <p className="text-xs font-medium text-orange-100">
+              <p className="text-xs font-medium text-brand-inverse">
                 {t("home:merchant.preview.stockAlert.title")}
               </p>
-              <p className="mt-0.5 text-[10px] text-orange-100/70">
+              <p className="mt-0.5 text-3xs text-brand-inverse/70">
                 {t("home:merchant.preview.stockAlert.description")}
               </p>
             </div>
-            <span className="ml-auto grid size-7 place-items-center rounded-full bg-orange-400/15 text-xs font-medium text-orange-100">
+            <span className="ml-auto grid size-7 place-items-center rounded-full bg-brand-inverse/15 text-xs font-medium text-brand-inverse">
               3
             </span>
           </div>
@@ -115,7 +115,7 @@ export function MerchantConsolePreview() {
 function PreviewStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
-      <p className="truncate text-[10px] text-white/55">{label}</p>
+      <p className="truncate text-3xs text-white/55">{label}</p>
       <p className="mt-1.5 text-lg font-semibold tracking-tight tabular-nums">
         {value}
       </p>

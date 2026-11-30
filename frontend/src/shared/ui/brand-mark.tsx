@@ -44,7 +44,7 @@ export function BrandMark({
         className,
       )}
     >
-      <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-orange-500 via-rose-500 to-rose-600 text-white shadow-sm shadow-rose-500/20 transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-105">
+      <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-start via-brand-accent to-brand-accent-strong text-white shadow-sm shadow-brand-accent/20 transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-105">
         <BrandGlyph />
       </span>
       <span className="flex flex-col leading-none">

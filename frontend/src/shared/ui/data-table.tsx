@@ -1,8 +1,5 @@
 import type { ReactNode } from "react"
 import {
-  createColumnHelper,
-  rowSortingFeature,
-  tableFeatures,
   useTable,
   type ColumnDef,
   type OnChangeFn,
@@ -20,26 +17,7 @@ import {
   TableRow,
 } from "@/shared/ui/table"
 import { TableEmptyState } from "@/shared/ui/table-empty-state"
-
-export type DataTableColumnMeta = {
-  cellClassName?: string
-  headerClassName?: string
-}
-
-export const dataTableFeatures = tableFeatures({
-  rowSortingFeature,
-  columnMeta: {} as DataTableColumnMeta,
-})
-
-export function createDataTableColumnHelper<TData extends RowData>() {
-  return createColumnHelper<typeof dataTableFeatures, TData>()
-}
-
-export type DataTableColumnDef<TData extends RowData> = ColumnDef<
-  typeof dataTableFeatures,
-  TData,
-  never
->
+import { dataTableFeatures } from "@/shared/ui/data-table-config"
 
 type DataTableProps<TData extends RowData> = {
   // TanStack Table v9 column defs are invariant on TValue, so accept any accessor value type.

@@ -27,16 +27,14 @@ export function MerchantFeatures() {
           {FEATURES.map(({ key, icon: Icon, titleKey, descriptionKey }) => (
             <Card
               key={key}
-              className="rounded-2xl border border-border/70 bg-background/80 shadow-none ring-0 transition-colors hover:border-orange-500/25"
+              className="rounded-2xl border border-border/70 bg-background/80 shadow-none ring-0 transition-colors hover:border-brand/25"
             >
               <CardHeader>
-                <span className="mb-2 grid size-10 place-items-center rounded-xl bg-orange-500/10 text-orange-600 ring-1 ring-orange-500/10 dark:text-orange-400">
+                <span className="mb-2 grid size-10 place-items-center rounded-xl bg-brand/10 text-brand ring-1 ring-brand/10">
                   <Icon className="size-4" aria-hidden />
                 </span>
                 <CardTitle>{t(titleKey)}</CardTitle>
-                <CardDescription className="leading-relaxed">
-                  {t(descriptionKey)}
-                </CardDescription>
+                <CardDescription>{t(descriptionKey)}</CardDescription>
               </CardHeader>
             </Card>
           ))}

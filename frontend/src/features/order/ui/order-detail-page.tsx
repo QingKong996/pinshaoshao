@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
   CardContent,
@@ -162,7 +163,7 @@ export function OrderDetailPage({
         </CardContent>
       </Card>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 lg:layout-content-sidebar">
         <div className="grid gap-4">
           {order.sub_orders.map((subOrder) => (
             <Card key={subOrder.id}>
@@ -276,7 +277,7 @@ function OrderDetailSkeleton() {
     <div className="flex flex-col gap-6">
       <Skeleton className="h-16 w-64" />
       <Skeleton className="h-32 rounded-xl" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 lg:layout-content-sidebar">
         <Skeleton className="h-64 rounded-xl" />
         <Skeleton className="h-52 rounded-xl" />
       </div>

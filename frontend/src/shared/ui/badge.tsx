@@ -13,6 +13,12 @@ const badgeVariants = cva(
           "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
         destructive:
           "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40 [a]:hover:bg-destructive/20",
+        success: "border-success/20 bg-success/10 text-success",
+        warning: "border-warning/20 bg-warning/10 text-warning",
+        info: "border-info/20 bg-info/10 text-info",
+        brand: "border-brand/20 bg-brand/10 text-brand",
+        inverse:
+          "border-inverse-foreground/15 bg-inverse-foreground/5 text-inverse-foreground/75",
         outline:
           "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         ghost:
@@ -48,4 +54,4 @@ function Badge({
   })
 }
 
-export { Badge, badgeVariants }
+export { Badge }

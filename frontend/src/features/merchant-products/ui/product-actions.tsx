@@ -70,10 +70,9 @@ export function ProductActions({
         <TooltipTrigger
           render={
             <Button
-              variant="ghost"
+              variant="destructive-ghost"
               size="icon-sm"
               aria-label={t("products.actions.delete")}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => onDelete(product)}
             />
           }

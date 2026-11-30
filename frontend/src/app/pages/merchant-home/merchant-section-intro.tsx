@@ -15,7 +15,7 @@ export function MerchantSectionIntro({
 }) {
   return (
     <div className={cn("max-w-2xl", className)}>
-      <p className="text-sm font-medium text-orange-600 dark:text-orange-400">
+      <p className="text-sm font-medium text-brand">
         {eyebrow}
       </p>
       <h2 className="mt-3 font-heading text-3xl font-semibold tracking-tight text-balance sm:text-4xl">

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { useMerchantAuth } from "@/features/auth"
 import { BrandMark } from "@/shared/ui/brand-mark"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { LanguageSwitcher } from "@/shared/ui/language-switcher"
 
 const NAV_ITEMS = [
@@ -28,7 +28,7 @@ export function MerchantSiteHeader() {
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/85 backdrop-blur-xl">
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
         <BrandMark to="/merchant" />
-        <span className="hidden rounded-full border border-border/70 bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+        <span className="hidden rounded-full border border-border/70 bg-muted/50 px-2.5 py-1 text-2xs font-medium text-muted-foreground sm:inline-flex">
           {t("home:merchant.header.platform")}
         </span>
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { QueryError } from "@/shared/ui/query-error"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 

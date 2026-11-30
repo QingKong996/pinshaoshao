@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { createDataTableColumnHelper } from "@/shared/ui/data-table"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import {
   formatDateTimeSeconds,
   formatPriceCents,

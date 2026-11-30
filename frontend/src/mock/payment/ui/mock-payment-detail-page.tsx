@@ -43,7 +43,7 @@ function DetailSkeleton() {
     <div className="flex flex-col gap-6">
       <Skeleton className="h-16 w-72" />
       <Skeleton className="h-40 rounded-xl" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid gap-6 lg:layout-content-sidebar">
         <Skeleton className="h-80 rounded-xl" />
         <Skeleton className="h-52 rounded-xl" />
       </div>

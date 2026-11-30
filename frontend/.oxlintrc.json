@@ -1,8 +1,97 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
+  "jsPlugins": ["@shadcn/lint"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["layout"],
+        "contracts": [
+          {
+            "pattern": "^Skeleton$",
+            "allow": ["layout", "shape"]
+          },
+          {
+            "pattern": "^TableCell$",
+            "allow": ["layout", "spacing"]
+          },
+          {
+            "pattern": "^Card$",
+            "allow": [
+              "layout",
+              "spacing",
+              "shape",
+              "color",
+              "effects",
+              "motion"
+            ]
+          },
+          {
+            "pattern": "^CardContent$",
+            "allow": ["layout", "spacing", "typography"]
+          },
+          {
+            "pattern": "^CardHeader$",
+            "allow": ["layout", "spacing"]
+          },
+          {
+            "pattern": "^Badge$",
+            "allow": ["layout", "spacing", "typography"]
+          },
+          {
+            "pattern": "^Input$",
+            "allow": ["layout", "spacing", "typography"]
+          },
+          {
+            "pattern": "^AlertDescription$",
+            "allow": ["layout", "spacing"]
+          },
+          {
+            "pattern": "^DropdownMenuTrigger$",
+            "allow": [
+              "layout",
+              "spacing",
+              "shape",
+              "color",
+              "typography",
+              "motion"
+            ]
+          },
+          {
+            "pattern": "^SidebarMenu(Button|SubButton)$",
+            "allow": ["layout", "color", "typography"]
+          },
+          {
+            "pattern": "^SidebarHeader$",
+            "allow": ["layout", "spacing"]
+          },
+          {
+            "pattern": "^Breadcrumb(Link|Page)$",
+            "allow": ["layout", "typography"]
+          }
+        ]
+      }
+    ],
+    "shadcn/no-raw-colors": [
+      "error",
+      { "allow": ["bg-gradient-*"] }
+    ],
+    "shadcn/no-arbitrary-values": "warn",
+    "shadcn/no-inline-styles": "warn",
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/shared/ui/**"],
+      "rules": {
+        "shadcn/no-restyle": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/require-static-classes": "off"
+      }
+    }
+  ]
 }

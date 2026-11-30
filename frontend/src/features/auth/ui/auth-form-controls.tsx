@@ -87,7 +87,7 @@ export function AuthSubmitButton({
         type="submit"
         size="lg"
         disabled={isSubmitting}
-        className="h-10 w-full gap-2"
+        className="h-10 w-full"
       >
         {isSubmitting ? (
           <>

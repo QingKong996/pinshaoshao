@@ -24,7 +24,7 @@ import {
   readCheckoutAttempt,
   type CheckoutLine,
 } from "@/features/order"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { QueryError } from "@/shared/ui/query-error"
 import { Skeleton } from "@/shared/ui/skeleton"
 

@@ -11,7 +11,7 @@ export function GridOverlay() {
         {Array.from({ length: COLUMNS }, (_, index) => (
           <div
             key={index}
-            className="border-x border-dashed border-rose-500/40 bg-rose-500/5"
+            className="border-x border-dashed border-brand-accent/40 bg-brand-accent/5"
           />
         ))}
       </div>

@@ -43,7 +43,7 @@ export function MockShell({
             <span className="truncate text-sm font-semibold tracking-tight">
               {title}
             </span>
-            <span className="hidden truncate text-[10px] font-medium tracking-[0.16em] text-muted-foreground uppercase sm:block">
+            <span className="hidden truncate text-3xs font-medium tracking-caps text-muted-foreground uppercase sm:block">
               {subtitle}
             </span>
           </Link>

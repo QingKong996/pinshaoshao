@@ -10,7 +10,7 @@ import {
   translateAuthValidationMessage,
   type SignInValues,
 } from "../model/schemas"
-import { useAuth, useMerchantAuth } from "../model/session-provider"
+import { useAuth, useMerchantAuth } from "../model/session-hooks"
 import type { LoginRequest } from "../types"
 import { AuthErrorAlert } from "./auth-error-alert"
 import { AuthSubmitButton, AuthTextField } from "./auth-form-controls"

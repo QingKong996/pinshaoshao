@@ -2,7 +2,7 @@ import { ArrowRight, Check } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { Badge } from "@/shared/ui/badge"
-import { buttonVariants } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import { ASSURANCES } from "./merchant-home-content"
 
 export function MerchantClosingCta() {
@@ -10,23 +10,22 @@ export function MerchantClosingCta() {
 
   return (
     <section className="mx-auto w-full max-w-6xl px-4 pb-20 sm:px-6 lg:pb-24">
-      <div className="relative overflow-hidden rounded-3xl bg-neutral-950 px-6 py-14 text-white sm:px-10 lg:px-14 lg:py-16">
+      <div className="relative overflow-hidden rounded-3xl bg-inverse px-6 py-14 text-inverse-foreground sm:px-10 lg:px-14 lg:py-16">
         <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-28 -left-16 size-80 rounded-full bg-orange-500/20 blur-3xl" />
-          <div className="absolute -right-16 bottom-0 size-72 rounded-full bg-rose-500/15 blur-3xl" />
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.045)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.045)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_75%)]" />
+          <div className="absolute -top-28 -left-16 size-80 rounded-full bg-brand/20 blur-3xl" />
+          <div className="absolute -right-16 bottom-0 size-72 rounded-full bg-brand-accent/15 blur-3xl" />
+          <div className="absolute inset-0 bg-grid-inverse" />
         </div>
 
         <div className="relative max-w-2xl">
           <Badge
-            variant="outline"
-            className="border-white/15 bg-white/5 text-white/75"
+            variant="inverse"
           >
             {t("home:merchant.closingCta.badge")}
           </Badge>
           <h2 className="mt-5 font-heading text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
             {t("home:merchant.closingCta.title.lead")}
-            <span className="mt-1 block text-orange-300">
+            <span className="mt-1 block text-brand-inverse">
               {t("home:merchant.closingCta.title.highlight")}
             </span>
           </h2>
@@ -65,7 +64,7 @@ export function MerchantClosingCta() {
                 key={key}
                 className="flex items-center gap-2 text-xs text-white/65"
               >
-                <Check className="size-3.5 text-orange-300" aria-hidden />
+                <Check className="size-3.5 text-brand-inverse" aria-hidden />
                 {t(key)}
               </li>
             ))}

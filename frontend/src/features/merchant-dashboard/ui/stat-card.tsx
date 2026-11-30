@@ -4,8 +4,8 @@ import {
   Card,
   CardAction,
   CardContent,
+  CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/shared/ui/card"
 
 type StatCardProps = {
@@ -19,9 +19,7 @@ export function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
   return (
     <Card size="sm">
       <CardHeader>
-        <CardTitle className="text-sm font-medium text-muted-foreground">
-          {label}
-        </CardTitle>
+        <CardDescription>{label}</CardDescription>
         <CardAction>
           <span className="grid size-8 place-items-center rounded-lg bg-muted text-muted-foreground">
             <Icon className="size-4" aria-hidden />

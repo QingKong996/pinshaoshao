@@ -12,7 +12,7 @@ import {
   type MerchantSignUpValues,
 } from "../model/schemas"
 import { describeAuthError } from "../model/errors"
-import { useMerchantAuth } from "../model/session-provider"
+import { useMerchantAuth } from "../model/session-hooks"
 
 const INITIAL_VALUES: MerchantSignUpValues = {
   name: "",

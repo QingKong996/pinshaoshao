@@ -54,10 +54,7 @@ export function MockSignInForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
       {error ? (
-        <Alert
-          variant="destructive"
-          className="items-start has-[>svg]:gap-x-2.5 rounded-lg border-destructive/25 bg-destructive/5 px-3 py-2.5"
-        >
+        <Alert variant="destructive">
           <CircleAlert className="size-4 shrink-0" aria-hidden />
           <AlertDescription>{error}</AlertDescription>
         </Alert>

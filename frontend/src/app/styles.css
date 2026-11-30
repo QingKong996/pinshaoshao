@@ -41,6 +41,17 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    --color-brand: var(--brand);
+    --color-brand-start: var(--brand-start);
+    --color-brand-accent: var(--brand-accent);
+    --color-brand-accent-strong: var(--brand-accent-strong);
+    --color-brand-inverse: var(--brand-inverse);
+    --color-success: var(--success);
+    --color-success-inverse: var(--success-inverse);
+    --color-warning: var(--warning);
+    --color-info: var(--info);
+    --color-inverse: var(--inverse);
+    --color-inverse-foreground: var(--inverse-foreground);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -48,6 +59,123 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+    --radius-5xl: 3rem;
+    --text-3xs: 0.625rem;
+    --text-2xs: 0.6875rem;
+    --text-display: 3.6rem;
+    --text-display--line-height: 1.04;
+    --tracking-display: -0.045em;
+    --tracking-caps: 0.16em;
+    --aspect-portrait: 4 / 5;
+}
+
+@utility layout-content-sidebar {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+}
+
+@utility layout-content-summary {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+}
+
+@utility layout-field-wide {
+    grid-template-columns: minmax(0, 1fr) 12rem;
+}
+
+@utility layout-field-compact {
+    grid-template-columns: minmax(0, 1fr) 9rem;
+}
+
+@utility layout-content-auto {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+@utility layout-split-wide {
+    grid-template-columns: 0.8fr 1.2fr;
+}
+
+@utility layout-hero {
+    grid-template-columns: 1.02fr 0.98fr;
+}
+
+@utility layout-detail {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+}
+
+@utility layout-detail-rail {
+    grid-template-columns: 9rem minmax(0, 1fr);
+}
+
+@utility layout-console {
+    grid-template-columns: minmax(0, 1.45fr) minmax(18rem, 0.55fr);
+}
+
+@utility h-hero-glow {
+    height: 34rem;
+}
+
+@utility w-hero-glow {
+    width: 62rem;
+}
+
+@utility max-w-preview {
+    max-width: 31rem;
+}
+
+@utility bg-hero-glow {
+    background-image: radial-gradient(
+        ellipse at center,
+        rgba(249, 115, 22, 0.16),
+        rgba(244, 63, 94, 0.08) 42%,
+        transparent 70%
+    );
+}
+
+@utility bg-grid-hero {
+    background-image:
+        linear-gradient(to right, var(--border) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    background-size: 72px 72px;
+    mask-image: linear-gradient(to bottom, black, transparent 82%);
+}
+
+@utility bg-grid-auth {
+    background-image:
+        linear-gradient(
+            to right,
+            rgba(255, 255, 255, 0.05) 1px,
+            transparent 1px
+        ),
+        linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.05) 1px,
+            transparent 1px
+        );
+    background-size: 56px 56px;
+    mask-image: radial-gradient(
+        ellipse at center,
+        black 35%,
+        transparent 75%
+    );
+}
+
+@utility bg-grid-inverse {
+    background-image:
+        linear-gradient(
+            to right,
+            rgba(255, 255, 255, 0.045) 1px,
+            transparent 1px
+        ),
+        linear-gradient(
+            to bottom,
+            rgba(255, 255, 255, 0.045) 1px,
+            transparent 1px
+        );
+    background-size: 56px 56px;
+    mask-image: radial-gradient(
+        ellipse at center,
+        black 25%,
+        transparent 75%
+    );
 }
 
 :root {
@@ -74,6 +202,17 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
+    --brand: oklch(64.6% 0.222 41.116);
+    --brand-start: oklch(70.5% 0.213 47.604);
+    --brand-accent: oklch(64.5% 0.246 16.439);
+    --brand-accent-strong: oklch(58.6% 0.253 17.585);
+    --brand-inverse: oklch(83.7% 0.128 66.29);
+    --success: oklch(59.6% 0.145 163.225);
+    --success-inverse: oklch(84.5% 0.143 164.978);
+    --warning: oklch(55.5% 0.163 48.998);
+    --info: oklch(58.8% 0.158 241.966);
+    --inverse: oklch(14.5% 0 none);
+    --inverse-foreground: oklch(100% 0 0);
     --radius: 0.625rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
@@ -109,6 +248,10 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
+    --brand: oklch(75% 0.183 55.934);
+    --success: oklch(76.5% 0.177 163.223);
+    --warning: oklch(87.9% 0.169 91.605);
+    --info: oklch(82.8% 0.111 230.318);
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.488 0.243 264.376);

@@ -10,7 +10,8 @@ import {
 import type { ParseKeys } from "i18next"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
+import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
   CardContent,
@@ -110,7 +111,7 @@ export function ShipmentDetail({
       ) : null}
 
       <Card className="gap-5">
-        <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <CardContent className="grid gap-6 lg:layout-content-auto lg:items-end">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <ShipmentStatusBadge status={shipment.status} />
