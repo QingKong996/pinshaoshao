@@ -198,6 +198,80 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	})
 }
 
+func TestShipmentRetryRecoversDeliveredShipment(t *testing.T) {
+	resetDatabase(t)
+	ctx := context.Background()
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKUWithPrice(t, 0)
+	app := startTestApp(t, buyerID)
+
+	var order orderdto.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         2,
+		"receiver_name":    "Logistics Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shanghai",
+	}, http.StatusCreated, &order)
+
+	if _, err := testPool.Exec(ctx, `ALTER TABLE shipments ADD CONSTRAINT reject_test_shipment CHECK (false)`); err != nil {
+		t.Fatalf("reject test shipment inserts: %v", err)
+	}
+	const restoreInserts = `ALTER TABLE shipments DROP CONSTRAINT IF EXISTS reject_test_shipment`
+	t.Cleanup(func() {
+		if _, err := testPool.Exec(ctx, restoreInserts); err != nil {
+			t.Errorf("restore shipment inserts: %v", err)
+		}
+	})
+	const merchantShipmentsPath = "/api/v1/merchant/shipments"
+	request := map[string]int{"sub_order_id": order.SubOrders[0].ID}
+	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusInternalServerError, nil)
+	requireInventoryAfterShipment(t, skuID, 10, 2)
+
+	var providerNo string
+	if err := testMockLogisticsPool.QueryRow(ctx, `SELECT shipment_no::text
+FROM mock_shipments WHERE status = 'pending_pickup'`).Scan(&providerNo); err != nil {
+		t.Fatalf("load dispatched provider shipment: %v", err)
+	}
+	providerPath := "/mocklogistics/api/v1/shipments/" + providerNo
+	for range 4 {
+		app.doJSON(t, http.MethodPost, providerPath+"/advance", nil, http.StatusOK, nil)
+	}
+	app.doJSON(t, http.MethodPost, providerPath+"/complete", nil, http.StatusOK, nil)
+	var dispatchedAt, deliveredAt time.Time
+	if err := testMockLogisticsPool.QueryRow(ctx, `SELECT dispatched_at, delivered_at
+FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedAt, &deliveredAt); err != nil {
+		t.Fatalf("load provider shipment timestamps: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, restoreInserts); err != nil {
+		t.Fatalf("restore shipment inserts: %v", err)
+	}
+
+	var shipment logisticsdto.ShipmentResponse
+	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusCreated, &shipment)
+	if shipment.Status != "delivered" ||
+		!shipment.ShippedAt.Equal(dispatchedAt) ||
+		shipment.DeliveredAt == nil ||
+		!shipment.DeliveredAt.Equal(deliveredAt) {
+		t.Fatalf("recovered shipment = %+v, want provider status and timestamps", shipment)
+	}
+
+	var replayed logisticsdto.ShipmentResponse
+	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusOK, &replayed)
+	if replayed.ShipmentNo != shipment.ShipmentNo {
+		t.Fatalf("replayed shipment number = %s, want %s", replayed.ShipmentNo, shipment.ShipmentNo)
+	}
+	requireInventoryAfterShipment(t, skuID, 8, 0)
+
+	var completed orderdto.OrderResponse
+	orderPath := fmt.Sprintf("/api/v1/orders/%d", order.ID)
+	app.doJSON(t, http.MethodGet, orderPath, nil, http.StatusOK, &completed)
+	if completed.Status != "completed" || completed.SubOrders[0].Status != "completed" {
+		t.Fatalf("recovered order = %+v, want completed", completed)
+	}
+}
+
 func requireInventoryAfterShipment(
 	t *testing.T,
 	skuID int,

@@ -151,6 +151,10 @@ func (s *ShipmentService) Ship(
 		CurrentLocation:    result.CurrentLocation,
 		ShippedAt:          shippedAt,
 	}
+	if result.DeliveredAt != nil {
+		deliveredAt := result.DeliveredAt.UTC()
+		shipment.DeliveredAt = &deliveredAt
+	}
 
 	var (
 		stored  *model.Shipment
@@ -184,7 +188,13 @@ func (s *ShipmentService) Ship(
 			return nil
 		}
 		stored, created, err = s.repository.Create(ctx, shipment)
-		return err
+		if err != nil {
+			return err
+		}
+		if stored.DeliveredAt != nil {
+			return mapOrderError(s.orders.CompleteSubOrder(ctx, stored.SubOrderID, *stored.DeliveredAt))
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("service.Ship: %w", err)
@@ -400,7 +410,12 @@ func validateProviderResult(
 		strings.TrimSpace(result.TrackingNo) == "" ||
 		strings.TrimSpace(result.Carrier) == "" ||
 		!result.Status.Valid() ||
-		result.Status != model.StatusPendingPickup {
+		result.Status.IsDelivered() != (result.DeliveredAt != nil) {
+		return apperr.ErrProviderInvalid
+	}
+	if result.DeliveredAt != nil && (result.DeliveredAt.IsZero() ||
+		result.DispatchedAt == nil || result.DispatchedAt.IsZero() ||
+		result.DeliveredAt.Before(*result.DispatchedAt)) {
 		return apperr.ErrProviderInvalid
 	}
 	result.ShipmentNo = providerNo.String()

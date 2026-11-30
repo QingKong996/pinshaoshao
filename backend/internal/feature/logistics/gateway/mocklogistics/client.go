@@ -72,6 +72,7 @@ type shipmentResponse struct {
 	DestinationCity string     `json:"destination_city"`
 	CurrentLocation string     `json:"current_location"`
 	DispatchedAt    *time.Time `json:"dispatched_at"`
+	DeliveredAt     *time.Time `json:"delivered_at"`
 }
 
 func (c *Client) Dispatch(
@@ -112,7 +113,6 @@ func (c *Client) Dispatch(
 		return nil, apperr.ErrProviderInvalid
 	}
 
-	dispatchedAt := outbound.DispatchedAt
 	return &model.ProviderShipmentResult{
 		ShipmentNo:      outbound.ShipmentNo,
 		MerchantNo:      outbound.MerchantOrderNo,
@@ -122,7 +122,8 @@ func (c *Client) Dispatch(
 		OriginCity:      outbound.OriginCity,
 		DestinationCity: outbound.DestinationCity,
 		CurrentLocation: outbound.CurrentLocation,
-		DispatchedAt:    dispatchedAt,
+		DispatchedAt:    outbound.DispatchedAt,
+		DeliveredAt:     outbound.DeliveredAt,
 	}, nil
 }
 

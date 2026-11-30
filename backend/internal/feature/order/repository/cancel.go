@@ -142,7 +142,7 @@ func (r *OrderRepository) Load(
 
 func (r *OrderRepository) ListDueOrderIDs(
 	ctx context.Context,
-	dueBefore time.Time,
+	now time.Time,
 	limit int,
 ) ([]int, error) {
 	if limit <= 0 {
@@ -152,10 +152,11 @@ func (r *OrderRepository) ListDueOrderIDs(
 	const query = `SELECT id
 FROM orders
 WHERE status = 'pending_payment'
-  AND created_at <= $2
-ORDER BY created_at, id
+  AND created_at <= $2::timestamptz - make_interval(secs => $3)
+  AND (expiry_next_attempt_at IS NULL OR expiry_next_attempt_at <= $2)
+ORDER BY COALESCE(expiry_next_attempt_at, created_at + make_interval(secs => $3)), id
 LIMIT $1`
-	rows, err := r.pool.Query(ctx, query, limit, dueBefore.UTC())
+	rows, err := r.pool.Query(ctx, query, limit, now.UTC(), model.PendingPaymentTTL.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("list due orders: %w", err)
 	}
@@ -173,4 +174,23 @@ LIMIT $1`
 		return nil, fmt.Errorf("read due orders: %w", err)
 	}
 	return ids, nil
+}
+
+func (r *OrderRepository) ScheduleExpiryRetry(
+	ctx context.Context,
+	orderID int,
+	failedAt time.Time,
+) error {
+	const query = `UPDATE orders
+SET expiry_attempts = expiry_attempts + 1,
+    expiry_next_attempt_at = $2::timestamptz + LEAST(
+        INTERVAL '1 hour',
+        INTERVAL '1 minute' * power(2, LEAST(expiry_attempts, 6))
+    )
+WHERE id = $1 AND status = 'pending_payment'
+  AND (expiry_next_attempt_at IS NULL OR expiry_next_attempt_at <= $2)`
+	if _, err := r.pool.Exec(ctx, query, orderID, failedAt.UTC()); err != nil {
+		return fmt.Errorf("schedule order expiry retry: %w", err)
+	}
+	return nil
 }
