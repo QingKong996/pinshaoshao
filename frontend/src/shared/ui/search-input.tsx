@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Search } from "lucide-react"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 import { Input } from "@/shared/ui/input"
 
 type SearchInputProps = Omit<React.ComponentProps<typeof Input>, "type"> & {

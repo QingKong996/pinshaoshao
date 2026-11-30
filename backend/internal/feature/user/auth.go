@@ -11,12 +11,7 @@ import (
 
 // AuthMiddleware validates a user session token and stores the user on the context.
 func AuthMiddleware(authenticator SessionAuthenticator) gin.HandlerFunc {
-	return AuthMiddlewareWithGuard(authenticator, nil)
-}
-
-// AuthMiddlewareWithGuard validates a user session before running the route guard.
-func AuthMiddlewareWithGuard(authenticator SessionAuthenticator, guard gin.HandlerFunc) gin.HandlerFunc {
-	return AuthMiddlewareWithGuards(authenticator, guard, nil)
+	return AuthMiddlewareWithGuards(authenticator, nil, nil)
 }
 
 // AuthMiddlewareWithGuards validates a user session before running the configured guards.

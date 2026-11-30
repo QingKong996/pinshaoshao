@@ -11,8 +11,8 @@ import {
   translateAuthValidationMessage,
   type MerchantSignUpValues,
 } from "../model/schemas"
-import { describeMerchantAuthError } from "../model/merchant-errors"
-import { useMerchantAuth } from "../model/merchant-context"
+import { describeAuthError } from "../model/errors"
+import { useMerchantAuth } from "../model/session-provider"
 
 const INITIAL_VALUES: MerchantSignUpValues = {
   name: "",
@@ -67,7 +67,7 @@ export function MerchantSignUpForm({ redirectTo }: { redirectTo: string }) {
     >
       {serverError ? (
         <AuthErrorAlert
-          message={describeMerchantAuthError(serverError, "register", t)}
+          message={describeAuthError(serverError, "register", "merchant", t)}
         />
       ) : null}
 

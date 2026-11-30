@@ -6,6 +6,7 @@ import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import {
   formatDateTimeSeconds,
   formatPriceCents,
+  formatSpecs,
 } from "@/shared/lib/format"
 import { buttonVariants } from "@/shared/ui/button"
 import {
@@ -15,38 +16,35 @@ import {
   CardTitle,
 } from "@/shared/ui/card"
 import { PageHeader } from "@/shared/ui/page-header"
+import { QueryError } from "@/shared/ui/query-error"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { MERCHANT_ORDER_NOT_FOUND_ERROR } from "../model/errors"
+import {
+  MERCHANT_ORDER_NOT_FOUND_ERROR,
+  describeMerchantOrderError,
+} from "../model/errors"
 import {
   useMerchantOrder,
   useMerchantOrderReceiver,
 } from "../model/queries"
 import type { MerchantOrderDetail, MerchantOrderItem } from "../types"
 import { MerchantOrderStatusBadge } from "./order-status-badge"
-import { QueryError } from "./query-error"
 
 export default function MerchantOrderDetailPage({
-  token,
   subOrderID,
   backHref,
   renderActions,
 }: {
-  token: string
   subOrderID: number
   backHref: string
   renderActions?: (order: MerchantOrderDetail) => ReactNode
 }) {
   const { t } = useTranslation("console")
   const validSubOrderID = Number.isInteger(subOrderID) && subOrderID > 0
-  const orderQuery = useMerchantOrder(token, subOrderID)
+  const orderQuery = useMerchantOrder(subOrderID)
   const receiverVisible = orderQuery.data
     ? canViewReceiver(orderQuery.data.status)
     : false
-  const receiverQuery = useMerchantOrderReceiver(
-    token,
-    subOrderID,
-    receiverVisible,
-  )
+  const receiverQuery = useMerchantOrderReceiver(subOrderID, receiverVisible)
 
   useDocumentTitle(
     orderQuery.data
@@ -58,7 +56,13 @@ export default function MerchantOrderDetailPage({
     return (
       <div className="flex flex-col gap-6">
         <BackLink backHref={backHref} />
-        <QueryError error={MERCHANT_ORDER_NOT_FOUND_ERROR} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeMerchantOrderError(
+            MERCHANT_ORDER_NOT_FOUND_ERROR,
+            t,
+          )}
+        />
       </div>
     )
   }
@@ -67,7 +71,12 @@ export default function MerchantOrderDetailPage({
     return (
       <div className="flex flex-col gap-6">
         <BackLink backHref={backHref} />
-        <QueryError error={orderQuery.error} onRetry={orderQuery.refetch} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeMerchantOrderError(orderQuery.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={orderQuery.refetch}
+        />
       </div>
     )
   }
@@ -110,7 +119,12 @@ export default function MerchantOrderDetailPage({
       />
 
       {orderQuery.error ? (
-        <QueryError error={orderQuery.error} onRetry={orderQuery.refetch} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeMerchantOrderError(orderQuery.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={orderQuery.refetch}
+        />
       ) : null}
 
       <Card>
@@ -170,7 +184,12 @@ export default function MerchantOrderDetailPage({
               <CardContent className="space-y-3 text-sm">
                 {receiverQuery.error ? (
                   <QueryError
-                    error={receiverQuery.error}
+                    title={t("common.loadError")}
+                    description={describeMerchantOrderError(
+                      receiverQuery.error,
+                      t,
+                    )}
+                    retryLabel={t("common.retry")}
                     onRetry={receiverQuery.refetch}
                   />
                 ) : receiverQuery.isPending || !receiverQuery.data ? (
@@ -268,14 +287,6 @@ function OrderItemRow({ item }: { item: MerchantOrderItem }) {
       </p>
     </li>
   )
-}
-
-function formatSpecs(specs: Record<string, string>, fallback: string) {
-  const values = Object.entries(specs)
-  if (values.length === 0) {
-    return fallback
-  }
-  return values.map(([name, value]) => `${name}: ${value}`).join(" · ")
 }
 
 function SummaryItem({ label, value }: { label: string; value: string }) {

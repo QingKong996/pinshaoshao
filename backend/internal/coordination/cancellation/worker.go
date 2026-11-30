@@ -3,8 +3,9 @@ package cancellation
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"time"
+
+	"pinshaoshao/internal/worker"
 )
 
 const (
@@ -13,13 +14,9 @@ const (
 )
 
 type ExpiryWorker struct {
-	service  ExpiryService
-	interval time.Duration
-	batch    int
-
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	service ExpiryService
+	batch   int
+	poller  *worker.Poller
 }
 
 type ExpiryService interface {
@@ -34,49 +31,28 @@ func NewExpiryWorker(service ExpiryService, interval time.Duration, batch int) *
 	if batch <= 0 {
 		batch = defaultExpiryBatch
 	}
-	return &ExpiryWorker{
-		service:  service,
-		interval: interval,
-		batch:    batch,
+	w := &ExpiryWorker{
+		service: service,
+		batch:   batch,
 	}
+	if service != nil {
+		w.poller = worker.New(interval, w.process)
+	}
+	return w
 }
 
 func (w *ExpiryWorker) Start(parent context.Context) {
-	if w == nil || w.service == nil || w.cancel != nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(parent)
-	w.cancel = cancel
-	w.done = make(chan struct{})
-	go func() {
-		defer close(w.done)
-		w.run(ctx)
-	}()
+	w.poller.Start(parent)
 }
 
 func (w *ExpiryWorker) Stop() {
-	if w == nil || w.cancel == nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	w.once.Do(func() {
-		w.cancel()
-		<-w.done
-	})
-}
-
-func (w *ExpiryWorker) run(ctx context.Context) {
-	w.process(ctx)
-
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.process(ctx)
-		}
-	}
+	w.poller.Stop()
 }
 
 func (w *ExpiryWorker) process(ctx context.Context) {

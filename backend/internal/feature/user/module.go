@@ -42,11 +42,6 @@ func (m *Module) AuthMiddleware() gin.HandlerFunc {
 	return AuthMiddleware(m.service)
 }
 
-// AuthMiddlewareWithGuard protects user routes with authentication and a guard.
-func (m *Module) AuthMiddlewareWithGuard(guard gin.HandlerFunc) gin.HandlerFunc {
-	return AuthMiddlewareWithGuard(m.service, guard)
-}
-
 // AuthMiddlewareWithGuards protects user routes with authentication and guards.
 func (m *Module) AuthMiddlewareWithGuards(
 	guard gin.HandlerFunc,

@@ -2,16 +2,16 @@ import type { ReactNode } from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
 import { HttpResponse, http } from "msw"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type {
   OrderShipmentListResult,
   Shipment,
 } from "@/features/logistics/types"
+import { registerTokenProvider } from "@/shared/api/client"
 import { createTestQueryClient } from "@/test/render"
 import { server } from "@/test/server"
 import { useCreateShipment } from "./mutations"
 import { useOrderShipments } from "./queries"
-import { shipmentQueryKeys } from "./query-keys"
 
 const shipmentSummary = {
   shipment_no: "4f2614df-f674-4b5e-a9e4-3fc5e7f62013",
@@ -39,13 +39,20 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("logistics queries", () => {
-  it("separates buyer logistics cache entries by session token", () => {
-    expect(
-      shipmentQueryKeys.buyerShipment("buyer-a", "shipment-1"),
-    ).not.toEqual(shipmentQueryKeys.buyerShipment("buyer-b", "shipment-1"))
-    expect(
-      shipmentQueryKeys.orderShipments("buyer-a", 12),
-    ).not.toEqual(shipmentQueryKeys.orderShipments("buyer-b", 12))
+  let unregisterBuyer: (() => void) | undefined
+  let unregisterMerchant: (() => void) | undefined
+
+  beforeEach(() => {
+    unregisterBuyer = registerTokenProvider("buyer", () => "buyer-token")
+    unregisterMerchant = registerTokenProvider(
+      "merchant",
+      () => "merchant-token",
+    )
+  })
+
+  afterEach(() => {
+    unregisterBuyer?.()
+    unregisterMerchant?.()
   })
 
   it("loads buyer shipments for an order", async () => {
@@ -63,10 +70,7 @@ describe("logistics queries", () => {
       }),
     )
 
-    const query = renderHook(
-      () => useOrderShipments("buyer-token", 12),
-      { wrapper },
-    )
+    const query = renderHook(() => useOrderShipments(12), { wrapper })
 
     await waitFor(() => {
       expect(query.result.current.isSuccess).toBe(true)
@@ -78,6 +82,7 @@ describe("logistics queries", () => {
 
   it("creates a merchant shipment", async () => {
     let requestBody: unknown = null
+    let authorization: string | null = null
     const created: Shipment = {
       ...shipmentSummary,
       receiver: {
@@ -91,15 +96,13 @@ describe("logistics queries", () => {
     }
     server.use(
       http.post("*/api/v1/merchant/shipments", async ({ request }) => {
+        authorization = request.headers.get("Authorization")
         requestBody = await request.json()
         return HttpResponse.json(created, { status: 201 })
       }),
     )
 
-    const mutation = renderHook(
-      () => useCreateShipment("merchant-token"),
-      { wrapper },
-    )
+    const mutation = renderHook(() => useCreateShipment(), { wrapper })
 
     const result = await mutation.result.current.mutateAsync({
       sub_order_id: 4,
@@ -107,6 +110,7 @@ describe("logistics queries", () => {
     })
 
     expect(result).toEqual(created)
+    expect(authorization).toBe("Bearer merchant-token")
     expect(requestBody).toEqual({
       sub_order_id: 4,
       carrier: "SF Express",

@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 
@@ -13,6 +14,7 @@ import (
 const (
 	DefaultRequestBodyLimit  int64 = 1 << 20
 	requestBodyTooLargeError       = "request body too large"
+	invalidRequestBodyError        = "invalid request body"
 )
 
 func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
@@ -28,17 +30,19 @@ func RequestBodyLimit(maxBytes int64) gin.HandlerFunc {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBytes+1))
-		_ = c.Request.Body.Close()
+		limited := http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		body, err := io.ReadAll(limited)
+		_ = limited.Close()
 		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, httpx.ErrorResponse{
+					Error: requestBodyTooLargeError,
+				})
+				return
+			}
 			c.AbortWithStatusJSON(http.StatusBadRequest, httpx.ErrorResponse{
-				Error: httpx.InvalidJSONMessage,
-			})
-			return
-		}
-		if int64(len(body)) > maxBytes {
-			c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, httpx.ErrorResponse{
-				Error: requestBodyTooLargeError,
+				Error: invalidRequestBodyError,
 			})
 			return
 		}

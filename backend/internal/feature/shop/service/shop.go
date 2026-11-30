@@ -31,25 +31,21 @@ type UpdateShopProfileInput struct {
 type ShopRepository interface {
 	GetShopByUsername(ctx context.Context, username string) (*model.Shop, error)
 	GetShopByID(ctx context.Context, id int) (*model.Shop, error)
-	CreateShop(ctx context.Context, db database.DBTX, shop *model.Shop) error
-	CreateSession(ctx context.Context, db database.DBTX, shop *model.Shop, tokenHash []byte) error
+	CreateShop(ctx context.Context, shop *model.Shop) error
+	CreateSession(ctx context.Context, shop *model.Shop, tokenHash []byte) error
 	GetShopBySessionTokenHash(ctx context.Context, tokenHash []byte) (*model.Shop, error)
 	UpdateShopProfile(ctx context.Context, shop *model.Shop) (*model.Shop, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
 }
 
-type Transactor interface {
-	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
-}
-
 type ShopService struct {
 	shopRepository ShopRepository
-	transactor     Transactor
+	transactor     database.TxManager
 }
 
 func NewShopService(
 	shopRepository ShopRepository,
-	transactor Transactor,
+	transactor database.TxManager,
 ) *ShopService {
 	return &ShopService{
 		shopRepository: shopRepository,
@@ -75,7 +71,7 @@ func (s *ShopService) Login(ctx context.Context, input LoginInput) (string, erro
 		return "", fmt.Errorf("service.ShopLogin: verify password: %w", apperr.ErrInvalidCredentials)
 	}
 
-	if shop.Status != model.ShopStatusActive {
+	if !shop.IsActive() {
 		return "", fmt.Errorf("service.ShopLogin: %w", apperr.ErrShopBanned)
 	}
 
@@ -84,10 +80,7 @@ func (s *ShopService) Login(ctx context.Context, input LoginInput) (string, erro
 		return "", fmt.Errorf("service.ShopLogin: generate session token: %w", err)
 	}
 
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		return s.shopRepository.CreateSession(ctx, db, shop, tokenHash)
-	})
-	if err != nil {
+	if err := s.shopRepository.CreateSession(ctx, shop, tokenHash); err != nil {
 		return "", fmt.Errorf("service.ShopLogin: create session: %w", err)
 	}
 
@@ -112,11 +105,11 @@ func (s *ShopService) Register(ctx context.Context, input RegisterShopInput) (st
 		return "", fmt.Errorf("service.ShopRegister: generate session token: %w", err)
 	}
 
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.shopRepository.CreateShop(ctx, db, shop); err != nil {
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.shopRepository.CreateShop(ctx, shop); err != nil {
 			return err
 		}
-		return s.shopRepository.CreateSession(ctx, db, shop, tokenHash)
+		return s.shopRepository.CreateSession(ctx, shop, tokenHash)
 	})
 	if err != nil {
 		return "", fmt.Errorf("service.ShopRegister: create shop with session: %w", err)
@@ -136,7 +129,7 @@ func (s *ShopService) Authenticate(ctx context.Context, token string) (*model.Sh
 		return nil, fmt.Errorf("service.ShopAuthenticate: %w", err)
 	}
 
-	if shop.Status != model.ShopStatusActive {
+	if !shop.IsActive() {
 		return nil, fmt.Errorf("service.ShopAuthenticate: %w", apperr.ErrShopBanned)
 	}
 

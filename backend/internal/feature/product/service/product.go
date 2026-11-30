@@ -39,8 +39,8 @@ type ProductRepository interface {
 	GetProductSummaryByID(ctx context.Context, shopID int, productID int) (*model.ProductSummary, error)
 	ListProductSummaries(ctx context.Context, shopID int, filter model.ProductListFilter) (*model.ProductListResult, error)
 	UpdateProduct(ctx context.Context, product *model.Product) error
-	LockProduct(ctx context.Context, db database.DBTX, shopID int, productID int) error
-	DeleteProduct(ctx context.Context, db database.DBTX, shopID int, productID int) error
+	LockProduct(ctx context.Context, shopID int, productID int) error
+	DeleteProduct(ctx context.Context, shopID int, productID int) error
 }
 
 // ProductCategoryReader is the category lookup the product service depends on.
@@ -52,14 +52,14 @@ type ProductService struct {
 	productRepository ProductRepository
 	categoryReader    ProductCategoryReader
 	inventory         inventory.Lifecycle
-	transactor        Transactor
+	transactor        database.TxManager
 }
 
 func NewProductService(
 	productRepository ProductRepository,
 	categoryReader ProductCategoryReader,
 	inventoryLifecycle inventory.Lifecycle,
-	transactor Transactor,
+	transactor database.TxManager,
 ) *ProductService {
 	return &ProductService{
 		productRepository: productRepository,
@@ -161,17 +161,17 @@ func (s *ProductService) Update(ctx context.Context, shopID int, productID int, 
 
 // Delete removes a product of the shop; its SKUs are removed with it.
 func (s *ProductService) Delete(ctx context.Context, shopID int, productID int) error {
-	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.productRepository.LockProduct(ctx, db, shopID, productID); err != nil {
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.productRepository.LockProduct(ctx, shopID, productID); err != nil {
 			return err
 		}
-		if err := s.inventory.DeleteEmptyForProduct(ctx, db, productID); err != nil {
+		if err := s.inventory.DeleteEmptyForProduct(ctx, productID); err != nil {
 			if errors.Is(err, inventory.ErrInventoryNotEmpty) {
 				return apperr.ErrProductHasInventory
 			}
 			return err
 		}
-		return s.productRepository.DeleteProduct(ctx, db, shopID, productID)
+		return s.productRepository.DeleteProduct(ctx, shopID, productID)
 	})
 	if err != nil {
 		return fmt.Errorf("service.DeleteProduct: %w", err)

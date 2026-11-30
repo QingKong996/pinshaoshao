@@ -2,10 +2,12 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { MerchantAuthProvider } from "@/features/auth/model/merchant-provider"
-import { useMerchantAuth } from "@/features/auth/model/merchant-context"
-import { UserAuthProvider } from "@/features/auth/model/user-provider"
-import { useAuth } from "@/features/auth/model/user-context"
+import {
+  MerchantAuthProvider,
+  UserAuthProvider,
+  useAuth,
+  useMerchantAuth,
+} from "@/features/auth/model/session-provider"
 import { server } from "@/test/server"
 
 const password = "a".repeat(12)

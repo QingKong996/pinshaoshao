@@ -3,8 +3,6 @@ package checkoutport
 import (
 	"context"
 	"errors"
-
-	"pinshaoshao/internal/database"
 )
 
 var ErrItemsChanged = errors.New("selected cart items changed")
@@ -23,7 +21,6 @@ type Item struct {
 type Checkout interface {
 	ConsumeSelected(
 		ctx context.Context,
-		db database.DBTX,
 		userID int,
 		selections []Selection,
 	) ([]Item, error)

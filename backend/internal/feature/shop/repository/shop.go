@@ -86,12 +86,11 @@ func (r *ShopRepository) UpdateShopProfile(ctx context.Context, shop *model.Shop
 
 func (r *ShopRepository) CreateShop(
 	ctx context.Context,
-	db database.DBTX,
 	shop *model.Shop,
 ) error {
 	const query = `INSERT INTO shops (username, name, password_hash, email) VALUES ($1, $2, $3, $4) RETURNING id`
 
-	err := db.QueryRow(ctx, query, shop.Username, shop.Name, shop.PasswordHash, shop.Email).Scan(&shop.ID)
+	err := database.Conn(ctx, r.pool).QueryRow(ctx, query, shop.Username, shop.Name, shop.PasswordHash, shop.Email).Scan(&shop.ID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == database.UniqueViolationCode {
@@ -109,13 +108,12 @@ func (r *ShopRepository) CreateShop(
 
 func (r *ShopRepository) CreateSession(
 	ctx context.Context,
-	db database.DBTX,
 	shop *model.Shop,
 	tokenHash []byte,
 ) error {
 	const query = `INSERT INTO shop_sessions (token_hash, shop_id) VALUES ($1, $2)`
 
-	_, err := db.Exec(ctx, query, hex.EncodeToString(tokenHash), shop.ID)
+	_, err := database.Conn(ctx, r.pool).Exec(ctx, query, hex.EncodeToString(tokenHash), shop.ID)
 	if err != nil {
 		return fmt.Errorf("repository.CreateSession: %w", err)
 	}

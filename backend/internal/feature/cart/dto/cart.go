@@ -24,7 +24,3 @@ type CartItemResponse struct {
 	CreatedAt      time.Time         `json:"created_at" example:"2026-11-19T12:00:00Z"`
 	UpdatedAt      time.Time         `json:"updated_at" example:"2026-11-19T12:00:00Z"`
 }
-
-type ErrorResponse struct {
-	Error string `json:"error" example:"invalid cart item"`
-}

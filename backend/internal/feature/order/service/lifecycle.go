@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
@@ -19,11 +18,10 @@ const maxShipmentItemSummaryLen = 200
 
 func (s *OrderService) LockForPayment(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*paymentport.Order, error) {
-	target, err := s.orderRepository.LockPaymentTarget(ctx, db, userID, orderID)
+	target, err := s.orderRepository.LockPaymentTarget(ctx, userID, orderID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrOrderNotFound) {
 			return nil, paymentport.ErrOrderNotFound
@@ -42,11 +40,10 @@ func (s *OrderService) LockForPayment(
 
 func (s *OrderService) SettlePayment(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	paidAt time.Time,
 ) (paymentport.OrderStatus, error) {
-	target, err := s.orderRepository.LockSettlementTarget(ctx, db, orderID)
+	target, err := s.orderRepository.LockSettlementTarget(ctx, orderID)
 	if err != nil {
 		return "", fmt.Errorf("service.SettleOrderPayment: %w", err)
 	}
@@ -56,10 +53,10 @@ func (s *OrderService) SettlePayment(
 	if target.Expired(paidAt.UTC()) {
 		return "", &paymentport.OrderExpiredError{OrderID: orderID}
 	}
-	if err := s.orderRepository.MarkPaid(ctx, db, orderID, paidAt); err != nil {
+	if err := s.orderRepository.MarkPaid(ctx, orderID, paidAt); err != nil {
 		return "", fmt.Errorf("service.SettleOrderPayment: %w", err)
 	}
-	if err := s.orderRepository.MarkSubOrdersAwaitingShipment(ctx, db, orderID); err != nil {
+	if err := s.orderRepository.MarkSubOrdersAwaitingShipment(ctx, orderID); err != nil {
 		return "", fmt.Errorf("service.SettleOrderPayment: %w", err)
 	}
 	return paymentport.OrderStatusPaid, nil
@@ -79,10 +76,9 @@ func (s *OrderService) GetShipmentTarget(
 
 func (s *OrderService) LockOrder(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) error {
-	if err := s.orderRepository.LockOrder(ctx, db, orderID); err != nil {
+	if err := s.orderRepository.LockOrder(ctx, orderID); err != nil {
 		return fmt.Errorf("service.LockOrderForShipping: %w", mapShippingError(err))
 	}
 	return nil
@@ -90,19 +86,18 @@ func (s *OrderService) LockOrder(
 
 func (s *OrderService) ShipSubOrder(
 	ctx context.Context,
-	db database.DBTX,
 	shopID int,
 	subOrderID int,
 	shippedAt time.Time,
 ) (*shippingport.Target, bool, error) {
-	target, err := s.orderRepository.LoadShippingTarget(ctx, db, shopID, subOrderID, false)
+	target, err := s.orderRepository.LoadShippingTarget(ctx, shopID, subOrderID, false)
 	if err != nil {
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", mapShippingError(err))
 	}
-	if err := s.orderRepository.LockOrder(ctx, db, target.OrderID); err != nil {
+	if err := s.orderRepository.LockOrder(ctx, target.OrderID); err != nil {
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", mapShippingError(err))
 	}
-	target, err = s.orderRepository.LoadShippingTarget(ctx, db, shopID, subOrderID, true)
+	target, err = s.orderRepository.LoadShippingTarget(ctx, shopID, subOrderID, true)
 	if err != nil {
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", mapShippingError(err))
 	}
@@ -125,17 +120,17 @@ func (s *OrderService) ShipSubOrder(
 			Quantity: item.Quantity,
 		})
 	}
-	if err := s.reservation.Commit(ctx, db, reservations); err != nil {
+	if err := s.reservation.Commit(ctx, reservations); err != nil {
 		if errors.Is(err, inventory.ErrReservationInvalid) ||
 			errors.Is(err, inventory.ErrInventoryItemNotFound) {
 			return nil, false, apperr.ErrOrderStateInvalid
 		}
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", err)
 	}
-	if err := s.orderRepository.MarkSubOrderShipped(ctx, db, subOrderID, shippedAt); err != nil {
+	if err := s.orderRepository.MarkSubOrderShipped(ctx, subOrderID, shippedAt); err != nil {
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", mapShippingError(err))
 	}
-	if err := s.recalculateOrderStatus(ctx, db, target.OrderID); err != nil {
+	if err := s.recalculateOrderStatus(ctx, target.OrderID); err != nil {
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", err)
 	}
 
@@ -145,18 +140,17 @@ func (s *OrderService) ShipSubOrder(
 
 func (s *OrderService) CompleteSubOrder(
 	ctx context.Context,
-	db database.DBTX,
 	subOrderID int,
 	deliveredAt time.Time,
 ) error {
-	target, err := s.orderRepository.LoadShippingTarget(ctx, db, 0, subOrderID, false)
+	target, err := s.orderRepository.LoadShippingTarget(ctx, 0, subOrderID, false)
 	if err != nil {
 		return fmt.Errorf("service.CompleteSubOrder: %w", mapShippingError(err))
 	}
-	if err := s.orderRepository.LockOrder(ctx, db, target.OrderID); err != nil {
+	if err := s.orderRepository.LockOrder(ctx, target.OrderID); err != nil {
 		return fmt.Errorf("service.CompleteSubOrder: %w", mapShippingError(err))
 	}
-	target, err = s.orderRepository.LoadShippingTarget(ctx, db, 0, subOrderID, true)
+	target, err = s.orderRepository.LoadShippingTarget(ctx, 0, subOrderID, true)
 	if err != nil {
 		return fmt.Errorf("service.CompleteSubOrder: %w", mapShippingError(err))
 	}
@@ -168,10 +162,10 @@ func (s *OrderService) CompleteSubOrder(
 	default:
 		return shippingport.ErrSubOrderNotShippable
 	}
-	if err := s.orderRepository.MarkSubOrderCompleted(ctx, db, subOrderID, deliveredAt); err != nil {
+	if err := s.orderRepository.MarkSubOrderCompleted(ctx, subOrderID, deliveredAt); err != nil {
 		return fmt.Errorf("service.CompleteSubOrder: %w", mapShippingError(err))
 	}
-	if err := s.recalculateOrderStatus(ctx, db, target.OrderID); err != nil {
+	if err := s.recalculateOrderStatus(ctx, target.OrderID); err != nil {
 		return fmt.Errorf("service.CompleteSubOrder: %w", err)
 	}
 	return nil
@@ -179,10 +173,9 @@ func (s *OrderService) CompleteSubOrder(
 
 func (s *OrderService) recalculateOrderStatus(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) error {
-	counts, err := s.orderRepository.LoadSubOrderStatusCounts(ctx, db, orderID)
+	counts, err := s.orderRepository.LoadSubOrderStatusCounts(ctx, orderID)
 	if err != nil {
 		return err
 	}
@@ -190,7 +183,7 @@ func (s *OrderService) recalculateOrderStatus(
 	if err != nil {
 		return err
 	}
-	return s.orderRepository.SetOrderStatus(ctx, db, orderID, status)
+	return s.orderRepository.SetOrderStatus(ctx, orderID, status)
 }
 
 func shipmentTarget(target *model.ShipmentTarget) *shippingport.Target {

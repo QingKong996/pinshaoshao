@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Input } from "@/shared/ui/input"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 type PasswordInputProps = Omit<ComponentProps<"input">, "type">
 

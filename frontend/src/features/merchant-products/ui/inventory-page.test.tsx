@@ -61,7 +61,6 @@ const updateMutation = {
 function renderPage() {
   return renderWithProviders(
     <MerchantConsoleInventoryPage
-      token="token"
       productHref={(productID) => `/merchant/products/${productID}`}
       onCatalogChanged={() => Promise.resolve()}
     />,

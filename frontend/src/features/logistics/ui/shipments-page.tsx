@@ -20,11 +20,7 @@ import { ShipmentsTable } from "./shipments-table"
 const DEFAULT_PAGE_SIZE = 10
 const EMPTY_SHIPMENTS: ShipmentSummary[] = []
 
-export default function MerchantShipmentsPage({
-  token,
-}: {
-  token: string
-}) {
+export default function MerchantShipmentsPage() {
   const { t } = useTranslation("logistics")
   useDocumentTitle(t("documentTitle.list"))
 
@@ -34,7 +30,6 @@ export default function MerchantShipmentsPage({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
 
   const shipmentsQuery = useMerchantShipments(
-    token,
     buildShipmentListQuery({ page, pageSize, statusFilter }),
   )
   const shipments = shipmentsQuery.data?.items ?? EMPTY_SHIPMENTS
@@ -57,7 +52,7 @@ export default function MerchantShipmentsPage({
       <PageHeader
         title={t("merchant.title")}
         description={t("merchant.description")}
-        actions={<ShipmentDispatchButton token={token} />}
+        actions={<ShipmentDispatchButton />}
       />
 
       {shipmentsQuery.error && !shipmentsQuery.data ? (

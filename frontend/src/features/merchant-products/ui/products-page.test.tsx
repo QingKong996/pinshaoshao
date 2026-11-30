@@ -54,7 +54,6 @@ const updateMutation = {
 function renderPage() {
   return renderWithProviders(
     <MerchantConsoleProductsPage
-      token="token"
       productHref={(productID) => `/merchant/products/${productID}`}
       onCatalogChanged={() => Promise.resolve()}
     />,
@@ -114,7 +113,6 @@ describe("MerchantConsoleProductsPage", () => {
 
     await waitFor(() => {
       expect(mocks.useProducts).toHaveBeenLastCalledWith(
-        "token",
         expect.objectContaining({ search: "shirt", page: 1 }),
       )
     })

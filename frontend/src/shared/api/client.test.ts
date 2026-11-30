@@ -3,8 +3,12 @@ import { describe, expect, it, vi } from "vitest"
 import {
   ApiError,
   apiClient,
+  buyerApiClient,
+  merchantApiClient,
   onUnauthorized,
+  registerTokenProvider,
 } from "@/shared/api/client"
+import { describeApiError } from "@/shared/api/errors"
 import { server } from "@/test/server"
 
 describe("apiClient", () => {
@@ -91,5 +95,70 @@ describe("apiClient", () => {
       status: 503,
       message: "request failed with status 503",
     })
+  })
+
+  it("injects scoped tokens independently for buyer and merchant clients", async () => {
+    const unregisterBuyer = registerTokenProvider("buyer", () => "buyer-token")
+    const unregisterMerchant = registerTokenProvider(
+      "merchant",
+      () => "merchant-token",
+    )
+    const headers: Record<string, string | null> = {}
+
+    server.use(
+      http.get("*/api/v1/buyer-resource", ({ request }) => {
+        headers.buyer = request.headers.get("Authorization")
+        return HttpResponse.json({ ok: true })
+      }),
+      http.get("*/api/v1/merchant-resource", ({ request }) => {
+        headers.merchant = request.headers.get("Authorization")
+        return HttpResponse.json({ ok: true })
+      }),
+    )
+
+    try {
+      await buyerApiClient.get("/buyer-resource")
+      await merchantApiClient.get("/merchant-resource")
+    } finally {
+      unregisterBuyer()
+      unregisterMerchant()
+    }
+
+    expect(headers).toEqual({
+      buyer: "Bearer buyer-token",
+      merchant: "Bearer merchant-token",
+    })
+  })
+})
+
+describe("describeApiError", () => {
+  const messages = {
+    unknown: "unknown",
+    network: "network",
+    fallback: "fallback",
+    statuses: {
+      404: "not found",
+      409: (error: ApiError) =>
+        error.message === "taken" ? "already taken" : undefined,
+    },
+  }
+
+  it("maps non-API, network, matched status, dynamic handler, and fallback errors", () => {
+    expect(describeApiError(new Error("boom"), messages)).toBe("unknown")
+    expect(describeApiError(new ApiError(0, "offline"), messages)).toBe(
+      "network",
+    )
+    expect(describeApiError(new ApiError(404, "missing"), messages)).toBe(
+      "not found",
+    )
+    expect(describeApiError(new ApiError(409, "taken"), messages)).toBe(
+      "already taken",
+    )
+    expect(describeApiError(new ApiError(409, "other"), messages)).toBe(
+      "fallback",
+    )
+    expect(describeApiError(new ApiError(503, "down"), messages)).toBe(
+      "fallback",
+    )
   })
 })

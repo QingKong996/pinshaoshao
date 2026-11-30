@@ -177,29 +177,6 @@ func productSummaryOrderBy(sort model.ProductSort, order model.ProductSortOrder)
 	return fmt.Sprintf("%s %s NULLS LAST, p.id %s", expression, direction, direction), nil
 }
 
-func (r *ProductRepository) ListProductsByShopID(ctx context.Context, shopID int) ([]model.Product, error) {
-	const query = `SELECT ` + productColumns + ` FROM products WHERE shop_id = $1 ORDER BY id`
-
-	rows, err := r.pool.Query(ctx, query, shopID)
-	if err != nil {
-		return nil, fmt.Errorf("repository.ListProductsByShopID: %w", err)
-	}
-	defer rows.Close()
-
-	products := make([]model.Product, 0)
-	for rows.Next() {
-		product, err := scanProduct(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListProductsByShopID: %w", err)
-		}
-		products = append(products, *product)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("repository.ListProductsByShopID: %w", err)
-	}
-	return products, nil
-}
-
 func (r *ProductRepository) UpdateProduct(ctx context.Context, product *model.Product) error {
 	const query = `UPDATE products SET name = $1, description = $2, status = $3, category_id = $4, updated_at = now() WHERE id = $5 AND shop_id = $6`
 
@@ -214,11 +191,11 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, product *model.Pr
 }
 
 // LockProduct locks a product owned by the shop for a later delete.
-func (r *ProductRepository) LockProduct(ctx context.Context, db database.DBTX, shopID int, productID int) error {
+func (r *ProductRepository) LockProduct(ctx context.Context, shopID int, productID int) error {
 	const query = `SELECT id FROM products WHERE id = $1 AND shop_id = $2 FOR UPDATE`
 
 	var id int
-	if err := db.QueryRow(ctx, query, productID, shopID).Scan(&id); err != nil {
+	if err := database.Conn(ctx, r.pool).QueryRow(ctx, query, productID, shopID).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("repository.LockProduct: %w", apperr.ErrProductNotFound)
 		}
@@ -228,8 +205,8 @@ func (r *ProductRepository) LockProduct(ctx context.Context, db database.DBTX, s
 }
 
 // DeleteProduct removes a product already locked by LockProduct.
-func (r *ProductRepository) DeleteProduct(ctx context.Context, db database.DBTX, shopID int, productID int) error {
-	tag, err := db.Exec(ctx, `DELETE FROM products WHERE id = $1 AND shop_id = $2`, productID, shopID)
+func (r *ProductRepository) DeleteProduct(ctx context.Context, shopID int, productID int) error {
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, `DELETE FROM products WHERE id = $1 AND shop_id = $2`, productID, shopID)
 	if err != nil {
 		return fmt.Errorf("repository.DeleteProduct: %w", err)
 	}

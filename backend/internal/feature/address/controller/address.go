@@ -10,7 +10,7 @@ import (
 	"pinshaoshao/internal/feature/address/model"
 	"pinshaoshao/internal/feature/address/service"
 	"pinshaoshao/internal/http/authctx"
-	"strconv"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -78,7 +78,7 @@ func (c *AddressController) List(ctx *gin.Context) {
 func (c *AddressController) Create(ctx *gin.Context) {
 	var req dto.SaveAddressRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
 		return
 	}
 
@@ -119,7 +119,7 @@ func (c *AddressController) Update(ctx *gin.Context) {
 
 	var req dto.SaveAddressRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
 		return
 	}
 
@@ -201,9 +201,9 @@ func (c *AddressController) SetDefault(ctx *gin.Context) {
 }
 
 func parseAddressID(ctx *gin.Context) (int, bool) {
-	addressID, err := strconv.Atoi(ctx.Param("addressID"))
-	if err != nil || addressID <= 0 {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidAddressID.Error()})
+	addressID, ok := httpx.PathID(ctx, "addressID")
+	if !ok {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidAddressID.Error()})
 		return 0, false
 	}
 	return addressID, true
@@ -212,14 +212,14 @@ func parseAddressID(ctx *gin.Context) (int, bool) {
 func (c *AddressController) writeError(ctx *gin.Context, operation string, err error) {
 	switch {
 	case errors.Is(err, apperr.ErrInvalidAddress):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidAddress.Error()})
 	case errors.Is(err, apperr.ErrInvalidAddressID):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidAddressID.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidAddressID.Error()})
 	case errors.Is(err, apperr.ErrAddressNotFound):
-		ctx.JSON(http.StatusNotFound, dto.ErrorResponse{Error: apperr.ErrAddressNotFound.Error()})
+		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrAddressNotFound.Error()})
 	default:
 		slog.ErrorContext(ctx.Request.Context(), operation, "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
 	}
 }
 

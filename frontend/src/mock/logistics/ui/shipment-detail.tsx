@@ -21,7 +21,7 @@ import {
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
 import { formatDateTime } from "@/shared/lib/format"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 import type {
   MockShipment,
   ShipmentParty,

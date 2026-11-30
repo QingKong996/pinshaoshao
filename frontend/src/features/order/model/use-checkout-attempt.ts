@@ -3,7 +3,7 @@ import {
   readCheckoutAttempt,
   saveCheckoutAttempt,
   type CheckoutAttempt,
-} from "./direct-checkout-attempt"
+} from "./checkout-attempt"
 
 type ResolveOptions = {
   startNew?: boolean

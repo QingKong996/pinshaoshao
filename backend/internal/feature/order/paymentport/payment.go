@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"pinshaoshao/internal/database"
 )
 
 type OrderStatus string
@@ -38,6 +36,6 @@ func (e *OrderExpiredError) Error() string {
 
 // Lifecycle exposes the order state changes needed by the payment feature.
 type Lifecycle interface {
-	LockForPayment(ctx context.Context, db database.DBTX, userID int, orderID int) (*Order, error)
-	SettlePayment(ctx context.Context, db database.DBTX, orderID int, paidAt time.Time) (OrderStatus, error)
+	LockForPayment(ctx context.Context, userID int, orderID int) (*Order, error)
+	SettlePayment(ctx context.Context, orderID int, paidAt time.Time) (OrderStatus, error)
 }

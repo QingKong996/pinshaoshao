@@ -45,7 +45,7 @@ describe("OrderRefundPanel", () => {
       ),
     )
 
-    renderWithProviders(<OrderRefundPanel token="token" orderID={7} />)
+    renderWithProviders(<OrderRefundPanel orderID={7} />)
 
     expect(await screen.findByText("Refund")).toBeVisible()
     expect(screen.getByText(label)).toBeVisible()

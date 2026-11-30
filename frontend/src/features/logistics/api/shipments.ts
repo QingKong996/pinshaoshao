@@ -1,5 +1,4 @@
-import { authorized } from "@/shared/api/authorized"
-import { apiClient } from "@/shared/api/client"
+import { buyerApiClient, merchantApiClient } from "@/shared/api/client"
 import type {
   CreateShipmentInput,
   OrderShipmentListResult,
@@ -15,61 +14,40 @@ function shipmentPath(basePath: string, shipmentNo: string) {
   return `${basePath}/${encodeURIComponent(shipmentNo)}`
 }
 
-export async function listOrderShipments(
-  token: string,
-  orderID: number,
-) {
-  const { data } = await apiClient.get<OrderShipmentListResult>(
+export async function listOrderShipments(orderID: number) {
+  const { data } = await buyerApiClient.get<OrderShipmentListResult>(
     SHIPMENTS_PATH,
-    {
-      ...authorized(token),
-      params: { order_id: orderID },
-    },
+    { params: { order_id: orderID } },
   )
   return data
 }
 
-export async function getBuyerShipment(
-  token: string,
-  shipmentNo: string,
-) {
-  const { data } = await apiClient.get<Shipment>(
+export async function getBuyerShipment(shipmentNo: string) {
+  const { data } = await buyerApiClient.get<Shipment>(
     shipmentPath(SHIPMENTS_PATH, shipmentNo),
-    authorized(token),
   )
   return data
 }
 
-export async function createShipment(
-  token: string,
-  input: CreateShipmentInput,
-) {
-  const { data } = await apiClient.post<Shipment>(
+export async function createShipment(input: CreateShipmentInput) {
+  const { data } = await merchantApiClient.post<Shipment>(
     MERCHANT_SHIPMENTS_PATH,
     input,
-    authorized(token),
   )
   return data
 }
 
-export async function listMerchantShipments(
-  token: string,
-  query: ShipmentListQuery,
-) {
-  const { data } = await apiClient.get<ShipmentListResult>(
+export async function listMerchantShipments(query: ShipmentListQuery) {
+  const { data } = await merchantApiClient.get<ShipmentListResult>(
     MERCHANT_SHIPMENTS_PATH,
-    { ...authorized(token), params: query },
+    { params: query },
   )
   return data
 }
 
-export async function getMerchantShipment(
-  token: string,
-  shipmentNo: string,
-) {
-  const { data } = await apiClient.get<Shipment>(
+export async function getMerchantShipment(shipmentNo: string) {
+  const { data } = await merchantApiClient.get<Shipment>(
     shipmentPath(MERCHANT_SHIPMENTS_PATH, shipmentNo),
-    authorized(token),
   )
   return data
 }

@@ -1,23 +1,27 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import type { CatalogChanged } from "../types"
-import { PRODUCT_NOT_FOUND_ERROR } from "../model/errors"
-import { useProduct, useProductCategories } from "../model/queries"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
-import { ProductDetailHeader, ProductDetailBackLink } from "./product-detail-header"
+import { QueryError } from "@/shared/ui/query-error"
+import {
+  PRODUCT_NOT_FOUND_ERROR,
+  describeConsoleError,
+} from "../model/errors"
+import { useProduct, useProductCategories } from "../model/queries"
+import type { CatalogChanged } from "../types"
+import {
+  ProductDetailBackLink,
+  ProductDetailHeader,
+} from "./product-detail-header"
 import { ProductDetailSkeleton } from "./product-detail-skeleton"
 import { ProductFormDialog } from "./product-form-dialog"
 import { ProductMeta } from "./product-meta"
-import { QueryError } from "./query-error"
 import { SKUSection } from "./sku-section"
 
 export default function MerchantConsoleProductDetailPage({
-  token,
   productID,
   backHref,
   onCatalogChanged,
 }: {
-  token: string
   productID: number
   backHref: string
   onCatalogChanged: CatalogChanged
@@ -25,8 +29,8 @@ export default function MerchantConsoleProductDetailPage({
   const { t } = useTranslation("console")
   const validProductID = Number.isInteger(productID) && productID > 0
 
-  const product = useProduct(token, productID)
-  const categories = useProductCategories(token, validProductID)
+  const product = useProduct(productID)
+  const categories = useProductCategories(validProductID)
 
   useDocumentTitle(
     product.data
@@ -41,11 +45,19 @@ export default function MerchantConsoleProductDetailPage({
       <ProductDetailBackLink backHref={backHref} />
 
       {!validProductID ? (
-        <QueryError error={PRODUCT_NOT_FOUND_ERROR} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeConsoleError(PRODUCT_NOT_FOUND_ERROR, t)}
+        />
       ) : null}
 
       {validProductID && product.error ? (
-        <QueryError error={product.error} onRetry={product.refetch} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeConsoleError(product.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={product.refetch}
+        />
       ) : null}
 
       {validProductID && product.isPending ? <ProductDetailSkeleton /> : null}
@@ -58,7 +70,6 @@ export default function MerchantConsoleProductDetailPage({
           />
           <ProductMeta product={product.data} />
           <SKUSection
-            token={token}
             productID={productID}
             onCatalogChanged={onCatalogChanged}
           />
@@ -66,7 +77,6 @@ export default function MerchantConsoleProductDetailPage({
       ) : null}
 
       <ProductFormDialog
-        token={token}
         onCatalogChanged={onCatalogChanged}
         open={productDialogOpen}
         onOpenChange={setProductDialogOpen}

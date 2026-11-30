@@ -17,6 +17,7 @@ import (
 	"pinshaoshao/internal/feature/cart/model"
 	usermodule "pinshaoshao/internal/feature/user"
 	usermodel "pinshaoshao/internal/feature/user/model"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/mock/gomock"
@@ -236,7 +237,7 @@ func requireStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 func requireError(t *testing.T, rec *httptest.ResponseRecorder, want error) {
 	t.Helper()
 
-	var body dto.ErrorResponse
+	var body httpx.ErrorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode error response: %v", err)
 	}

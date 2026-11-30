@@ -62,7 +62,6 @@ describe("MerchantOrderDetailPage", () => {
   it("renders the sub-order, items, and separately loaded delivery details", () => {
     renderWithProviders(
       <MerchantOrderDetailPage
-        token="token"
         subOrderID={4}
         backHref="/merchant/orders"
       />,
@@ -81,12 +80,8 @@ describe("MerchantOrderDetailPage", () => {
     expect(
       screen.getByRole("link", { name: "Back to orders" }),
     ).toHaveAttribute("href", "/merchant/orders")
-    expect(mocks.useMerchantOrder).toHaveBeenCalledWith("token", 4)
-    expect(mocks.useMerchantOrderReceiver).toHaveBeenCalledWith(
-      "token",
-      4,
-      true,
-    )
+    expect(mocks.useMerchantOrder).toHaveBeenCalledWith(4)
+    expect(mocks.useMerchantOrderReceiver).toHaveBeenCalledWith(4, true)
   })
 
   it("does not load delivery details for an unpaid sub-order", () => {
@@ -99,18 +94,13 @@ describe("MerchantOrderDetailPage", () => {
 
     renderWithProviders(
       <MerchantOrderDetailPage
-        token="token"
         subOrderID={4}
         backHref="/merchant/orders"
       />,
     )
 
     expect(screen.queryByText("Delivery details")).not.toBeInTheDocument()
-    expect(mocks.useMerchantOrderReceiver).toHaveBeenCalledWith(
-      "token",
-      4,
-      false,
-    )
+    expect(mocks.useMerchantOrderReceiver).toHaveBeenCalledWith(4, false)
   })
 
   it("shows an API error and retries the query", async () => {
@@ -123,7 +113,6 @@ describe("MerchantOrderDetailPage", () => {
 
     renderWithProviders(
       <MerchantOrderDetailPage
-        token="token"
         subOrderID={4}
         backHref="/merchant/orders"
       />,
@@ -145,7 +134,6 @@ describe("MerchantOrderDetailPage", () => {
 
     renderWithProviders(
       <MerchantOrderDetailPage
-        token="token"
         subOrderID={4}
         backHref="/merchant/orders"
       />,
@@ -158,7 +146,6 @@ describe("MerchantOrderDetailPage", () => {
   it("shows not found for an invalid sub-order id", () => {
     renderWithProviders(
       <MerchantOrderDetailPage
-        token="token"
         subOrderID={0}
         backHref="/merchant/orders"
       />,

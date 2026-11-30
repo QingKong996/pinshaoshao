@@ -41,7 +41,7 @@ describe("AddressBookPage", () => {
       }),
     )
 
-    renderWithProviders(<AddressBookPage token="token" />)
+    renderWithProviders(<AddressBookPage />)
 
     expect(await screen.findByText("Alice")).toBeInTheDocument()
     expect(screen.getByText("Default")).toBeInTheDocument()

@@ -1,27 +1,18 @@
 import type { TFunction } from "i18next"
-import { ApiError } from "@/shared/api/client"
+import { describeApiError } from "@/shared/api/errors"
 
 export function describeAddressError(
   error: unknown,
   t: TFunction<"address">,
 ): string {
-  if (!(error instanceof ApiError)) {
-    return t("errors.unknown")
-  }
-  if (error.status === 0) {
-    return t("errors.network")
-  }
-
-  switch (error.status) {
-    case 400:
-      return t("errors.invalid")
-    case 401:
-      return t("errors.unauthorized")
-    case 404:
-      return t("errors.notFound")
-    case 500:
-      return t("errors.server")
-    default:
-      return t("errors.unknown")
-  }
+  return describeApiError(error, {
+    unknown: t("errors.unknown"),
+    network: t("errors.network"),
+    statuses: {
+      400: t("errors.invalid"),
+      401: t("errors.unauthorized"),
+      404: t("errors.notFound"),
+      500: t("errors.server"),
+    },
+  })
 }

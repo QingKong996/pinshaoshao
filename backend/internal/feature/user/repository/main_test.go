@@ -108,10 +108,10 @@ func insertUser(t *testing.T) *model.User {
 		Email:        testUserEmail,
 	}
 	repository := userrepository.NewUserRepository(testPool)
-	if err := repository.CreateUser(context.Background(), testPool, user); err != nil {
+	if err := repository.CreateUser(context.Background(), user); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	if err := repository.CreateSession(context.Background(), testPool, user, testTokenHash(user.Username)); err != nil {
+	if err := repository.CreateSession(context.Background(), user, testTokenHash(user.Username)); err != nil {
 		t.Fatalf("create user session: %v", err)
 	}
 	return user

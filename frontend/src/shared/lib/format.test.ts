@@ -4,6 +4,7 @@ import {
   formatDateTimeSeconds,
   formatPriceCents,
   formatPriceRange,
+  formatSpecs,
 } from "@/shared/lib/format"
 import i18n from "@/shared/i18n/instance"
 
@@ -43,6 +44,15 @@ describe("date formatting", () => {
     )
     expect(formatDateTimeSeconds("2026-11-15T08:05:09")).toBe(
       "2026-11-15 08:05:09",
+    )
+  })
+})
+
+describe("formatSpecs", () => {
+  it("returns fallback for empty specs and sorts entries by key", () => {
+    expect(formatSpecs({}, "Default")).toBe("Default")
+    expect(formatSpecs({ Size: "L", Color: "Black" }, "Default")).toBe(
+      "Color: Black / Size: L",
     )
   })
 })

@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { describe, expect, it } from "vitest"
-import { useMerchantAuth } from "@/features/auth/model/merchant-context"
-import { MerchantAuthProvider } from "@/features/auth/model/merchant-provider"
-import { MerchantSignInForm } from "@/features/auth/ui/merchant-sign-in-form"
+import {
+  MerchantAuthProvider,
+  useMerchantAuth,
+} from "@/features/auth/model/session-provider"
+import { MerchantSignInForm } from "@/features/auth/ui/sign-in-form"
 import { server } from "@/test/server"
 
 const password = "a".repeat(12)

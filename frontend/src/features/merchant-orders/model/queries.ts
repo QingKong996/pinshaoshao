@@ -5,39 +5,36 @@ import {
   listMerchantOrders,
 } from "../api/orders"
 import type { MerchantOrderListQuery } from "../types"
-import { merchantOrderQueryKeys } from "./query-keys"
 
-export function useMerchantOrders(
-  token: string,
-  query: MerchantOrderListQuery,
-) {
+export const merchantOrderQueryKeys = {
+  orders: () => ["merchant", "orders"] as const,
+  orderList: (query: MerchantOrderListQuery) =>
+    ["merchant", "orders", query] as const,
+  order: (subOrderID: number) => ["merchant", "order", subOrderID] as const,
+  receiver: (subOrderID: number) =>
+    ["merchant", "order", subOrderID, "receiver"] as const,
+}
+
+export function useMerchantOrders(query: MerchantOrderListQuery) {
   return useQuery({
     queryKey: merchantOrderQueryKeys.orderList(query),
-    queryFn: () => listMerchantOrders(token, query),
+    queryFn: () => listMerchantOrders(query),
     placeholderData: keepPreviousData,
   })
 }
 
-export function useMerchantOrder(token: string, subOrderID: number) {
+export function useMerchantOrder(subOrderID: number) {
   return useQuery({
     queryKey: merchantOrderQueryKeys.order(subOrderID),
-    queryFn: () => getMerchantOrder(token, subOrderID),
-    enabled: token.length > 0 && Number.isInteger(subOrderID) && subOrderID > 0,
+    queryFn: () => getMerchantOrder(subOrderID),
+    enabled: Number.isInteger(subOrderID) && subOrderID > 0,
   })
 }
 
-export function useMerchantOrderReceiver(
-  token: string,
-  subOrderID: number,
-  enabled = true,
-) {
+export function useMerchantOrderReceiver(subOrderID: number, enabled = true) {
   return useQuery({
     queryKey: merchantOrderQueryKeys.receiver(subOrderID),
-    queryFn: () => getMerchantOrderReceiver(token, subOrderID),
-    enabled:
-      enabled &&
-      token.length > 0 &&
-      Number.isInteger(subOrderID) &&
-      subOrderID > 0,
+    queryFn: () => getMerchantOrderReceiver(subOrderID),
+    enabled: enabled && Number.isInteger(subOrderID) && subOrderID > 0,
   })
 }

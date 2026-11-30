@@ -2,7 +2,6 @@ import {
   ClipboardList,
   LayoutDashboard,
   Package,
-  Store,
   Truck,
   type LucideIcon,
 } from "lucide-react"
@@ -16,7 +15,6 @@ export const MERCHANT_CONSOLE_PATHS = {
   products: "/merchant/products",
   categories: "/merchant/categories",
   inventory: "/merchant/inventory",
-  shop: "/merchant/shop",
 } as const
 
 export const MERCHANT_CONSOLE_HOME_PATH = MERCHANT_CONSOLE_PATHS.dashboard
@@ -27,14 +25,21 @@ type MerchantConsoleNavKey =
   | "productInfo"
   | "shipmentDetail"
 
+export type MerchantConsoleNavLabelKey = `console:nav.${MerchantConsoleNavKey}`
+
 export type MerchantConsoleNavLink = {
   to: string
-  labelKey: `console:nav.${MerchantConsoleNavKey}`
+  labelKey: MerchantConsoleNavLabelKey
+}
+
+export type MerchantConsoleBreadcrumb = {
+  to?: string
+  labelKey: MerchantConsoleNavLabelKey
 }
 
 export type MerchantConsoleNavItem = {
   icon: LucideIcon
-  labelKey: `console:nav.${MerchantConsoleNavKey}`
+  labelKey: MerchantConsoleNavLabelKey
 } & (
   | {
       to: string
@@ -73,11 +78,6 @@ export const MERCHANT_CONSOLE_NAV: MerchantConsoleNavItem[] = [
       { to: MERCHANT_CONSOLE_PATHS.categories, labelKey: "console:nav.categories" },
       { to: MERCHANT_CONSOLE_PATHS.inventory, labelKey: "console:nav.inventory" },
     ],
-  },
-  {
-    to: MERCHANT_CONSOLE_PATHS.shop,
-    icon: Store,
-    labelKey: "console:nav.shop",
   },
 ]
 

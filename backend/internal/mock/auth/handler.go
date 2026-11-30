@@ -6,12 +6,17 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
+
+	"pinshaoshao/internal/http/httpx"
+	"pinshaoshao/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 )
 
-const sessionTokenContextKey = "mock.auth.session_token"
+const (
+	accountContextKey      = "mock.auth.account"
+	sessionTokenContextKey = "mock.auth.session_token"
+)
 
 type authService interface {
 	Login(ctx context.Context, username, password string) (string, error)
@@ -29,7 +34,7 @@ func LocalIPOnly() gin.HandlerFunc {
 		headers := c.Request.Header
 		if ip == nil || !ip.IsLoopback() || len(headers.Values("Forwarded")) != 0 ||
 			len(headers.Values("X-Forwarded-For")) != 0 || len(headers.Values("X-Real-IP")) != 0 {
-			c.AbortWithStatusJSON(http.StatusForbidden, errorResponse{
+			c.AbortWithStatusJSON(http.StatusForbidden, httpx.ErrorResponse{
 				Error: "login is only available from localhost",
 			})
 			return
@@ -47,84 +52,46 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-type tokenResponse struct {
-	Token string `json:"token"`
-}
-
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 func (h *Handler) Login(c *gin.Context) {
 	var request loginRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, errorResponse{Error: ErrInvalidJSON.Error()})
+		c.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: ErrInvalidJSON.Error()})
 		return
 	}
 
-	token, err := h.service.Login(
-		c.Request.Context(),
-		request.Username,
-		request.Password,
-	)
+	token, err := h.service.Login(c.Request.Context(), request.Username, request.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			c.JSON(http.StatusUnauthorized, errorResponse{
-				Error: ErrInvalidCredentials.Error(),
-			})
+			c.JSON(http.StatusUnauthorized, httpx.ErrorResponse{Error: ErrInvalidCredentials.Error()})
 			return
 		}
 		slog.ErrorContext(c.Request.Context(), "login mock service", "error", err)
-		c.JSON(http.StatusInternalServerError, errorResponse{
-			Error: ErrInternalServer.Error(),
-		})
+		c.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: ErrInternalServer.Error()})
 		return
 	}
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
-	c.JSON(http.StatusOK, tokenResponse{Token: token})
+	c.JSON(http.StatusOK, httpx.TokenResponse{Token: token})
 }
 
 func (h *Handler) Logout(c *gin.Context) {
 	token, ok := SessionToken(c)
 	if !ok {
-		c.AbortWithStatusJSON(http.StatusUnauthorized, errorResponse{
-			Error: ErrUnauthorized.Error(),
-		})
+		c.AbortWithStatusJSON(http.StatusUnauthorized, httpx.ErrorResponse{Error: ErrUnauthorized.Error()})
 		return
 	}
-	if err := h.service.Logout(c.Request.Context(), token); err != nil {
-		slog.ErrorContext(c.Request.Context(), "logout mock service", "error", err)
-		c.JSON(http.StatusInternalServerError, errorResponse{
-			Error: ErrInternalServer.Error(),
-		})
-		return
-	}
-	c.Status(http.StatusNoContent)
+	httpx.Logout(c, token, h.service.Logout)
 }
 
 func (h *Handler) Middleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		token, ok := bearerToken(c.GetHeader("Authorization"))
-		if !ok {
-			abortUnauthorized(c, ErrUnauthorized)
-			return
-		}
-		if _, err := h.service.Authenticate(c.Request.Context(), token); err != nil {
-			if errors.Is(err, ErrUnauthorized) ||
-				errors.Is(err, ErrInvalidSession) {
-				abortUnauthorized(c, ErrInvalidSession)
-				return
-			}
-			slog.ErrorContext(c.Request.Context(), "authenticate mock service", "error", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, errorResponse{
-				Error: ErrInternalServer.Error(),
-			})
-			return
-		}
-		c.Set(sessionTokenContextKey, token)
-		c.Next()
-	}
+	return middleware.SessionAuth[Account](h.service, middleware.SessionAuthConfig[Account]{
+		Name:            "mock.auth",
+		ContextKey:      accountContextKey,
+		ContextTokenKey: sessionTokenContextKey,
+		InvalidSession:  ErrInvalidSession,
+		Unauthorized:    ErrUnauthorized,
+		InternalServer:  ErrInternalServer,
+	})
 }
 
 func SessionToken(c *gin.Context) (string, bool) {
@@ -134,23 +101,4 @@ func SessionToken(c *gin.Context) (string, bool) {
 	}
 	token, ok := value.(string)
 	return token, ok && token != ""
-}
-
-func bearerToken(header string) (string, bool) {
-	scheme, token, ok := strings.Cut(header, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return "", false
-	}
-	token = strings.TrimSpace(token)
-	if token == "" || strings.ContainsAny(token, " \t\r\n") {
-		return "", false
-	}
-	return token, true
-}
-
-func abortUnauthorized(c *gin.Context, err error) {
-	c.Header("WWW-Authenticate", "Bearer")
-	c.AbortWithStatusJSON(http.StatusUnauthorized, errorResponse{
-		Error: err.Error(),
-	})
 }

@@ -43,7 +43,6 @@ describe("SKUFormDialog", () => {
     const onOpenChange = vi.fn()
     render(
       <SKUFormDialog
-        token="token"
         onCatalogChanged={() => Promise.resolve()}
         open
         onOpenChange={onOpenChange}
@@ -77,7 +76,6 @@ describe("SKUFormDialog", () => {
     const user = userEvent.setup()
     render(
       <SKUFormDialog
-        token="token"
         onCatalogChanged={() => Promise.resolve()}
         open
         onOpenChange={vi.fn()}

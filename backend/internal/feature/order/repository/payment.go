@@ -15,7 +15,6 @@ import (
 
 func (r *OrderRepository) LockPaymentTarget(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*ordermodel.PaymentTarget, error) {
@@ -23,19 +22,18 @@ func (r *OrderRepository) LockPaymentTarget(
 FROM orders
 WHERE id = $1 AND user_id = $2
 FOR UPDATE`
-	return scanPaymentTarget(db.QueryRow(ctx, query, orderID, userID))
+	return scanPaymentTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID, userID))
 }
 
 func (r *OrderRepository) LockSettlementTarget(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) (*ordermodel.PaymentTarget, error) {
 	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at
 FROM orders
 WHERE id = $1
 FOR UPDATE`
-	return scanPaymentTarget(db.QueryRow(ctx, query, orderID))
+	return scanPaymentTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID))
 }
 
 func scanPaymentTarget(row pgx.Row) (*ordermodel.PaymentTarget, error) {
@@ -59,11 +57,10 @@ func scanPaymentTarget(row pgx.Row) (*ordermodel.PaymentTarget, error) {
 
 func (r *OrderRepository) MarkPaid(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	paidAt time.Time,
 ) error {
-	tag, err := db.Exec(ctx, `
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, `
 UPDATE orders
 SET status = 'paid', paid_at = $2, updated_at = now()
 WHERE id = $1 AND status = 'pending_payment'`, orderID, paidAt.UTC())
@@ -78,10 +75,9 @@ WHERE id = $1 AND status = 'pending_payment'`, orderID, paidAt.UTC())
 
 func (r *OrderRepository) MarkSubOrdersAwaitingShipment(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) error {
-	if _, err := db.Exec(ctx, `
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, `
 UPDATE sub_orders
 SET status = 'awaiting_shipment', updated_at = now()
 WHERE order_id = $1 AND status = 'pending_payment'`, orderID); err != nil {

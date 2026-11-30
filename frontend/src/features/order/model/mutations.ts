@@ -1,54 +1,50 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { cancelOrder, createDirectOrder, createOrder } from "../api/orders"
 import type { CreateDirectOrderInput, CreateOrderInput } from "../types"
-import { orderQueryKeys } from "./query-keys"
+import { orderQueryKeys } from "./queries"
 
-export function useCreateOrder(token: string, onOrderCreated?: () => void) {
+export function useCreateOrder(onOrderCreated?: () => void) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreateOrderInput) => createOrder(token, input),
+    mutationFn: (input: CreateOrderInput) => createOrder(input),
     onSuccess: (order) => {
-      queryClient.setQueryData(orderQueryKeys.order(token, order.id), order)
+      queryClient.setQueryData(orderQueryKeys.order(order.id), order)
       void queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.orders(token),
+        queryKey: orderQueryKeys.orders(),
       })
       onOrderCreated?.()
     },
   })
 }
 
-export function useCreateDirectOrder(
-  token: string,
-  onOrderCreated?: () => void,
-) {
+export function useCreateDirectOrder(onOrderCreated?: () => void) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (input: CreateDirectOrderInput) =>
-      createDirectOrder(token, input),
+    mutationFn: (input: CreateDirectOrderInput) => createDirectOrder(input),
     onSuccess: (order) => {
-      queryClient.setQueryData(orderQueryKeys.order(token, order.id), order)
+      queryClient.setQueryData(orderQueryKeys.order(order.id), order)
       void queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.orders(token),
+        queryKey: orderQueryKeys.orders(),
       })
       onOrderCreated?.()
     },
   })
 }
 
-export function useCancelOrder(token: string, orderID: number) {
+export function useCancelOrder(orderID: number) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () => cancelOrder(token, orderID),
+    mutationFn: () => cancelOrder(orderID),
     onSuccess: (order) => {
-      queryClient.setQueryData(orderQueryKeys.order(token, orderID), order)
+      queryClient.setQueryData(orderQueryKeys.order(orderID), order)
       void queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.order(token, orderID),
+        queryKey: orderQueryKeys.order(orderID),
       })
       void queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.orders(token),
+        queryKey: orderQueryKeys.orders(),
       })
     },
   })

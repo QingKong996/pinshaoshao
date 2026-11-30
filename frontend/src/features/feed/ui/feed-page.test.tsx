@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react"
 import { HttpResponse, http } from "msw"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { renderWithProviders } from "@/test/render"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { registerTestToken, renderWithProviders } from "@/test/render"
 import { server } from "@/test/server"
 import { FeedPage } from "./feed-page"
 
@@ -25,11 +25,18 @@ function feedItem(id: number, name: string) {
 }
 
 describe("FeedPage", () => {
+  let unregisterToken: (() => void) | undefined
+
   beforeEach(() => {
+    unregisterToken = registerTestToken("buyer", "token")
     useInViewMock.mockReturnValue({
       ref: () => undefined,
       inView: true,
     })
+  })
+
+  afterEach(() => {
+    unregisterToken?.()
   })
 
   it("loads the next page automatically before the feed bottom", async () => {
@@ -61,7 +68,7 @@ describe("FeedPage", () => {
       }),
     )
 
-    renderWithProviders(<FeedPage token="token" />)
+    renderWithProviders(<FeedPage />)
 
     expect(await screen.findByText("Product 1")).toBeInTheDocument()
     expect(await screen.findByText("Product 3")).toBeInTheDocument()
@@ -92,7 +99,7 @@ describe("FeedPage", () => {
       ),
     )
 
-    renderWithProviders(<FeedPage token="token" />)
+    renderWithProviders(<FeedPage />)
 
     expect(await screen.findByText("Could not load your feed")).toBeInTheDocument()
     expect(

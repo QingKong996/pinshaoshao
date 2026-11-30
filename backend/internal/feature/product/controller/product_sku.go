@@ -10,6 +10,7 @@ import (
 	"pinshaoshao/internal/feature/product/model"
 	"pinshaoshao/internal/feature/product/service"
 	"pinshaoshao/internal/http/authctx"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -51,7 +52,7 @@ func NewProductSKUController(skuService ProductSKUService) *ProductSKUController
 func (c *ProductSKUController) Create(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -59,7 +60,7 @@ func (c *ProductSKUController) Create(ctx *gin.Context) {
 
 	var req dto.CreateProductSKURequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -78,24 +79,24 @@ func (c *ProductSKUController) Create(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrProductNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUSpecsMismatch):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUSpecsMismatch.Error(),
 			})
 		case errors.Is(err, apperr.ErrInvalidProductSKUSpecs):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductSKUSpecs.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUAlreadyExists):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUAlreadyExists.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "create product SKU", "product_id", productID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}
@@ -123,7 +124,7 @@ func (c *ProductSKUController) Create(ctx *gin.Context) {
 func (c *ProductSKUController) List(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -132,13 +133,13 @@ func (c *ProductSKUController) List(ctx *gin.Context) {
 	skus, err := c.skuService.List(ctx.Request.Context(), authctx.MustShopID(ctx), productID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrProductNotFound) {
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "list product SKUs", "product_id", productID, "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -173,7 +174,7 @@ func (c *ProductSKUController) List(ctx *gin.Context) {
 func (c *ProductSKUController) Update(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -181,7 +182,7 @@ func (c *ProductSKUController) Update(ctx *gin.Context) {
 
 	skuID, ok := pathID(ctx, "skuID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductSKUID.Error(),
 		})
 		return
@@ -189,7 +190,7 @@ func (c *ProductSKUController) Update(ctx *gin.Context) {
 
 	var req dto.UpdateProductSKURequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -209,32 +210,32 @@ func (c *ProductSKUController) Update(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrProductNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrInvalidProductSKUUpdate):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductSKUUpdate.Error(),
 			})
 		case errors.Is(err, apperr.ErrInvalidProductSKUSpecs):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductSKUSpecs.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUSpecsMismatch):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUSpecsMismatch.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUAlreadyExists):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUAlreadyExists.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update product SKU", "product_id", productID, "sku_id", skuID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}
@@ -263,7 +264,7 @@ func (c *ProductSKUController) Update(ctx *gin.Context) {
 func (c *ProductSKUController) Delete(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -271,7 +272,7 @@ func (c *ProductSKUController) Delete(ctx *gin.Context) {
 
 	skuID, ok := pathID(ctx, "skuID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductSKUID.Error(),
 		})
 		return
@@ -281,20 +282,20 @@ func (c *ProductSKUController) Delete(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrProductNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductSKUHasInventory):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrProductSKUHasInventory.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "delete product SKU", "product_id", productID, "sku_id", skuID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}

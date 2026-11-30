@@ -19,57 +19,26 @@ type AddressInput struct {
 
 type AddressRepository interface {
 	ListByUserID(ctx context.Context, userID int) ([]model.Address, error)
-	LockUser(ctx context.Context, db database.DBTX, userID int) error
-	HasAddresses(ctx context.Context, db database.DBTX, userID int) (bool, error)
-	Create(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		address model.Address,
-	) (*model.Address, error)
-	GetByID(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		addressID int,
-		forUpdate bool,
-	) (*model.Address, error)
-	ClearDefault(ctx context.Context, db database.DBTX, userID int) error
-	ClearOtherDefaults(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		addressID int,
-	) error
-	Update(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		addressID int,
-		address model.Address,
-	) (*model.Address, error)
-	Delete(ctx context.Context, db database.DBTX, userID int, addressID int) error
-	Latest(ctx context.Context, db database.DBTX, userID int) (*model.Address, error)
-	SetDefault(
-		ctx context.Context,
-		db database.DBTX,
-		userID int,
-		addressID int,
-	) (*model.Address, error)
-}
-
-type Transactor interface {
-	WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error
+	LockUser(ctx context.Context, userID int) error
+	HasAddresses(ctx context.Context, userID int) (bool, error)
+	Create(ctx context.Context, userID int, address model.Address) (*model.Address, error)
+	GetByID(ctx context.Context, userID int, addressID int, forUpdate bool) (*model.Address, error)
+	ClearDefault(ctx context.Context, userID int) error
+	ClearOtherDefaults(ctx context.Context, userID int, addressID int) error
+	Update(ctx context.Context, userID int, addressID int, address model.Address) (*model.Address, error)
+	Delete(ctx context.Context, userID int, addressID int) error
+	Latest(ctx context.Context, userID int) (*model.Address, error)
+	SetDefault(ctx context.Context, userID int, addressID int) (*model.Address, error)
 }
 
 type AddressService struct {
 	addressRepository AddressRepository
-	transactor        Transactor
+	transactor        database.TxManager
 }
 
 func NewAddressService(
 	addressRepository AddressRepository,
-	transactor Transactor,
+	transactor database.TxManager,
 ) *AddressService {
 	return &AddressService{
 		addressRepository: addressRepository,
@@ -96,21 +65,21 @@ func (s *AddressService) Create(
 	}
 
 	var result *model.Address
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.addressRepository.LockUser(ctx, db, userID); err != nil {
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.addressRepository.LockUser(ctx, userID); err != nil {
 			return err
 		}
-		hasAddresses, err := s.addressRepository.HasAddresses(ctx, db, userID)
+		hasAddresses, err := s.addressRepository.HasAddresses(ctx, userID)
 		if err != nil {
 			return err
 		}
 		address.IsDefault = address.IsDefault || !hasAddresses
 		if address.IsDefault {
-			if err := s.addressRepository.ClearDefault(ctx, db, userID); err != nil {
+			if err := s.addressRepository.ClearDefault(ctx, userID); err != nil {
 				return err
 			}
 		}
-		result, err = s.addressRepository.Create(ctx, db, userID, address)
+		result, err = s.addressRepository.Create(ctx, userID, address)
 		return err
 	})
 	if err != nil {
@@ -135,11 +104,11 @@ func (s *AddressService) Update(
 	}
 
 	var result *model.Address
-	err = s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.addressRepository.LockUser(ctx, db, userID); err != nil {
+	err = s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.addressRepository.LockUser(ctx, userID); err != nil {
 			return err
 		}
-		existing, err := s.addressRepository.GetByID(ctx, db, userID, addressID, true)
+		existing, err := s.addressRepository.GetByID(ctx, userID, addressID, true)
 		if err != nil {
 			return err
 		}
@@ -147,16 +116,14 @@ func (s *AddressService) Update(
 			return apperr.ErrAddressNotFound
 		}
 		if address.IsDefault {
-			if err := s.addressRepository.ClearOtherDefaults(
-				ctx,
-				db,
-				userID,
-				addressID,
-			); err != nil {
+			if err := s.addressRepository.ClearOtherDefaults(ctx, userID, addressID); err != nil {
 				return err
 			}
+		} else if existing.IsDefault {
+			// Preserve the invariant that a user with addresses always has a default.
+			address.IsDefault = true
 		}
-		result, err = s.addressRepository.Update(ctx, db, userID, addressID, address)
+		result, err = s.addressRepository.Update(ctx, userID, addressID, address)
 		return err
 	})
 	if err != nil {
@@ -170,28 +137,28 @@ func (s *AddressService) Delete(ctx context.Context, userID int, addressID int) 
 		return fmt.Errorf("service.DeleteAddress: %w", apperr.ErrInvalidAddressID)
 	}
 
-	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.addressRepository.LockUser(ctx, db, userID); err != nil {
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.addressRepository.LockUser(ctx, userID); err != nil {
 			return err
 		}
-		address, err := s.addressRepository.GetByID(ctx, db, userID, addressID, true)
+		address, err := s.addressRepository.GetByID(ctx, userID, addressID, true)
 		if err != nil {
 			return err
 		}
 		if address == nil {
 			return apperr.ErrAddressNotFound
 		}
-		if err := s.addressRepository.Delete(ctx, db, userID, addressID); err != nil {
+		if err := s.addressRepository.Delete(ctx, userID, addressID); err != nil {
 			return err
 		}
 		if !address.IsDefault {
 			return nil
 		}
-		next, err := s.addressRepository.Latest(ctx, db, userID)
+		next, err := s.addressRepository.Latest(ctx, userID)
 		if err != nil || next == nil {
 			return err
 		}
-		_, err = s.addressRepository.SetDefault(ctx, db, userID, next.ID)
+		_, err = s.addressRepository.SetDefault(ctx, userID, next.ID)
 		return err
 	})
 	if err != nil {
@@ -210,26 +177,21 @@ func (s *AddressService) SetDefault(
 	}
 
 	var result *model.Address
-	err := s.transactor.WithinTx(ctx, func(ctx context.Context, db database.DBTX) error {
-		if err := s.addressRepository.LockUser(ctx, db, userID); err != nil {
+	err := s.transactor.WithinTx(ctx, func(ctx context.Context) error {
+		if err := s.addressRepository.LockUser(ctx, userID); err != nil {
 			return err
 		}
-		address, err := s.addressRepository.GetByID(ctx, db, userID, addressID, true)
+		address, err := s.addressRepository.GetByID(ctx, userID, addressID, true)
 		if err != nil {
 			return err
 		}
 		if address == nil {
 			return apperr.ErrAddressNotFound
 		}
-		if err := s.addressRepository.ClearOtherDefaults(
-			ctx,
-			db,
-			userID,
-			addressID,
-		); err != nil {
+		if err := s.addressRepository.ClearOtherDefaults(ctx, userID, addressID); err != nil {
 			return err
 		}
-		result, err = s.addressRepository.SetDefault(ctx, db, userID, addressID)
+		result, err = s.addressRepository.SetDefault(ctx, userID, addressID)
 		return err
 	})
 	if err != nil {

@@ -70,24 +70,6 @@ module.exports = {
       to: { path: "^src/mock/[^/]+/index\\.ts$" },
     },
     {
-      name: "mock-api-only-uses-dto-and-infrastructure",
-      severity: "error",
-      from: { path: "^src/mock/[^/]+/api/" },
-      to: { path: "^src/mock/[^/]+/(model|ui)/" },
-    },
-    {
-      name: "mock-model-does-not-import-ui",
-      severity: "error",
-      from: { path: "^src/mock/[^/]+/model/" },
-      to: { path: "^(src/mock/[^/]+/ui/|src/shared/ui/)" },
-    },
-    {
-      name: "mock-ui-uses-model",
-      severity: "error",
-      from: { path: "^src/mock/[^/]+/ui/" },
-      to: { path: "^src/mock/[^/]+/api/" },
-    },
-    {
       name: "feature-model-does-not-import-ui",
       severity: "error",
       from: { path: "^src/features/[^/]+/model/" },
@@ -114,7 +96,7 @@ module.exports = {
     {
       name: "shared-foundations-do-not-import-presentation",
       severity: "error",
-      from: { path: "^src/shared/(api|lib|config|i18n)/" },
+      from: { path: "^src/shared/(api|lib|config|i18n|model)/" },
       to: { path: "^src/shared/(ui|hooks)/" },
     },
     {

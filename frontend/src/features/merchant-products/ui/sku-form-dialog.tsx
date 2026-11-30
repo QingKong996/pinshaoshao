@@ -30,7 +30,6 @@ import { FormDialog } from "./form-dialog"
 import { SKUSpecFields } from "./sku-spec-fields"
 
 export type SKUFormDialogProps = {
-  token: string
   onCatalogChanged: CatalogChanged
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -40,7 +39,6 @@ export type SKUFormDialogProps = {
 }
 
 export function SKUFormDialog({
-  token,
   onCatalogChanged,
   open,
   onOpenChange,
@@ -49,8 +47,8 @@ export function SKUFormDialog({
   skus,
 }: SKUFormDialogProps) {
   const { t } = useTranslation("console")
-  const createProductSKUMutation = useCreateProductSKU(token, onCatalogChanged)
-  const updateProductSKUMutation = useUpdateProductSKU(token, onCatalogChanged)
+  const createProductSKUMutation = useCreateProductSKU(onCatalogChanged)
+  const updateProductSKUMutation = useUpdateProductSKU(onCatalogChanged)
   const saveError = sku
     ? updateProductSKUMutation.error
     : createProductSKUMutation.error

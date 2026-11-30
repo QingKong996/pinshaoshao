@@ -7,7 +7,6 @@ import (
 	"time"
 
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/order/paymentport"
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
@@ -27,29 +26,29 @@ type noopTransactor struct{}
 
 func (noopTransactor) WithinTx(
 	ctx context.Context,
-	fn func(context.Context, database.DBTX) error,
+	fn func(context.Context) error,
 ) error {
-	return fn(ctx, nil)
+	return fn(ctx)
 }
 
 type repositoryStub struct {
-	createPending              func(context.Context, database.DBTX, string, int, int64) (*model.Payment, error)
-	getByOrderForUpdate        func(context.Context, database.DBTX, int) (*model.Payment, error)
-	getByPaymentNo             func(context.Context, database.DBTX, string, bool) (*model.Payment, error)
+	createPending              func(context.Context, string, int, int64) (*model.Payment, error)
+	getByOrderForUpdate        func(context.Context, int) (*model.Payment, error)
+	getByPaymentNo             func(context.Context, string, bool) (*model.Payment, error)
 	getForUser                 func(context.Context, int, string) (*model.Payment, error)
 	getForOrder                func(context.Context, int, int) (*model.Payment, error)
-	markProviderCreateAttempt  func(context.Context, database.DBTX, int64, time.Time) error
+	markProviderCreateAttempt  func(context.Context, int64, time.Time) error
 	setProviderTransaction     func(context.Context, string, string) error
 	enqueueProviderClose       func(context.Context, string, string) error
-	enqueueProviderCloseTx     func(context.Context, database.DBTX, int64, string, string) error
-	savePaid                   func(context.Context, database.DBTX, *model.Payment) error
-	ensureCancelledRefund      func(context.Context, database.DBTX, *model.Payment) (*model.Refund, error)
-	enqueueDuplicateRefund     func(context.Context, database.DBTX, model.DuplicateRefund) error
-	attachRefund               func(context.Context, database.DBTX, *model.Payment) error
+	enqueueProviderCloseByID   func(context.Context, int64, string, string) error
+	savePaid                   func(context.Context, *model.Payment) error
+	ensureCancelledRefund      func(context.Context, *model.Payment) (*model.Refund, error)
+	enqueueDuplicateRefund     func(context.Context, model.DuplicateRefund) error
+	attachRefund               func(context.Context, *model.Payment) error
 	prepareLatePayment         func(context.Context, string, string) error
 	getProviderCloseTargetUser func(context.Context, int, int) (*model.ProviderCloseTarget, error)
 	getProviderCloseTarget     func(context.Context, int) (*model.ProviderCloseTarget, error)
-	saveClosed                 func(context.Context, database.DBTX, *model.Payment, bool) error
+	saveClosed                 func(context.Context, *model.Payment, bool) error
 	claimForOrder              func(context.Context, int, int, time.Duration) (*model.ReconciliationTarget, error)
 	claimDue                   func(context.Context, time.Duration) (*model.ReconciliationTarget, error)
 	reschedule                 func(context.Context, string, time.Time, string) error
@@ -58,7 +57,6 @@ type repositoryStub struct {
 
 func (s *repositoryStub) CreatePending(
 	ctx context.Context,
-	db database.DBTX,
 	paymentNo string,
 	orderID int,
 	amountCents int64,
@@ -66,30 +64,28 @@ func (s *repositoryStub) CreatePending(
 	if s.createPending == nil {
 		return nil, errors.New("unexpected CreatePending call")
 	}
-	return s.createPending(ctx, db, paymentNo, orderID, amountCents)
+	return s.createPending(ctx, paymentNo, orderID, amountCents)
 }
 
 func (s *repositoryStub) GetByOrderForUpdate(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 ) (*model.Payment, error) {
 	if s.getByOrderForUpdate == nil {
 		return nil, apperr.ErrPaymentNotFound
 	}
-	return s.getByOrderForUpdate(ctx, db, orderID)
+	return s.getByOrderForUpdate(ctx, orderID)
 }
 
 func (s *repositoryStub) GetByPaymentNo(
 	ctx context.Context,
-	db database.DBTX,
 	paymentNo string,
 	forUpdate bool,
 ) (*model.Payment, error) {
 	if s.getByPaymentNo == nil {
 		return nil, apperr.ErrPaymentNotFound
 	}
-	return s.getByPaymentNo(ctx, db, paymentNo, forUpdate)
+	return s.getByPaymentNo(ctx, paymentNo, forUpdate)
 }
 
 func (s *repositoryStub) GetForUser(
@@ -116,14 +112,13 @@ func (s *repositoryStub) GetForOrder(
 
 func (s *repositoryStub) MarkProviderCreateAttempted(
 	ctx context.Context,
-	db database.DBTX,
 	paymentID int64,
 	nextReconciliationAt time.Time,
 ) error {
 	if s.markProviderCreateAttempt == nil {
 		return nil
 	}
-	return s.markProviderCreateAttempt(ctx, db, paymentID, nextReconciliationAt)
+	return s.markProviderCreateAttempt(ctx, paymentID, nextReconciliationAt)
 }
 
 func (s *repositoryStub) SetProviderTransaction(
@@ -148,19 +143,17 @@ func (s *repositoryStub) EnqueueProviderClose(
 	return s.enqueueProviderClose(ctx, paymentNo, providerTransactionID)
 }
 
-func (s *repositoryStub) EnqueueProviderCloseTx(
+func (s *repositoryStub) EnqueueProviderCloseByID(
 	ctx context.Context,
-	db database.DBTX,
 	paymentID int64,
 	paymentNo string,
 	providerTransactionID string,
 ) error {
-	if s.enqueueProviderCloseTx == nil {
+	if s.enqueueProviderCloseByID == nil {
 		return nil
 	}
-	return s.enqueueProviderCloseTx(
+	return s.enqueueProviderCloseByID(
 		ctx,
-		db,
 		paymentID,
 		paymentNo,
 		providerTransactionID,
@@ -169,46 +162,42 @@ func (s *repositoryStub) EnqueueProviderCloseTx(
 
 func (s *repositoryStub) SavePaid(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) error {
 	if s.savePaid == nil {
 		return nil
 	}
-	return s.savePaid(ctx, db, payment)
+	return s.savePaid(ctx, payment)
 }
 
 func (s *repositoryStub) EnsureCancelledRefund(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) (*model.Refund, error) {
 	if s.ensureCancelledRefund == nil {
 		return nil, nil
 	}
-	return s.ensureCancelledRefund(ctx, db, payment)
+	return s.ensureCancelledRefund(ctx, payment)
 }
 
 func (s *repositoryStub) EnqueueDuplicateRefund(
 	ctx context.Context,
-	db database.DBTX,
 	refund model.DuplicateRefund,
 ) error {
 	if s.enqueueDuplicateRefund == nil {
 		return nil
 	}
-	return s.enqueueDuplicateRefund(ctx, db, refund)
+	return s.enqueueDuplicateRefund(ctx, refund)
 }
 
 func (s *repositoryStub) AttachRefund(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) error {
 	if s.attachRefund == nil {
 		return nil
 	}
-	return s.attachRefund(ctx, db, payment)
+	return s.attachRefund(ctx, payment)
 }
 
 func (s *repositoryStub) PrepareLatePayment(
@@ -245,14 +234,13 @@ func (s *repositoryStub) GetProviderCloseTarget(
 
 func (s *repositoryStub) SaveClosed(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 	stopReconciliation bool,
 ) error {
 	if s.saveClosed == nil {
 		return nil
 	}
-	return s.saveClosed(ctx, db, payment, stopReconciliation)
+	return s.saveClosed(ctx, payment, stopReconciliation)
 }
 
 func (s *repositoryStub) ClaimReconciliationForOrder(
@@ -345,26 +333,24 @@ func (s gatewayStub) ClosePayment(ctx context.Context, providerPaymentNo string)
 }
 
 type orderLifecycleStub struct {
-	lock   func(context.Context, database.DBTX, int, int) (*paymentport.Order, error)
-	settle func(context.Context, database.DBTX, int, time.Time) (paymentport.OrderStatus, error)
+	lock   func(context.Context, int, int) (*paymentport.Order, error)
+	settle func(context.Context, int, time.Time) (paymentport.OrderStatus, error)
 }
 
 func (s *orderLifecycleStub) LockForPayment(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	orderID int,
 ) (*paymentport.Order, error) {
-	return s.lock(ctx, db, userID, orderID)
+	return s.lock(ctx, userID, orderID)
 }
 
 func (s *orderLifecycleStub) SettlePayment(
 	ctx context.Context,
-	db database.DBTX,
 	orderID int,
 	paidAt time.Time,
 ) (paymentport.OrderStatus, error) {
-	return s.settle(ctx, db, orderID, paidAt)
+	return s.settle(ctx, orderID, paidAt)
 }
 
 type orderCancellerStub struct {
@@ -407,7 +393,6 @@ func TestPaymentServiceCreate(t *testing.T) {
 	orders := &orderLifecycleStub{
 		lock: func(
 			_ context.Context,
-			_ database.DBTX,
 			userID int,
 			orderID int,
 		) (*paymentport.Order, error) {
@@ -424,12 +409,11 @@ func TestPaymentServiceCreate(t *testing.T) {
 		},
 	}
 	repository := &repositoryStub{
-		getByOrderForUpdate: func(context.Context, database.DBTX, int) (*model.Payment, error) {
+		getByOrderForUpdate: func(context.Context, int) (*model.Payment, error) {
 			return nil, apperr.ErrPaymentNotFound
 		},
 		createPending: func(
 			_ context.Context,
-			_ database.DBTX,
 			paymentNo string,
 			orderID int,
 			amountCents int64,
@@ -487,13 +471,12 @@ func TestPaymentServicePayCreatesProviderSession(t *testing.T) {
 	repository := &repositoryStub{
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
 			return payment, nil
 		},
-		markProviderCreateAttempt: func(context.Context, database.DBTX, int64, time.Time) error {
+		markProviderCreateAttempt: func(context.Context, int64, time.Time) error {
 			markAttempted++
 			return nil
 		},
@@ -527,7 +510,7 @@ func TestPaymentServicePayCreatesProviderSession(t *testing.T) {
 		}, nil
 	}}
 	orders := &orderLifecycleStub{
-		lock: func(context.Context, database.DBTX, int, int) (*paymentport.Order, error) {
+		lock: func(context.Context, int, int) (*paymentport.Order, error) {
 			return &paymentport.Order{
 				ID:               7,
 				UserID:           3,
@@ -586,7 +569,6 @@ func TestPaymentServicePaySettlesPaidProviderImmediately(t *testing.T) {
 	repository := &repositoryStub{
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
@@ -601,7 +583,7 @@ func TestPaymentServicePaySettlesPaidProviderImmediately(t *testing.T) {
 		},
 	}
 	orders := &orderLifecycleStub{
-		lock: func(context.Context, database.DBTX, int, int) (*paymentport.Order, error) {
+		lock: func(context.Context, int, int) (*paymentport.Order, error) {
 			return &paymentport.Order{
 				ID:               7,
 				UserID:           3,
@@ -612,7 +594,6 @@ func TestPaymentServicePaySettlesPaidProviderImmediately(t *testing.T) {
 		},
 		settle: func(
 			context.Context,
-			database.DBTX,
 			int,
 			time.Time,
 		) (paymentport.OrderStatus, error) {
@@ -662,7 +643,6 @@ func TestPaymentServicePayRejectsMismatchedProviderResponse(t *testing.T) {
 	repository := &repositoryStub{
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
@@ -674,7 +654,7 @@ func TestPaymentServicePayRejectsMismatchedProviderResponse(t *testing.T) {
 		},
 	}
 	orders := &orderLifecycleStub{
-		lock: func(context.Context, database.DBTX, int, int) (*paymentport.Order, error) {
+		lock: func(context.Context, int, int) (*paymentport.Order, error) {
 			return &paymentport.Order{
 				ID:               7,
 				Status:           paymentport.OrderStatusPendingPayment,
@@ -721,13 +701,12 @@ func TestPaymentServiceHandlePaidCallbackSettlesPayment(t *testing.T) {
 	repository := &repositoryStub{
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
 			return payment, nil
 		},
-		savePaid: func(_ context.Context, _ database.DBTX, got *model.Payment) error {
+		savePaid: func(_ context.Context, got *model.Payment) error {
 			saveCalls++
 			if got.Status != model.PaymentStatusSucceeded {
 				t.Fatalf("saved status = %s, want succeeded", got.Status)
@@ -738,7 +717,6 @@ func TestPaymentServiceHandlePaidCallbackSettlesPayment(t *testing.T) {
 	orders := &orderLifecycleStub{
 		settle: func(
 			context.Context,
-			database.DBTX,
 			int,
 			time.Time,
 		) (paymentport.OrderStatus, error) {
@@ -793,7 +771,6 @@ func TestPaymentServiceHandleExpiredPaidCallbackUsesLatePaymentFlow(t *testing.T
 	repository := &repositoryStub{
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
@@ -810,7 +787,6 @@ func TestPaymentServiceHandleExpiredPaidCallbackUsesLatePaymentFlow(t *testing.T
 	orders := &orderLifecycleStub{
 		settle: func(
 			context.Context,
-			database.DBTX,
 			int,
 			time.Time,
 		) (paymentport.OrderStatus, error) {
@@ -928,12 +904,11 @@ func TestPaymentServiceCloseForCancellation(t *testing.T) {
 	saveCalls := 0
 	enqueueCalls := 0
 	repository := &repositoryStub{
-		getByOrderForUpdate: func(context.Context, database.DBTX, int) (*model.Payment, error) {
+		getByOrderForUpdate: func(context.Context, int) (*model.Payment, error) {
 			return payment, nil
 		},
 		saveClosed: func(
 			_ context.Context,
-			_ database.DBTX,
 			got *model.Payment,
 			stopReconciliation bool,
 		) error {
@@ -943,9 +918,8 @@ func TestPaymentServiceCloseForCancellation(t *testing.T) {
 			}
 			return nil
 		},
-		enqueueProviderCloseTx: func(
+		enqueueProviderCloseByID: func(
 			_ context.Context,
-			_ database.DBTX,
 			paymentID int64,
 			paymentNo string,
 			providerTransactionID string,
@@ -971,7 +945,6 @@ func TestPaymentServiceCloseForCancellation(t *testing.T) {
 
 	result, err := paymentService.CloseForCancellation(
 		context.Background(),
-		nil,
 		7,
 		cancelport.CloseModeNormal,
 	)
@@ -1018,7 +991,6 @@ func TestPaymentServiceReconcileOrderSettlesPaidPayment(t *testing.T) {
 		},
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
@@ -1035,7 +1007,6 @@ func TestPaymentServiceReconcileOrderSettlesPaidPayment(t *testing.T) {
 	orders := &orderLifecycleStub{
 		settle: func(
 			context.Context,
-			database.DBTX,
 			int,
 			time.Time,
 		) (paymentport.OrderStatus, error) {
@@ -1149,7 +1120,6 @@ func TestPaymentServiceCloseProviderSettlesPaidConflict(t *testing.T) {
 		},
 		getByPaymentNo: func(
 			context.Context,
-			database.DBTX,
 			string,
 			bool,
 		) (*model.Payment, error) {
@@ -1159,7 +1129,6 @@ func TestPaymentServiceCloseProviderSettlesPaidConflict(t *testing.T) {
 	orders := &orderLifecycleStub{
 		settle: func(
 			context.Context,
-			database.DBTX,
 			int,
 			time.Time,
 		) (paymentport.OrderStatus, error) {

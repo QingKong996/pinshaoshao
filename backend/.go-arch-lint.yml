@@ -23,6 +23,7 @@ components:
       - internal/ratelimit
       - internal/security
       - internal/webhooksig
+      - internal/worker
   ports:
     in:
       - internal/feature/cart/checkoutport
@@ -36,7 +37,7 @@ components:
       - internal/mock/auth/**
       - internal/mock/webhookdelivery/**
       - internal/mock/webhookpolicy/**
-      - internal/mock/worker/**
+      - internal/mock/webhookstore/**
   mock_payment:
     in: internal/mock/payment/**
   mock_logistics:

@@ -1,5 +1,5 @@
 import { TableCell, TableRow } from "@/shared/ui/table"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 export function TableEmptyState({
   colSpan,

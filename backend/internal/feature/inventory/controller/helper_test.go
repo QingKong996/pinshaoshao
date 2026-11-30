@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"pinshaoshao/internal/feature/inventory/dto"
 	shopmodel "pinshaoshao/internal/feature/shop/model"
+	"pinshaoshao/internal/http/httpx"
 )
 
 const testShopUsername = "shop01"
@@ -46,7 +46,7 @@ func requireStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 func requireError(t *testing.T, rec *httptest.ResponseRecorder, want error) {
 	t.Helper()
 
-	var body dto.ErrorResponse
+	var body httpx.ErrorResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode error response: %v", err)
 	}

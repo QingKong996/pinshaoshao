@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"pinshaoshao/internal/mock/webhookstore"
+)
 
 type CreateShipmentRequest struct {
 	MerchantOrderNo string `json:"merchant_order_no" binding:"required,max=64" example:"order-20261124-001"`
@@ -53,22 +57,5 @@ type ShipmentResponse struct {
 	UpdatedAt       time.Time               `json:"updated_at"`
 }
 
-type NotificationResponse struct {
-	ID            int64      `json:"id"`
-	EventID       string     `json:"event_id"`
-	EventType     string     `json:"event_type"`
-	TargetURL     string     `json:"target_url"`
-	Status        string     `json:"status"`
-	AttemptCount  int        `json:"attempt_count"`
-	MaxAttempts   int        `json:"max_attempts"`
-	NextAttemptAt time.Time  `json:"next_attempt_at"`
-	LastAttemptAt *time.Time `json:"last_attempt_at"`
-	DeliveredAt   *time.Time `json:"delivered_at"`
-	LastError     *string    `json:"last_error"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-}
-
-type NotificationListResponse struct {
-	Items []NotificationResponse `json:"items"`
-}
+type NotificationResponse = webhookstore.NotificationResponse
+type NotificationListResponse = webhookstore.NotificationListResponse

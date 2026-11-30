@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu"
 import type { UserSession } from "../types"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 type UserMenuProps = {
   session: UserSession

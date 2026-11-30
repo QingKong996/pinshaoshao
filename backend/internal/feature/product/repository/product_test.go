@@ -227,10 +227,10 @@ func TestProductSummaryList(t *testing.T) {
 			Email:        "shop02@example.com",
 		}
 		shopRepository := shoprepository.NewShopRepository(testPool)
-		if err := shopRepository.CreateShop(ctx, testPool, otherShop); err != nil {
+		if err := shopRepository.CreateShop(ctx, otherShop); err != nil {
 			t.Fatalf("create other shop: %v", err)
 		}
-		if err := shopRepository.CreateSession(ctx, testPool, otherShop, testTokenHash(otherShop.Username)); err != nil {
+		if err := shopRepository.CreateSession(ctx, otherShop, testTokenHash(otherShop.Username)); err != nil {
 			t.Fatalf("create other shop session: %v", err)
 		}
 		if err := productRepository.CreateProduct(ctx, &model.Product{

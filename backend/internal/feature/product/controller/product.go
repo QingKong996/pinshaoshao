@@ -10,6 +10,7 @@ import (
 	"pinshaoshao/internal/feature/product/model"
 	"pinshaoshao/internal/feature/product/service"
 	"pinshaoshao/internal/http/authctx"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -55,7 +56,7 @@ func NewProductController(productService ProductService) *ProductController {
 func (c *ProductController) List(ctx *gin.Context) {
 	var req dto.ListProductsQuery
 	if err := ctx.ShouldBindQuery(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductListQuery.Error(),
 		})
 		return
@@ -86,13 +87,13 @@ func (c *ProductController) List(ctx *gin.Context) {
 	)
 	if err != nil {
 		if errors.Is(err, apperr.ErrInvalidProductListQuery) {
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductListQuery.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "list products", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -133,7 +134,7 @@ func (c *ProductController) List(ctx *gin.Context) {
 func (c *ProductController) Get(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -142,13 +143,13 @@ func (c *ProductController) Get(ctx *gin.Context) {
 	product, err := c.productService.Get(ctx.Request.Context(), authctx.MustShopID(ctx), productID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrProductNotFound) {
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "get product", "product_id", productID, "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -175,7 +176,7 @@ func (c *ProductController) Get(ctx *gin.Context) {
 func (c *ProductController) Create(ctx *gin.Context) {
 	var req dto.CreateProductRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -193,19 +194,19 @@ func (c *ProductController) Create(ctx *gin.Context) {
 	)
 	if err != nil {
 		if errors.Is(err, apperr.ErrInvalidCategoryID) {
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidCategoryID.Error(),
 			})
 			return
 		}
 		if errors.Is(err, apperr.ErrInvalidProductDescription) {
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductDescription.Error(),
 			})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "create product", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 			Error: apperr.ErrInternalServer.Error(),
 		})
 		return
@@ -234,7 +235,7 @@ func (c *ProductController) Create(ctx *gin.Context) {
 func (c *ProductController) Update(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -242,7 +243,7 @@ func (c *ProductController) Update(ctx *gin.Context) {
 
 	var req dto.UpdateProductRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidJsonFormat.Error(),
 		})
 		return
@@ -262,20 +263,20 @@ func (c *ProductController) Update(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrProductNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrInvalidCategoryID):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidCategoryID.Error(),
 			})
 		case errors.Is(err, apperr.ErrInvalidProductDescription):
-			ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: apperr.ErrInvalidProductDescription.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update product", "product_id", productID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}
@@ -303,7 +304,7 @@ func (c *ProductController) Update(ctx *gin.Context) {
 func (c *ProductController) Delete(ctx *gin.Context) {
 	productID, ok := pathID(ctx, "productID")
 	if !ok {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 			Error: apperr.ErrInvalidProductID.Error(),
 		})
 		return
@@ -313,16 +314,16 @@ func (c *ProductController) Delete(ctx *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrProductNotFound):
-			ctx.JSON(http.StatusNotFound, dto.ErrorResponse{
+			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: apperr.ErrProductNotFound.Error(),
 			})
 		case errors.Is(err, apperr.ErrProductHasInventory):
-			ctx.JSON(http.StatusConflict, dto.ErrorResponse{
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: apperr.ErrProductHasInventory.Error(),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "delete product", "product_id", productID, "error", err)
-			ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{
+			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
 				Error: apperr.ErrInternalServer.Error(),
 			})
 		}

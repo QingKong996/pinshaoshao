@@ -9,7 +9,7 @@ import (
 	"pinshaoshao/internal/feature/cart/dto"
 	"pinshaoshao/internal/feature/cart/model"
 	"pinshaoshao/internal/http/authctx"
-	"strconv"
+	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -45,7 +45,7 @@ func (c *CartController) List(ctx *gin.Context) {
 	items, err := c.cartService.List(ctx.Request.Context(), authctx.MustUserID(ctx))
 	if err != nil {
 		slog.ErrorContext(ctx.Request.Context(), "list cart", "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
 		return
 	}
 
@@ -76,7 +76,7 @@ func (c *CartController) List(ctx *gin.Context) {
 func (c *CartController) Add(ctx *gin.Context) {
 	var req dto.AddCartItemRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartItem.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartItem.Error()})
 		return
 	}
 
@@ -111,15 +111,15 @@ func (c *CartController) Add(ctx *gin.Context) {
 // @Security    BearerAuth
 // @Router      /cart/items/{itemID} [patch]
 func (c *CartController) UpdateQuantity(ctx *gin.Context) {
-	itemID, err := strconv.Atoi(ctx.Param("itemID"))
-	if err != nil || itemID <= 0 {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
+	itemID, ok := httpx.PathID(ctx, "itemID")
+	if !ok {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
 		return
 	}
 
 	var req dto.UpdateCartItemRequest
 	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartQuantity.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartQuantity.Error()})
 		return
 	}
 
@@ -151,9 +151,9 @@ func (c *CartController) UpdateQuantity(ctx *gin.Context) {
 // @Security    BearerAuth
 // @Router      /cart/items/{itemID} [delete]
 func (c *CartController) Delete(ctx *gin.Context) {
-	itemID, err := strconv.Atoi(ctx.Param("itemID"))
-	if err != nil || itemID <= 0 {
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
+	itemID, ok := httpx.PathID(ctx, "itemID")
+	if !ok {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
 		return
 	}
 
@@ -167,22 +167,22 @@ func (c *CartController) Delete(ctx *gin.Context) {
 func (c *CartController) writeError(ctx *gin.Context, operation string, err error) {
 	switch {
 	case errors.Is(err, apperr.ErrInvalidSKUID):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidSKUID.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidSKUID.Error()})
 	case errors.Is(err, apperr.ErrInvalidCartItemID):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartItemID.Error()})
 	case errors.Is(err, apperr.ErrInvalidCartQuantity):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartQuantity.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartQuantity.Error()})
 	case errors.Is(err, apperr.ErrInvalidCartItem):
-		ctx.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: apperr.ErrInvalidCartItem.Error()})
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCartItem.Error()})
 	case errors.Is(err, apperr.ErrProductNotFound):
-		ctx.JSON(http.StatusNotFound, dto.ErrorResponse{Error: apperr.ErrProductNotFound.Error()})
+		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrProductNotFound.Error()})
 	case errors.Is(err, apperr.ErrCartItemNotFound):
-		ctx.JSON(http.StatusNotFound, dto.ErrorResponse{Error: apperr.ErrCartItemNotFound.Error()})
+		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: apperr.ErrCartItemNotFound.Error()})
 	case errors.Is(err, apperr.ErrProductUnavailable):
-		ctx.JSON(http.StatusConflict, dto.ErrorResponse{Error: apperr.ErrProductUnavailable.Error()})
+		ctx.JSON(http.StatusConflict, httpx.ErrorResponse{Error: apperr.ErrProductUnavailable.Error()})
 	default:
 		slog.ErrorContext(ctx.Request.Context(), operation, "error", err)
-		ctx.JSON(http.StatusInternalServerError, dto.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: apperr.ErrInternalServer.Error()})
 	}
 }
 

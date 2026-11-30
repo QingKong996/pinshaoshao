@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"pinshaoshao/internal/feature/payment/dto"
 	"pinshaoshao/internal/feature/payment/model"
 	"pinshaoshao/internal/http/httpx"
-	"pinshaoshao/internal/webhooksig"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,7 +21,6 @@ const (
 	headerTimestamp  = "X-MockPay-Timestamp"
 	headerSignature  = "X-MockPay-Signature"
 	paymentPaidEvent = "payment.paid"
-	maxWebhookBytes  = 1 << 20
 )
 
 type PaymentCallbackService interface {
@@ -70,20 +67,17 @@ func NewWebhookHandler(
 // @Failure     500 {object} httpx.ErrorResponse
 // @Router      /payment/webhook [post]
 func (h *WebhookHandler) Handle(ctx *gin.Context) {
-	body, err := io.ReadAll(io.LimitReader(ctx.Request.Body, maxWebhookBytes))
-	if err != nil {
-		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCallback.Error()})
-		return
-	}
-	if err := webhooksig.Verify(
+	body, ok := httpx.ReadVerifiedWebhook(
+		ctx,
 		h.secret,
-		ctx.GetHeader(headerTimestamp),
-		ctx.GetHeader(headerSignature),
-		body,
+		headerTimestamp,
+		headerSignature,
 		h.now(),
 		h.tolerance,
-	); err != nil {
-		ctx.JSON(http.StatusUnauthorized, httpx.ErrorResponse{Error: apperr.ErrInvalidWebhookSignature.Error()})
+		apperr.ErrInvalidCallback,
+		apperr.ErrInvalidWebhookSignature,
+	)
+	if !ok {
 		return
 	}
 
@@ -100,7 +94,7 @@ func (h *WebhookHandler) Handle(ctx *gin.Context) {
 		return
 	}
 
-	_, err = h.service.HandlePaidCallback(ctx.Request.Context(), model.PaidCallback{
+	_, err := h.service.HandlePaidCallback(ctx.Request.Context(), model.PaidCallback{
 		EventID:               request.ID,
 		EventType:             request.Type,
 		ProviderTransactionID: request.Data.PaymentNo,

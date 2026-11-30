@@ -1,44 +1,34 @@
 import type { TFunction } from "i18next"
 import { ApiError } from "@/shared/api/client"
+import { describeApiError } from "@/shared/api/errors"
 
 export const PRODUCT_NOT_FOUND_ERROR = new ApiError(404, "product not found")
+
+const CONFLICT_KEYS = {
+  "category name already exists": "errors.categoryNameTaken",
+  "inventory version conflict": "errors.inventoryVersionConflict",
+  "total stock must not be below frozen stock": "errors.inventoryBelowFrozen",
+  "product sku still has inventory": "errors.skuHasInventory",
+  "product still has inventory": "errors.productHasInventory",
+} as const
 
 export function describeConsoleError(
   error: unknown,
   t: TFunction<"console">,
 ): string {
-  if (!(error instanceof ApiError)) {
-    return t("errors.unknown")
-  }
-  if (error.status === 0) {
-    return t("errors.network")
-  }
-
-  switch (error.status) {
-    case 401:
-      return t("errors.unauthorized")
-    case 403:
-      return t("errors.banned")
-    case 404:
-      return t("errors.notFound")
-    case 409:
-      switch (error.message) {
-        case "category name already exists":
-          return t("errors.categoryNameTaken")
-        case "inventory version conflict":
-          return t("errors.inventoryVersionConflict")
-        case "total stock must not be below frozen stock":
-          return t("errors.inventoryBelowFrozen")
-        case "product sku still has inventory":
-          return t("errors.skuHasInventory")
-        case "product still has inventory":
-          return t("errors.productHasInventory")
-        default:
-          return t("errors.unknown")
-      }
-    case 500:
-      return t("errors.server")
-    default:
-      return t("errors.unknown")
-  }
+  return describeApiError(error, {
+    unknown: t("errors.unknown"),
+    network: t("errors.network"),
+    statuses: {
+      401: t("errors.unauthorized"),
+      403: t("errors.banned"),
+      404: t("errors.notFound"),
+      409: (apiError) => {
+        const key =
+          CONFLICT_KEYS[apiError.message as keyof typeof CONFLICT_KEYS]
+        return key ? t(key) : undefined
+      },
+      500: t("errors.server"),
+    },
+  })
 }

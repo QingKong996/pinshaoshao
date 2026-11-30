@@ -19,6 +19,8 @@ import (
 	"pinshaoshao/internal/mock/logistics/model"
 	logisticsrepository "pinshaoshao/internal/mock/logistics/repository"
 	logisticsservice "pinshaoshao/internal/mock/logistics/service"
+	"pinshaoshao/internal/mock/webhookdelivery"
+	"pinshaoshao/internal/mock/webhookstore"
 	"pinshaoshao/internal/webhooksig"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -105,8 +107,8 @@ func resetTables(t *testing.T) {
 
 func newTestServices() (
 	*logisticsservice.ShipmentService,
-	*logisticsservice.NotificationService,
-	*logisticsrepository.NotificationRepository,
+	*webhookdelivery.Service,
+	*webhookstore.Repository,
 ) {
 	notificationRepository := logisticsrepository.NewNotificationRepository(testPool)
 	shipmentRepository := logisticsrepository.NewShipmentRepository(
@@ -118,13 +120,16 @@ func newTestServices() (
 		shipmentRepository,
 		integrationAllowAllNotifyURLs{},
 	)
-	notificationService := logisticsservice.NewNotificationService(
+	notificationService := webhookdelivery.New(
 		notificationRepository,
-		logisticsservice.NotificationConfig{
-			Signer:      webhooksig.NewSigner(testSigningKey),
-			Policy:      integrationAllowAllNotifyURLs{},
-			RetryDelays: []time.Duration{time.Second},
-			BatchSize:   10,
+		webhookdelivery.Config{
+			Signer:        webhooksig.NewSigner(testSigningKey),
+			Policy:        integrationAllowAllNotifyURLs{},
+			RetryDelays:   []time.Duration{time.Second},
+			BatchSize:     10,
+			UserAgent:     "pinshaoshao-mocklogistics/1.0",
+			HeaderPrefix:  "X-MockLogistics",
+			FailureLogMsg: "mock logistics webhook delivery failed",
 		},
 	)
 	return shipmentService, notificationService, notificationRepository
@@ -240,7 +245,7 @@ func TestMockLogisticsFlow(t *testing.T) {
 	if len(shipment.Events) != 7 {
 		t.Fatalf("event count = %d, want 7", len(shipment.Events))
 	}
-	notifications, err := notificationRepository.ListByShipmentNo(ctx, shipment.ShipmentNo)
+	notifications, err := notificationRepository.ListByParentKey(ctx, shipment.ShipmentNo)
 	if err != nil {
 		t.Fatalf("list notifications: %v", err)
 	}
@@ -248,7 +253,7 @@ func TestMockLogisticsFlow(t *testing.T) {
 		t.Fatalf("notification count = %d, want 6", len(notifications))
 	}
 	for _, notification := range notifications {
-		if notification.Status != model.NotificationStatusSucceeded {
+		if notification.Status != webhookstore.StatusSucceeded {
 			t.Fatalf("notification = %+v, want succeeded", notification)
 		}
 	}
@@ -298,7 +303,7 @@ func TestMockLogisticsAutoDelivery(t *testing.T) {
 
 func assertAndDeliverCallback(
 	t *testing.T,
-	notificationService *logisticsservice.NotificationService,
+	notificationService *webhookdelivery.Service,
 	callbacks <-chan capturedCallback,
 	status model.Status,
 	eventType string,

@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"math"
@@ -16,12 +17,6 @@ import (
 
 var ErrTooManyRequests = errors.New("too many requests")
 
-type EntryLimiter interface {
-	TotalLimiter
-	PublicLimiter
-	WebhookLimiter
-}
-
 func APIEntryMiddleware(
 	limiter EntryLimiter,
 	isPublicRoute func(method, route string) bool,
@@ -34,15 +29,15 @@ func APIEntryMiddleware(
 
 		route := c.FullPath()
 		if route == "" {
-			applyPublicAccess(c, limiter)
+			applyDualAccess(c, limiter.AcquirePublic, "public", "X-RateLimit-Unauthenticated", "unauthenticated-ip")
 			return
 		}
 		if isWebhookRoute != nil && isWebhookRoute(c.Request.Method, route) {
-			applyWebhookAccess(c, limiter)
+			applyDualAccess(c, limiter.AcquireWebhook, "webhook", "X-RateLimit-Webhook", "webhook-ip")
 			return
 		}
 		if isPublicRoute(c.Request.Method, route) {
-			applyPublicAccess(c, limiter)
+			applyDualAccess(c, limiter.AcquirePublic, "public", "X-RateLimit-Unauthenticated", "unauthenticated-ip")
 			return
 		}
 		applyAPITotal(c, limiter)
@@ -51,13 +46,25 @@ func APIEntryMiddleware(
 
 func UnauthenticatedGuard(limiter UnauthenticatedLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		applyUnauthenticated(c, limiter)
+		decision, err := limiter.AcquireUnauthenticated(c.Request.Context(), c.ClientIP())
+		if err != nil {
+			slog.ErrorContext(c.Request.Context(), "apply unauthenticated rate limit", "client_ip", c.ClientIP(), "error", err)
+			return
+		}
+		c.Header("X-RateLimit-Unauthenticated-Limit", strconv.Itoa(decision.Limit))
+		c.Header("X-RateLimit-Unauthenticated-Remaining", strconv.Itoa(decision.Remaining))
+		if !decision.Allowed {
+			abortTooManyRequests(c, decision.RetryAfter, "unauthenticated-ip")
+		}
 	}
 }
 
 func PreflightMiddleware(limiter PublicLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		applyPublicAccess(c, limiter)
+		if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			return
+		}
+		applyDualAccess(c, limiter.AcquirePublic, "public", "X-RateLimit-Unauthenticated", "unauthenticated-ip")
 	}
 }
 
@@ -98,10 +105,10 @@ func principalMiddleware(
 			return
 		}
 
-		c.Header("X-RateLimit-Api-Limit", strconv.Itoa(decision.APILimit))
-		c.Header("X-RateLimit-Api-Remaining", strconv.Itoa(decision.APIRemaining))
-		c.Header("X-RateLimit-Subject-Limit", strconv.Itoa(decision.SubjectLimit))
-		c.Header("X-RateLimit-Subject-Remaining", strconv.Itoa(decision.SubjectRemaining))
+		c.Header("X-RateLimit-Api-Limit", strconv.Itoa(decision.PrimaryLimit))
+		c.Header("X-RateLimit-Api-Remaining", strconv.Itoa(decision.PrimaryRemaining))
+		c.Header("X-RateLimit-Subject-Limit", strconv.Itoa(decision.SecondaryLimit))
+		c.Header("X-RateLimit-Subject-Remaining", strconv.Itoa(decision.SecondaryRemaining))
 		if decision.Allowed {
 			c.Header("X-RateLimit-Policy", "api, subject")
 			return
@@ -111,20 +118,11 @@ func principalMiddleware(
 		if decision.Layer == LayerAPI {
 			layer = "api"
 		}
-		retryAfterSeconds := max(1, int64(math.Ceil(decision.RetryAfter.Seconds())))
-		c.Header("X-RateLimit-Policy", layer)
-		c.Header("Retry-After", strconv.FormatInt(retryAfterSeconds, 10))
-		c.AbortWithStatusJSON(http.StatusTooManyRequests, httpx.ErrorResponse{
-			Error: ErrTooManyRequests.Error(),
-		})
+		abortTooManyRequests(c, decision.RetryAfter, layer)
 	}
 }
 
-func applyAPITotal(c *gin.Context, limiter TotalLimiter) {
-	if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
-		return
-	}
-
+func applyAPITotal(c *gin.Context, limiter EntryLimiter) {
 	decision, err := limiter.AcquireAPI(c.Request.Context())
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(), "apply API total rate limit", "error", err)
@@ -133,39 +131,23 @@ func applyAPITotal(c *gin.Context, limiter TotalLimiter) {
 
 	c.Header("X-RateLimit-Api-Total-Limit", strconv.Itoa(decision.Limit))
 	c.Header("X-RateLimit-Api-Total-Remaining", strconv.Itoa(decision.Remaining))
-	if decision.Allowed {
-		return
+	if !decision.Allowed {
+		abortTooManyRequests(c, decision.RetryAfter, "api-total")
 	}
-
-	abortTooManyRequests(c, decision.RetryAfter, "api-total")
 }
 
-func applyUnauthenticated(c *gin.Context, limiter UnauthenticatedLimiter) {
-	decision, err := limiter.AcquireUnauthenticated(c.Request.Context(), c.ClientIP())
-	if err != nil {
-		slog.ErrorContext(c.Request.Context(), "apply unauthenticated rate limit", "client_ip", c.ClientIP(), "error", err)
-		return
-	}
-
-	c.Header("X-RateLimit-Unauthenticated-Limit", strconv.Itoa(decision.Limit))
-	c.Header("X-RateLimit-Unauthenticated-Remaining", strconv.Itoa(decision.Remaining))
-	if decision.Allowed {
-		return
-	}
-
-	abortTooManyRequests(c, decision.RetryAfter, "unauthenticated-ip")
-}
-
-func applyPublicAccess(c *gin.Context, limiter PublicLimiter) {
-	if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
-		return
-	}
-
-	decision, err := limiter.AcquirePublic(c.Request.Context(), c.ClientIP())
+func applyDualAccess(
+	c *gin.Context,
+	acquire func(ctx context.Context, ip string) (DualWindowDecision, error),
+	label string,
+	secondaryHeaderPrefix string,
+	secondaryPolicy string,
+) {
+	decision, err := acquire(c.Request.Context(), c.ClientIP())
 	if err != nil {
 		slog.ErrorContext(
 			c.Request.Context(),
-			"apply public rate limit",
+			"apply "+label+" rate limit",
 			"client_ip",
 			c.ClientIP(),
 			"error",
@@ -174,60 +156,18 @@ func applyPublicAccess(c *gin.Context, limiter PublicLimiter) {
 		return
 	}
 
-	c.Header("X-RateLimit-Api-Total-Limit", strconv.Itoa(decision.APITotalLimit))
-	c.Header("X-RateLimit-Api-Total-Remaining", strconv.Itoa(decision.APITotalRemaining))
-	if decision.Layer == PublicLayerAPI {
+	c.Header("X-RateLimit-Api-Total-Limit", strconv.Itoa(decision.PrimaryLimit))
+	c.Header("X-RateLimit-Api-Total-Remaining", strconv.Itoa(decision.PrimaryRemaining))
+	if decision.Layer == LayerPrimary {
 		abortTooManyRequests(c, decision.RetryAfter, "api-total")
 		return
 	}
 
-	c.Header(
-		"X-RateLimit-Unauthenticated-Limit",
-		strconv.Itoa(decision.UnauthenticatedLimit),
-	)
-	c.Header(
-		"X-RateLimit-Unauthenticated-Remaining",
-		strconv.Itoa(decision.UnauthenticatedRemaining),
-	)
-	if decision.Allowed {
-		return
+	c.Header(secondaryHeaderPrefix+"-Limit", strconv.Itoa(decision.SecondaryLimit))
+	c.Header(secondaryHeaderPrefix+"-Remaining", strconv.Itoa(decision.SecondaryRemaining))
+	if !decision.Allowed {
+		abortTooManyRequests(c, decision.RetryAfter, secondaryPolicy)
 	}
-
-	abortTooManyRequests(c, decision.RetryAfter, "unauthenticated-ip")
-}
-
-func applyWebhookAccess(c *gin.Context, limiter WebhookLimiter) {
-	if !strings.HasPrefix(c.Request.URL.Path, "/api/") {
-		return
-	}
-
-	decision, err := limiter.AcquireWebhook(c.Request.Context(), c.ClientIP())
-	if err != nil {
-		slog.ErrorContext(
-			c.Request.Context(),
-			"apply webhook rate limit",
-			"client_ip",
-			c.ClientIP(),
-			"error",
-			err,
-		)
-		return
-	}
-
-	c.Header("X-RateLimit-Api-Total-Limit", strconv.Itoa(decision.APITotalLimit))
-	c.Header("X-RateLimit-Api-Total-Remaining", strconv.Itoa(decision.APITotalRemaining))
-	if decision.Layer == PublicLayerAPI {
-		abortTooManyRequests(c, decision.RetryAfter, "api-total")
-		return
-	}
-
-	c.Header("X-RateLimit-Webhook-Limit", strconv.Itoa(decision.WebhookLimit))
-	c.Header("X-RateLimit-Webhook-Remaining", strconv.Itoa(decision.WebhookRemaining))
-	if decision.Allowed {
-		return
-	}
-
-	abortTooManyRequests(c, decision.RetryAfter, "webhook-ip")
 }
 
 func abortTooManyRequests(c *gin.Context, retryAfter time.Duration, policy string) {

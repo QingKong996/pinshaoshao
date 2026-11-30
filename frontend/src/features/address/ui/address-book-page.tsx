@@ -1,13 +1,14 @@
 import { useState } from "react"
 import { MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
 import { Card } from "@/shared/ui/card"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
+import { SignedOutState } from "@/shared/ui/signed-out-state"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { describeAddressError } from "../model/errors"
@@ -17,18 +18,17 @@ import {
 } from "../model/mutations"
 import { useAddresses } from "../model/queries"
 import type { Address } from "../types"
-import { AddressDeleteDialog } from "./address-delete-dialog"
 import { AddressFormDialog } from "./address-form-dialog"
 
 const EMPTY_ADDRESSES: Address[] = []
 
-export function AddressBookPage({ token }: { token: string }) {
+export function AddressBookPage() {
   const { t } = useTranslation("address")
   useDocumentTitle(t("documentTitle"))
 
-  const addressesQuery = useAddresses(token)
-  const setDefaultAddress = useSetDefaultAddress(token)
-  const deleteAddress = useDeleteAddress(token)
+  const addressesQuery = useAddresses()
+  const setDefaultAddress = useSetDefaultAddress()
+  const deleteAddress = useDeleteAddress()
   const [formOpen, setFormOpen] = useState(false)
   const [editTarget, setEditTarget] = useState<Address | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Address | null>(null)
@@ -137,16 +137,26 @@ export function AddressBookPage({ token }: { token: string }) {
       )}
 
       <AddressFormDialog
-        token={token}
         address={editTarget}
         open={formOpen}
         onOpenChange={closeForm}
       />
 
-      <AddressDeleteDialog
-        address={deleteTarget}
-        error={deleteAddress.error}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("deleteDialog.title")}
+        description={t("deleteDialog.description", {
+          name: deleteTarget?.receiver_name ?? "",
+        })}
+        cancelLabel={t("deleteDialog.cancel")}
+        confirmLabel={t("deleteDialog.confirm")}
+        confirmVariant="destructive"
         isPending={deleteAddress.isPending}
+        errorMessage={
+          deleteAddress.error
+            ? describeAddressError(deleteAddress.error, t)
+            : null
+        }
         onClose={closeDeleteDialog}
         onConfirm={() => void confirmDelete()}
       />
@@ -156,23 +166,15 @@ export function AddressBookPage({ token }: { token: string }) {
 
 export function AddressSignedOut() {
   const { t } = useTranslation("address")
-  useDocumentTitle(t("documentTitle"))
 
   return (
-    <Card className="items-center gap-3 px-6 py-16 text-center">
-      <MapPin className="size-10 text-muted-foreground" aria-hidden />
-      <div className="space-y-1">
-        <h1 className="font-heading text-2xl font-semibold">
-          {t("signedOut.title")}
-        </h1>
-        <p className="max-w-md text-muted-foreground">
-          {t("signedOut.description")}
-        </p>
-      </div>
-      <Link to="/signin" className={buttonVariants()}>
-        {t("signedOut.action")}
-      </Link>
-    </Card>
+    <SignedOutState
+      icon={MapPin}
+      documentTitle={t("documentTitle")}
+      title={t("signedOut.title")}
+      description={t("signedOut.description")}
+      actionLabel={t("signedOut.action")}
+    />
   )
 }
 

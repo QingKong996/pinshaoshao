@@ -1,7 +1,12 @@
+import {
+  ALL_STATUS_FILTER,
+  buildStatusListQuery,
+  type StatusFilterValue,
+} from "@/shared/model/list-filters"
 import type { ShipmentListQuery, ShipmentStatus } from "../types"
 
-export const ALL = "all"
-export type ShipmentStatusFilter = typeof ALL | ShipmentStatus
+export const ALL = ALL_STATUS_FILTER
+export type ShipmentStatusFilter = StatusFilterValue<ShipmentStatus>
 
 export const SHIPMENT_STATUSES: ShipmentStatus[] = [
   "pending_pickup",
@@ -12,21 +17,10 @@ export const SHIPMENT_STATUSES: ShipmentStatus[] = [
   "delivered",
 ]
 
-export function buildShipmentListQuery({
-  page,
-  pageSize,
-  statusFilter,
-}: {
+export function buildShipmentListQuery(params: {
   page: number
   pageSize: number
   statusFilter: ShipmentStatusFilter
 }): ShipmentListQuery {
-  const query: ShipmentListQuery = {
-    page,
-    page_size: pageSize,
-  }
-  if (statusFilter !== ALL) {
-    query.status = statusFilter
-  }
-  return query
+  return buildStatusListQuery(params)
 }

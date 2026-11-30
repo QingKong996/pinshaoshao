@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { describe, expect, it, vi } from "vitest"
-import { orderQueryKeys } from "@/features/order/model/query-keys"
+import { orderQueryKeys } from "@/features/order/model/queries"
 import { renderWithProviders } from "@/test/render"
 import { server } from "@/test/server"
 import { order, orderID } from "@/test/commerce-fixtures"
@@ -44,7 +44,6 @@ describe("OrderDetailPage", () => {
 
     renderWithProviders(
       <OrderDetailPage
-        token="buyer-token"
         orderID={orderID}
         renderSidebar={renderSidebar}
         renderSubOrderFooter={renderSubOrderFooter}
@@ -80,7 +79,7 @@ describe("OrderDetailPage", () => {
 
   it("shows not-found for an invalid order ID", () => {
     renderWithProviders(
-      <OrderDetailPage token="buyer-token" orderID={0} />,
+      <OrderDetailPage orderID={0} />,
     )
 
     expect(screen.getByText("Order not found")).toBeVisible()
@@ -94,7 +93,7 @@ describe("OrderDetailPage", () => {
     )
 
     renderWithProviders(
-      <OrderDetailPage token="buyer-token" orderID={orderID} />,
+      <OrderDetailPage orderID={orderID} />,
     )
 
     expect(
@@ -115,7 +114,7 @@ describe("OrderDetailPage", () => {
       ),
     )
     const { queryClient } = renderWithProviders(
-      <OrderDetailPage token="buyer-token" orderID={orderID} />,
+      <OrderDetailPage orderID={orderID} />,
     )
 
     expect(await screen.findByText("Cotton T-shirt")).toBeVisible()
@@ -123,7 +122,7 @@ describe("OrderDetailPage", () => {
 
     await act(async () => {
       await queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.order("buyer-token", orderID),
+        queryKey: orderQueryKeys.order(orderID),
       })
     })
 

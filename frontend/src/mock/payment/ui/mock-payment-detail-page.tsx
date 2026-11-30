@@ -1,85 +1,40 @@
 import { useTranslation } from "react-i18next"
-import { Link, useParams } from "react-router"
-import { buttonVariants } from "@/shared/ui/button"
-import { QueryError } from "@/shared/ui/query-error"
+import { useParams } from "react-router"
+import { MockDetailPage } from "@/mock/shared/mock-detail-page"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { describePaymentError } from "../model/errors"
 import { MOCK_PAYMENT_ROUTE_PATHS } from "../model/paths"
 import { useMockPayment } from "../model/queries"
-import { MockPaymentShell } from "./mock-payment-shell"
 import { PaymentDetail } from "./payment-detail"
 
 export function MockPaymentDetailPage() {
   const { paymentNo = "" } = useParams()
   const { t } = useTranslation("mockpayment")
   const payment = useMockPayment(paymentNo)
-  useDocumentTitle(
-    t("documentTitle.detail", {
-      paymentNo: payment.data?.payment_no ?? paymentNo,
-    }),
-  )
-
-  if (!paymentNo) {
-    return (
-      <MockPaymentShell>
-        <QueryError
-          title={t("errors.notFound")}
-          description={t("errors.invalidPayment")}
-          action={
-            <Link
-              to={MOCK_PAYMENT_ROUTE_PATHS.list}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              {t("actions.back")}
-            </Link>
-          }
-        />
-      </MockPaymentShell>
-    )
-  }
-
-  if (payment.error && !payment.data) {
-    return (
-      <MockPaymentShell>
-        <div className="space-y-4">
-          <QueryError
-            title={t("errors.loadTitle")}
-            description={describePaymentError(payment.error, t)}
-            retryLabel={t("actions.retry")}
-            onRetry={() => void payment.refetch()}
-          />
-          <Link
-            to={MOCK_PAYMENT_ROUTE_PATHS.list}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("actions.back")}
-          </Link>
-        </div>
-      </MockPaymentShell>
-    )
-  }
-
-  if (payment.isPending) {
-    return (
-      <MockPaymentShell>
-        <DetailSkeleton />
-      </MockPaymentShell>
-    )
-  }
-
-  if (!payment.data) {
-    return null
-  }
 
   return (
-    <MockPaymentShell>
-      <PaymentDetail
-        payment={payment.data}
-        isRefreshing={payment.isFetching}
-        onRefresh={() => void payment.refetch()}
-      />
-    </MockPaymentShell>
+    <MockDetailPage
+      id={paymentNo}
+      documentTitle={t("documentTitle.detail", {
+        paymentNo: payment.data?.payment_no ?? paymentNo,
+      })}
+      backPath={MOCK_PAYMENT_ROUTE_PATHS.list}
+      backLabel={t("actions.back")}
+      notFoundTitle={t("errors.notFound")}
+      invalidDescription={t("errors.invalidPayment")}
+      loadErrorTitle={t("errors.loadTitle")}
+      retryLabel={t("actions.retry")}
+      query={payment}
+      describeError={(error) => describePaymentError(error, t)}
+      skeleton={<DetailSkeleton />}
+      renderDetail={(data, isRefreshing, onRefresh) => (
+        <PaymentDetail
+          payment={data}
+          isRefreshing={isRefreshing}
+          onRefresh={onRefresh}
+        />
+      )}
+    />
   )
 }
 

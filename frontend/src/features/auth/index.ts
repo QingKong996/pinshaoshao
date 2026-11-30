@@ -1,8 +1,11 @@
-export { UserAuthProvider } from "./model/user-provider"
-export { MerchantAuthProvider } from "./model/merchant-provider"
-export { useAuth, UserAuthContext } from "./model/user-context"
-export { useMerchantAuth } from "./model/merchant-context"
-export { useMerchantSession } from "./model/use-merchant-session"
+export {
+  MerchantAuthProvider,
+  UserAuthContext,
+  UserAuthProvider,
+  useAuth,
+  useMerchantAuth,
+  useMerchantSession,
+} from "./model/session-provider"
 export { UserMenu } from "./ui/user-menu"
 export { default as SignInPage } from "./ui/pages/sign-in"
 export { default as SignUpPage } from "./ui/pages/sign-up"

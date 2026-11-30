@@ -26,8 +26,8 @@ func NewProductSKURepository(pool *pgxpool.Pool) *ProductSKURepository {
 	return &ProductSKURepository{pool: pool}
 }
 
-func (r *ProductSKURepository) CreateProductSKU(ctx context.Context, db database.DBTX, sku *model.ProductSKU) error {
-	if err := insertProductSKU(ctx, db, sku); err != nil {
+func (r *ProductSKURepository) CreateProductSKU(ctx context.Context, sku *model.ProductSKU) error {
+	if err := insertProductSKU(ctx, database.Conn(ctx, r.pool), sku); err != nil {
 		return fmt.Errorf("repository.CreateProductSKU: %w", err)
 	}
 	return nil
@@ -35,12 +35,11 @@ func (r *ProductSKURepository) CreateProductSKU(ctx context.Context, db database
 
 func (r *ProductSKURepository) UpdateProductSKU(
 	ctx context.Context,
-	db database.DBTX,
 	productID int,
 	skuID int,
 	update *model.ProductSKUUpdate,
 ) (*model.ProductSKU, error) {
-	sku, err := updateProductSKU(ctx, db, productID, skuID, update)
+	sku, err := updateProductSKU(ctx, database.Conn(ctx, r.pool), productID, skuID, update)
 	if err != nil {
 		return nil, fmt.Errorf("repository.UpdateProductSKU: %w", err)
 	}
@@ -48,8 +47,13 @@ func (r *ProductSKURepository) UpdateProductSKU(
 }
 
 // DeleteProductSKU deletes a SKU already locked through LockProduct.
-func (r *ProductSKURepository) DeleteProductSKU(ctx context.Context, db database.DBTX, productID int, skuID int) error {
-	tag, err := db.Exec(ctx, `DELETE FROM product_skus WHERE product_id = $1 AND id = $2`, productID, skuID)
+func (r *ProductSKURepository) DeleteProductSKU(ctx context.Context, productID int, skuID int) error {
+	tag, err := database.Conn(ctx, r.pool).Exec(
+		ctx,
+		`DELETE FROM product_skus WHERE product_id = $1 AND id = $2`,
+		productID,
+		skuID,
+	)
 	if err != nil {
 		return fmt.Errorf("repository.DeleteProductSKU: %w", err)
 	}
@@ -60,8 +64,8 @@ func (r *ProductSKURepository) DeleteProductSKU(ctx context.Context, db database
 }
 
 // LockProduct locks a product before its SKUs or inventory rows are changed.
-func (r *ProductSKURepository) LockProduct(ctx context.Context, db database.DBTX, productID int) error {
-	if err := lockProduct(ctx, db, productID); err != nil {
+func (r *ProductSKURepository) LockProduct(ctx context.Context, productID int) error {
+	if err := lockProduct(ctx, database.Conn(ctx, r.pool), productID); err != nil {
 		return fmt.Errorf("repository.LockProduct: %w", err)
 	}
 	return nil
@@ -81,28 +85,15 @@ func lockProduct(ctx context.Context, db database.DBTX, productID int) error {
 }
 
 func (r *ProductSKURepository) ListProductSKUsByProductID(ctx context.Context, productID int) ([]model.ProductSKU, error) {
-	skus, err := listProductSKUs(ctx, r.pool, productID)
+	skus, err := listProductSKUs(ctx, database.Conn(ctx, r.pool), productID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListProductSKUsByProductID: %w", err)
 	}
 	return skus, nil
 }
 
-func (r *ProductSKURepository) ListProductSKUs(
-	ctx context.Context,
-	db database.DBTX,
-	productID int,
-) ([]model.ProductSKU, error) {
-	skus, err := listProductSKUs(ctx, db, productID)
-	if err != nil {
-		return nil, fmt.Errorf("repository.ListProductSKUs: %w", err)
-	}
-	return skus, nil
-}
-
 func (r *ProductSKURepository) LockSKUs(
 	ctx context.Context,
-	db database.DBTX,
 	skuIDs []int64,
 ) (map[int]catalogport.SKU, error) {
 	const query = `SELECT ps.id, p.id, p.name, ps.specs, ps.price_cents,
@@ -114,7 +105,7 @@ WHERE ps.id = ANY($1::bigint[])
 ORDER BY p.id, ps.id
 FOR SHARE OF p, ps, s`
 
-	rows, err := db.Query(ctx, query, skuIDs)
+	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, skuIDs)
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
 	}

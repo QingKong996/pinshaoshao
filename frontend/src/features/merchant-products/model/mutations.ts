@@ -4,28 +4,28 @@ import {
   type QueryClient,
 } from "@tanstack/react-query"
 import {
+  createProductCategory,
+  deleteProductCategory,
+  updateProductCategory,
+} from "../api/categories"
+import { updateInventoryTotalStock } from "../api/inventory"
+import {
   createProduct,
   deleteProduct,
   updateProduct,
 } from "../api/products"
 import {
-  createProductCategory,
-  deleteProductCategory,
-  updateProductCategory,
-} from "../api/categories"
-import {
   createProductSKU,
   deleteProductSKU,
   updateProductSKU,
 } from "../api/skus"
-import { updateInventoryTotalStock } from "../api/inventory"
 import type {
   CatalogChanged,
   ProductCategoryInput,
   ProductInput,
   ProductSKUInput,
 } from "../types"
-import { productQueryKeys } from "./query-keys"
+import { productQueryKeys } from "./queries"
 
 type UpdateProductVariables = {
   productID: number
@@ -91,107 +91,84 @@ function invalidateSKUData(
   ])
 }
 
-export function useCreateProduct(token: string, onCatalogChanged: CatalogChanged) {
+export function useCreateProduct(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: ProductInput) => createProduct(token, input),
+    mutationFn: (input: ProductInput) => createProduct(input),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useUpdateProduct(token: string, onCatalogChanged: CatalogChanged) {
+export function useUpdateProduct(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ productID, input }: UpdateProductVariables) =>
-      updateProduct(token, productID, input),
+      updateProduct(productID, input),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useDeleteProduct(token: string, onCatalogChanged: CatalogChanged) {
+export function useDeleteProduct(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (productID: number) => deleteProduct(token, productID),
+    mutationFn: (productID: number) => deleteProduct(productID),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useCreateProductSKU(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useCreateProductSKU(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ productID, input }: CreateProductSKUVariables) =>
-      createProductSKU(token, productID, input),
+      createProductSKU(productID, input),
     onSuccess: () => invalidateSKUData(queryClient, onCatalogChanged),
   })
 }
 
-export function useUpdateProductSKU(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useUpdateProductSKU(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ productID, skuID, input }: UpdateProductSKUVariables) =>
-      updateProductSKU(token, productID, skuID, input),
+      updateProductSKU(productID, skuID, input),
     onSuccess: () => invalidateSKUData(queryClient, onCatalogChanged),
   })
 }
 
-export function useDeleteProductSKU(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useDeleteProductSKU(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ productID, skuID }: DeleteProductSKUVariables) =>
-      deleteProductSKU(token, productID, skuID),
+      deleteProductSKU(productID, skuID),
     onSuccess: () => invalidateSKUData(queryClient, onCatalogChanged),
   })
 }
 
-export function useCreateProductCategory(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useCreateProductCategory(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: ProductCategoryInput) =>
-      createProductCategory(token, input),
+    mutationFn: (input: ProductCategoryInput) => createProductCategory(input),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useUpdateProductCategory(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useUpdateProductCategory(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ categoryID, input }: UpdateCategoryVariables) =>
-      updateProductCategory(token, categoryID, input),
+      updateProductCategory(categoryID, input),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useDeleteProductCategory(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useDeleteProductCategory(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (categoryID: number) =>
-      deleteProductCategory(token, categoryID),
+    mutationFn: (categoryID: number) => deleteProductCategory(categoryID),
     onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
   })
 }
 
-export function useUpdateInventoryStock(
-  token: string,
-  onCatalogChanged: CatalogChanged,
-) {
+export function useUpdateInventoryStock(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({
@@ -199,7 +176,7 @@ export function useUpdateInventoryStock(
       totalStock,
       version,
     }: UpdateInventoryStockVariables) =>
-      updateInventoryTotalStock(token, skuID, totalStock, version),
+      updateInventoryTotalStock(skuID, totalStock, version),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({

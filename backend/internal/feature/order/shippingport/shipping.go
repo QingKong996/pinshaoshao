@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"pinshaoshao/internal/database"
 )
 
 var (
@@ -29,13 +27,12 @@ type Target struct {
 // Lifecycle exposes the order transitions needed by the logistics feature.
 type Lifecycle interface {
 	GetShipmentTarget(ctx context.Context, shopID int, subOrderID int) (*Target, error)
-	LockOrder(ctx context.Context, db database.DBTX, orderID int) error
+	LockOrder(ctx context.Context, orderID int) error
 	ShipSubOrder(
 		ctx context.Context,
-		db database.DBTX,
 		shopID int,
 		subOrderID int,
 		shippedAt time.Time,
 	) (*Target, bool, error)
-	CompleteSubOrder(ctx context.Context, db database.DBTX, subOrderID int, deliveredAt time.Time) error
+	CompleteSubOrder(ctx context.Context, subOrderID int, deliveredAt time.Time) error
 }

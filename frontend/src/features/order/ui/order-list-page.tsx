@@ -15,12 +15,12 @@ import { OrderStatusBadge } from "./order-status-badge"
 
 const PAGE_SIZE = 10
 
-export function OrderListPage({ token }: { token: string }) {
+export function OrderListPage() {
   const { t } = useTranslation("order")
   useDocumentTitle(t("list.documentTitle"))
 
   const [page, setPage] = useState(1)
-  const ordersQuery = useOrders(token, page, PAGE_SIZE)
+  const ordersQuery = useOrders(page, PAGE_SIZE)
   const result = ordersQuery.data
   const lastPage = Math.max(1, result?.total_pages ?? 0)
   const pageOutOfRange =

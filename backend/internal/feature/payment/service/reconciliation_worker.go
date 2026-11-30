@@ -3,8 +3,9 @@ package service
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"time"
+
+	"pinshaoshao/internal/worker"
 )
 
 const (
@@ -13,13 +14,9 @@ const (
 )
 
 type ReconciliationWorker struct {
-	service  ReconciliationService
-	interval time.Duration
-	batch    int
-
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	service ReconciliationService
+	batch   int
+	poller  *worker.Poller
 }
 
 type ReconciliationService interface {
@@ -37,49 +34,28 @@ func NewReconciliationWorker(
 	if batch <= 0 {
 		batch = defaultReconciliationBatch
 	}
-	return &ReconciliationWorker{
-		service:  service,
-		interval: interval,
-		batch:    batch,
+	w := &ReconciliationWorker{
+		service: service,
+		batch:   batch,
 	}
+	if service != nil {
+		w.poller = worker.New(interval, w.process)
+	}
+	return w
 }
 
 func (w *ReconciliationWorker) Start(parent context.Context) {
-	if w == nil || w.service == nil || w.cancel != nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(parent)
-	w.cancel = cancel
-	w.done = make(chan struct{})
-	go func() {
-		defer close(w.done)
-		w.run(ctx)
-	}()
+	w.poller.Start(parent)
 }
 
 func (w *ReconciliationWorker) Stop() {
-	if w == nil || w.cancel == nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	w.once.Do(func() {
-		w.cancel()
-		<-w.done
-	})
-}
-
-func (w *ReconciliationWorker) run(ctx context.Context) {
-	w.process(ctx)
-
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.process(ctx)
-		}
-	}
+	w.poller.Stop()
 }
 
 func (w *ReconciliationWorker) process(ctx context.Context) {

@@ -11,7 +11,6 @@ package mocks
 
 import (
 	context "context"
-	database "pinshaoshao/internal/database"
 	model "pinshaoshao/internal/feature/product/model"
 	reflect "reflect"
 
@@ -82,46 +81,31 @@ func (m *MockProductSKURepository) EXPECT() *MockProductSKURepositoryMockRecorde
 }
 
 // CreateProductSKU mocks base method.
-func (m *MockProductSKURepository) CreateProductSKU(ctx context.Context, db database.DBTX, sku *model.ProductSKU) error {
+func (m *MockProductSKURepository) CreateProductSKU(ctx context.Context, sku *model.ProductSKU) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateProductSKU", ctx, db, sku)
+	ret := m.ctrl.Call(m, "CreateProductSKU", ctx, sku)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // CreateProductSKU indicates an expected call of CreateProductSKU.
-func (mr *MockProductSKURepositoryMockRecorder) CreateProductSKU(ctx, db, sku any) *gomock.Call {
+func (mr *MockProductSKURepositoryMockRecorder) CreateProductSKU(ctx, sku any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).CreateProductSKU), ctx, db, sku)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).CreateProductSKU), ctx, sku)
 }
 
 // DeleteProductSKU mocks base method.
-func (m *MockProductSKURepository) DeleteProductSKU(ctx context.Context, db database.DBTX, productID, skuID int) error {
+func (m *MockProductSKURepository) DeleteProductSKU(ctx context.Context, productID, skuID int) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteProductSKU", ctx, db, productID, skuID)
+	ret := m.ctrl.Call(m, "DeleteProductSKU", ctx, productID, skuID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // DeleteProductSKU indicates an expected call of DeleteProductSKU.
-func (mr *MockProductSKURepositoryMockRecorder) DeleteProductSKU(ctx, db, productID, skuID any) *gomock.Call {
+func (mr *MockProductSKURepositoryMockRecorder) DeleteProductSKU(ctx, productID, skuID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).DeleteProductSKU), ctx, db, productID, skuID)
-}
-
-// ListProductSKUs mocks base method.
-func (m *MockProductSKURepository) ListProductSKUs(ctx context.Context, db database.DBTX, productID int) ([]model.ProductSKU, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListProductSKUs", ctx, db, productID)
-	ret0, _ := ret[0].([]model.ProductSKU)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListProductSKUs indicates an expected call of ListProductSKUs.
-func (mr *MockProductSKURepositoryMockRecorder) ListProductSKUs(ctx, db, productID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListProductSKUs", reflect.TypeOf((*MockProductSKURepository)(nil).ListProductSKUs), ctx, db, productID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).DeleteProductSKU), ctx, productID, skuID)
 }
 
 // ListProductSKUsByProductID mocks base method.
@@ -140,30 +124,30 @@ func (mr *MockProductSKURepositoryMockRecorder) ListProductSKUsByProductID(ctx, 
 }
 
 // LockProduct mocks base method.
-func (m *MockProductSKURepository) LockProduct(ctx context.Context, db database.DBTX, productID int) error {
+func (m *MockProductSKURepository) LockProduct(ctx context.Context, productID int) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockProduct", ctx, db, productID)
+	ret := m.ctrl.Call(m, "LockProduct", ctx, productID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // LockProduct indicates an expected call of LockProduct.
-func (mr *MockProductSKURepositoryMockRecorder) LockProduct(ctx, db, productID any) *gomock.Call {
+func (mr *MockProductSKURepositoryMockRecorder) LockProduct(ctx, productID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockProduct", reflect.TypeOf((*MockProductSKURepository)(nil).LockProduct), ctx, db, productID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockProduct", reflect.TypeOf((*MockProductSKURepository)(nil).LockProduct), ctx, productID)
 }
 
 // UpdateProductSKU mocks base method.
-func (m *MockProductSKURepository) UpdateProductSKU(ctx context.Context, db database.DBTX, productID, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
+func (m *MockProductSKURepository) UpdateProductSKU(ctx context.Context, productID, skuID int, update *model.ProductSKUUpdate) (*model.ProductSKU, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateProductSKU", ctx, db, productID, skuID, update)
+	ret := m.ctrl.Call(m, "UpdateProductSKU", ctx, productID, skuID, update)
 	ret0, _ := ret[0].(*model.ProductSKU)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // UpdateProductSKU indicates an expected call of UpdateProductSKU.
-func (mr *MockProductSKURepositoryMockRecorder) UpdateProductSKU(ctx, db, productID, skuID, update any) *gomock.Call {
+func (mr *MockProductSKURepositoryMockRecorder) UpdateProductSKU(ctx, productID, skuID, update any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).UpdateProductSKU), ctx, db, productID, skuID, update)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProductSKU", reflect.TypeOf((*MockProductSKURepository)(nil).UpdateProductSKU), ctx, productID, skuID, update)
 }

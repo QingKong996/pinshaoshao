@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next"
-import { MockNotificationList } from "@/shared/ui/mock-notification-list"
+import {
+  MockNotificationList,
+  MockNotificationStatusBadge,
+} from "@/mock/shared/mock-notification-list"
 import { describeNotificationError } from "../model/errors"
 import { useRetryMockShipmentNotification } from "../model/mutations"
 import { useMockShipmentNotifications } from "../model/queries"
-import { NotificationStatusBadge } from "./shipment-status-badge"
 
 export function NotificationList({
   shipmentNo,
@@ -56,7 +58,12 @@ export function NotificationList({
       formatAttempts={(attempts, max) =>
         t("detail.notifications.attemptValue", { attempts, max })
       }
-      renderStatus={(status) => <NotificationStatusBadge status={status} />}
+      renderStatus={(status) => (
+        <MockNotificationStatusBadge
+          status={status}
+          label={t(`notificationStatus.${status}`)}
+        />
+      )}
     />
   )
 }

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react"
-import { createColumnHelper, tableFeatures } from "@tanstack/react-table"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table"
 import {
   formatDateTimeSeconds,
   formatPriceCents,
@@ -9,17 +9,7 @@ import {
 import type { MerchantOrder } from "../types"
 import { MerchantOrderStatusBadge } from "./order-status-badge"
 
-export const merchantOrderTableFeatures = tableFeatures({
-  columnMeta: {} as {
-    cellClassName?: string
-    headerClassName?: string
-  },
-})
-
-const merchantOrderColumnHelper = createColumnHelper<
-  typeof merchantOrderTableFeatures,
-  MerchantOrder
->()
+const merchantOrderColumnHelper = createDataTableColumnHelper<MerchantOrder>()
 
 export function useMerchantOrderColumns(
   renderRowActions?: (order: MerchantOrder) => ReactNode,

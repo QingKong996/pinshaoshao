@@ -130,7 +130,7 @@ func TestProductSKUUpdateAndDelete(t *testing.T) {
 		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
 
 		price := int64(2999)
-		got, err := skuRepository.UpdateProductSKU(ctx, testPool, product.ID, sku.ID, &model.ProductSKUUpdate{PriceCents: &price})
+		got, err := skuRepository.UpdateProductSKU(ctx, product.ID, sku.ID, &model.ProductSKUUpdate{PriceCents: &price})
 		if err != nil {
 			t.Fatalf("update product sku: %v", err)
 		}
@@ -149,7 +149,7 @@ func TestProductSKUUpdateAndDelete(t *testing.T) {
 		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
 
 		specs := map[string]string{"size": "M"}
-		got, err := skuRepository.UpdateProductSKU(ctx, testPool, product.ID, sku.ID, &model.ProductSKUUpdate{Specs: specs})
+		got, err := skuRepository.UpdateProductSKU(ctx, product.ID, sku.ID, &model.ProductSKUUpdate{Specs: specs})
 		if err != nil {
 			t.Fatalf("update product sku: %v", err)
 		}
@@ -164,7 +164,7 @@ func TestProductSKUUpdateAndDelete(t *testing.T) {
 		product := insertProduct(t, shop.ID)
 
 		price := int64(1)
-		_, err := skuRepository.UpdateProductSKU(ctx, testPool, product.ID, 404, &model.ProductSKUUpdate{PriceCents: &price})
+		_, err := skuRepository.UpdateProductSKU(ctx, product.ID, 404, &model.ProductSKUUpdate{PriceCents: &price})
 		requireErrorIs(t, err, apperr.ErrProductSKUNotFound)
 	})
 
@@ -191,7 +191,7 @@ func TestProductSKUUpdateAndDelete(t *testing.T) {
 		shop := insertShop(t)
 		product := insertProduct(t, shop.ID)
 
-		requireErrorIs(t, skuRepository.DeleteProductSKU(ctx, testPool, product.ID, 404), apperr.ErrProductSKUNotFound)
+		requireErrorIs(t, skuRepository.DeleteProductSKU(ctx, product.ID, 404), apperr.ErrProductSKUNotFound)
 	})
 }
 

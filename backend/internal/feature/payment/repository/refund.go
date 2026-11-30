@@ -30,7 +30,6 @@ func NewRefundRepository(pool *pgxpool.Pool) *RefundRepository {
 
 func (r *RefundRepository) EnsureForCancelledPayment(
 	ctx context.Context,
-	db database.DBTX,
 	payment *model.Payment,
 ) (*model.Refund, error) {
 	const query = `INSERT INTO refunds (refund_no, payment_id, amount_cents, reason)
@@ -38,6 +37,7 @@ VALUES ($1::uuid, $2, $3, $4)
 ON CONFLICT (payment_id) DO NOTHING
 RETURNING ` + refundColumns
 
+	db := database.Conn(ctx, r.pool)
 	refund, err := scanRefund(db.QueryRow(
 		ctx,
 		query,
@@ -62,10 +62,9 @@ RETURNING ` + refundColumns
 
 func (r *RefundRepository) GetByPayment(
 	ctx context.Context,
-	db database.DBTX,
 	paymentID int64,
 ) (*model.Refund, error) {
-	refund, err := r.getByPaymentID(ctx, db, paymentID)
+	refund, err := r.getByPaymentID(ctx, database.Conn(ctx, r.pool), paymentID)
 	if err != nil {
 		return nil, fmt.Errorf("get refund by payment: %w", err)
 	}

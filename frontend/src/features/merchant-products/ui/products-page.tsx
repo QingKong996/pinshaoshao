@@ -2,13 +2,12 @@ import { useCallback, useState } from "react"
 import type { OnChangeFn, SortingState } from "@tanstack/react-table"
 import { AlertCircle, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { PageHeader } from "@/shared/ui/page-header"
+import { QueryError } from "@/shared/ui/query-error"
 import { ProductFormDialog } from "./product-form-dialog"
-import { ProductDeleteDialog } from "./product-delete-dialog"
-import { ProductShelfStatusDialog } from "./product-shelf-status-dialog"
 import { ProductsFilters } from "./products-filters"
 import { ProductsTable } from "./products-table"
-import { QueryError } from "./query-error"
 import { TablePagination } from "@/shared/ui/table-pagination"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
@@ -32,10 +31,10 @@ import {
   DEFAULT_SORT,
   type StatusFilter,
 } from "../model/filters"
-import { DEFAULT_PAGE_SIZE } from "../model/pagination"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 
+const DEFAULT_PAGE_SIZE = 10
 const EMPTY_PRODUCTS: Product[] = []
 
 type ProductFormState = {
@@ -44,11 +43,9 @@ type ProductFormState = {
 }
 
 export default function MerchantConsoleProductsPage({
-  token,
   productHref,
   onCatalogChanged,
 }: {
-  token: string
   productHref: (productID: number) => string
   onCatalogChanged: CatalogChanged
 }) {
@@ -80,7 +77,6 @@ export default function MerchantConsoleProductsPage({
       : "asc"
     : DEFAULT_ORDER
   const products = useProducts(
-    token,
     buildProductListQuery({
       page,
       pageSize,
@@ -91,9 +87,9 @@ export default function MerchantConsoleProductsPage({
       categoryFilter,
     }),
   )
-  const categories = useProductCategories(token)
-  const updateProductMutation = useUpdateProduct(token, onCatalogChanged)
-  const deleteProductMutation = useDeleteProduct(token, onCatalogChanged)
+  const categories = useProductCategories()
+  const updateProductMutation = useUpdateProduct(onCatalogChanged)
+  const deleteProductMutation = useDeleteProduct(onCatalogChanged)
 
   const actionError =
     updateProductMutation.error ?? deleteProductMutation.error
@@ -201,7 +197,12 @@ export default function MerchantConsoleProductsPage({
       />
 
       {products.error && !products.data ? (
-        <QueryError error={products.error} onRetry={products.refetch} />
+        <QueryError
+          title={t("common.loadError")}
+          description={describeConsoleError(products.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={products.refetch}
+        />
       ) : (
         <Card className="gap-0 overflow-hidden p-0">
           <ProductsFilters
@@ -217,7 +218,9 @@ export default function MerchantConsoleProductsPage({
           {products.error ? (
             <div className="px-4 pt-4">
               <QueryError
-                error={products.error}
+                title={t("common.loadError")}
+                description={describeConsoleError(products.error, t)}
+                retryLabel={t("common.retry")}
                 onRetry={products.refetch}
               />
             </div>
@@ -259,7 +262,6 @@ export default function MerchantConsoleProductsPage({
       )}
 
       <ProductFormDialog
-        token={token}
         onCatalogChanged={onCatalogChanged}
         open={form.open}
         onOpenChange={(open) =>
@@ -269,15 +271,33 @@ export default function MerchantConsoleProductsPage({
         categories={categories.data ?? []}
       />
 
-      <ProductDeleteDialog
-        product={deleteTarget}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("products.deleteDialog.title")}
+        description={t("products.deleteDialog.description", {
+          name: deleteTarget?.name ?? "",
+        })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("products.deleteDialog.confirm")}
+        confirmVariant="destructive"
         isPending={deleteProductMutation.isPending}
         onClose={() => setDeleteTarget(null)}
         onConfirm={confirmDelete}
       />
 
-      <ProductShelfStatusDialog
-        product={shelfStatusTarget}
+      <ConfirmDialog
+        open={shelfStatusTarget !== null}
+        title={t(
+          `products.shelfStatusDialog.${shelfStatusTarget?.status === "on_shelf" ? "takeOff" : "putOn"}.title`,
+          { name: shelfStatusTarget?.name ?? "" },
+        )}
+        description={t(
+          `products.shelfStatusDialog.${shelfStatusTarget?.status === "on_shelf" ? "takeOff" : "putOn"}.description`,
+        )}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t(
+          `products.shelfStatusDialog.${shelfStatusTarget?.status === "on_shelf" ? "takeOff" : "putOn"}.confirm`,
+        )}
         isPending={updateProductMutation.isPending}
         onClose={() => setShelfStatusTarget(null)}
         onConfirm={confirmShelfStatusChange}

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	mockauth "pinshaoshao/internal/mock/auth"
@@ -16,9 +15,10 @@ import (
 	"pinshaoshao/internal/mock/logistics/model"
 	logisticsrepository "pinshaoshao/internal/mock/logistics/repository"
 	logisticsservice "pinshaoshao/internal/mock/logistics/service"
+	"pinshaoshao/internal/mock/webhookdelivery"
 	"pinshaoshao/internal/mock/webhookpolicy"
-	mockworker "pinshaoshao/internal/mock/worker"
 	"pinshaoshao/internal/webhooksig"
+	"pinshaoshao/internal/worker"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,12 +49,8 @@ type Config struct {
 }
 
 func ConfigFromEnv() Config {
-	secret := strings.TrimSpace(os.Getenv("MOCKLOGISTICS_WEBHOOK_SECRET"))
-	if secret == "" {
-		secret = strings.TrimSpace(os.Getenv("MOCKPAY_WEBHOOK_SECRET"))
-	}
 	config := Config{
-		WebhookSecret:     secret,
+		WebhookSecret:     strings.TrimSpace(os.Getenv("MOCKLOGISTICS_WEBHOOK_SECRET")),
 		NotifyAllowedURLs: strings.TrimSpace(os.Getenv("MOCKLOGISTICS_NOTIFY_ALLOWED_URLS")),
 		Auth:              mockauth.ConfigFromEnv("MOCKLOGISTICS"),
 	}
@@ -125,21 +121,21 @@ type Module struct {
 	shipments     *logisticshandler.ShipmentHandler
 	notifications *logisticshandler.NotificationHandler
 	authHandler   *mockauth.Handler
-	delivery      *logisticsservice.NotificationService
+	delivery      *webhookdelivery.Service
 	progress      *logisticsservice.ShipmentService
 	authService   *mockauth.Service
 	config        Config
-	notification  *mockworker.Poller
-	shipment      *mockworker.Poller
-
-	mu      sync.Mutex
-	started bool
+	notification  *worker.Poller
+	shipment      *worker.Poller
 }
 
 func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 	config = config.withDefaults()
 	if strings.TrimSpace(config.WebhookSecret) == "" {
 		return nil, errors.New("MOCKLOGISTICS_WEBHOOK_SECRET is required")
+	}
+	if len(config.WebhookSecret) < webhooksig.MinSecretBytes {
+		return nil, errors.New("MOCKLOGISTICS_WEBHOOK_SECRET must be at least 32 bytes")
 	}
 	notifyPolicy, err := webhookpolicy.NewAllowlist(config.NotifyAllowedURLs)
 	if err != nil {
@@ -157,32 +153,35 @@ func NewModule(pool *pgxpool.Pool, config Config) (*Module, error) {
 		config.NotificationMaxAttempts,
 	)
 	shipmentService := logisticsservice.NewShipmentService(shipmentRepository, notifyPolicy)
-	notificationService := logisticsservice.NewNotificationService(
+	delivery := webhookdelivery.New(
 		notificationRepository,
-		logisticsservice.NotificationConfig{
-			Client:      config.HTTPClient,
-			Signer:      webhooksig.NewSigner(config.WebhookSecret),
-			RetryDelays: config.NotificationRetryDelays,
-			Lease:       config.NotificationDeliveryLease,
-			BatchSize:   config.NotificationBatchSize,
-			Policy:      notifyPolicy,
+		webhookdelivery.Config{
+			Client:        config.HTTPClient,
+			Signer:        webhooksig.NewSigner(config.WebhookSecret),
+			RetryDelays:   config.NotificationRetryDelays,
+			Lease:         config.NotificationDeliveryLease,
+			BatchSize:     config.NotificationBatchSize,
+			Policy:        notifyPolicy,
+			UserAgent:     "pinshaoshao-mocklogistics/1.0",
+			HeaderPrefix:  "X-MockLogistics",
+			FailureLogMsg: "mock logistics webhook delivery failed",
 		},
 	)
 
 	module := &Module{
 		shipments:     logisticshandler.NewShipmentHandler(shipmentService),
-		notifications: logisticshandler.NewNotificationHandler(shipmentService, notificationService),
+		notifications: logisticshandler.NewNotificationHandler(shipmentService, notificationRepository),
 		authHandler:   mockauth.NewHandler(authService),
-		delivery:      notificationService,
+		delivery:      delivery,
 		progress:      shipmentService,
 		authService:   authService,
 		config:        config,
 	}
-	module.notification = mockworker.New(
+	module.notification = worker.New(
 		config.NotificationPollInterval,
 		module.deliverNotifications,
 	)
-	module.shipment = mockworker.New(
+	module.shipment = worker.New(
 		config.ShipmentPollInterval,
 		module.advanceShipments,
 	)
@@ -215,26 +214,11 @@ func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
 }
 
 func (m *Module) Start(ctx context.Context) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.started {
-		return
-	}
-
-	m.started = true
 	m.notification.Start(ctx)
 	m.shipment.Start(ctx)
 }
 
 func (m *Module) Stop() {
-	m.mu.Lock()
-	if !m.started {
-		m.mu.Unlock()
-		return
-	}
-	m.started = false
-	m.mu.Unlock()
-
 	m.notification.Stop()
 	m.shipment.Stop()
 }

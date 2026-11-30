@@ -1,11 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { listAddresses } from "../api/addresses"
-import { addressQueryKeys } from "./query-keys"
 
-export function useAddresses(token: string) {
+export const addressQueryKeys = {
+  addresses: () => ["addresses"] as const,
+}
+
+export function useAddresses(enabled = true) {
   return useQuery({
-    queryKey: addressQueryKeys.addresses(token),
-    queryFn: () => listAddresses(token),
-    enabled: token.length > 0,
+    queryKey: addressQueryKeys.addresses(),
+    queryFn: listAddresses,
+    enabled,
   })
 }

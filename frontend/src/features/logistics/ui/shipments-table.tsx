@@ -1,21 +1,9 @@
-import { useTable } from "@tanstack/react-table"
-import { cn } from "cn"
 import { useTranslation } from "react-i18next"
+import { DataTable } from "@/shared/ui/data-table"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableEmptyState } from "@/shared/ui/table-empty-state"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table"
+import { TableCell, TableRow } from "@/shared/ui/table"
 import type { ShipmentSummary } from "../types"
-import {
-  shipmentTableFeatures,
-  useShipmentColumns,
-} from "./shipments-table-columns"
+import { useShipmentColumns } from "./shipments-table-columns"
 
 export function ShipmentsTable({
   shipments,
@@ -28,68 +16,21 @@ export function ShipmentsTable({
 }) {
   const { t } = useTranslation("logistics")
   const columns = useShipmentColumns()
-  const table = useTable({
-    features: shipmentTableFeatures,
-    columns,
-    data: shipments,
-    getRowId: (row) => row.shipment_no,
-  })
-  const rows = table.getRowModel().rows
-  const columnCount = table.getAllLeafColumns().length
 
   return (
-    <Table>
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead
-                key={header.id}
-                className={cn(
-                  "px-4",
-                  header.column.columnDef.meta?.headerClassName,
-                )}
-              >
-                {header.isPlaceholder ? null : (
-                  <table.FlexRender header={header} />
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        ))}
-      </TableHeader>
-      <TableBody>
-        {isPending ? (
-          <ShipmentsTableSkeleton />
-        ) : rows.length === 0 ? (
-          <TableEmptyState
-            colSpan={columnCount}
-            title={isEmpty ? t("merchant.empty.title") : undefined}
-            description={
-              isEmpty
-                ? t("merchant.empty.description")
-                : t("merchant.empty.filtered")
-            }
-          />
-        ) : (
-          rows.map((row) => (
-            <TableRow key={row.id}>
-              {row.getAllCells().map((cell) => (
-                <TableCell
-                  key={cell.id}
-                  className={cn(
-                    "px-4 py-3",
-                    cell.column.columnDef.meta?.cellClassName,
-                  )}
-                >
-                  <table.FlexRender cell={cell} />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))
-        )}
-      </TableBody>
-    </Table>
+    <DataTable
+      columns={columns}
+      data={shipments}
+      getRowId={(row) => row.shipment_no}
+      isPending={isPending}
+      skeleton={<ShipmentsTableSkeleton />}
+      emptyTitle={isEmpty ? t("merchant.empty.title") : undefined}
+      emptyDescription={
+        isEmpty
+          ? t("merchant.empty.description")
+          : t("merchant.empty.filtered")
+      }
+    />
   )
 }
 

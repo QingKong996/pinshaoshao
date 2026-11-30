@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"pinshaoshao/internal/database"
 )
 
 type OrderStatus string
@@ -62,28 +60,25 @@ type CloseResult struct {
 type OrderStore interface {
 	LockForCancel(
 		ctx context.Context,
-		db database.DBTX,
 		userID int,
 		orderID int,
 	) (*CancelTarget, error)
 	LockDueForCancel(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 		now time.Time,
 	) (*CancelTarget, error)
-	MarkCancelled(ctx context.Context, db database.DBTX, orderID int) error
+	MarkCancelled(ctx context.Context, orderID int) error
 	ListExpiredOrderIDs(ctx context.Context, now time.Time, limit int) ([]int, error)
 }
 
 type Reservation interface {
-	Release(ctx context.Context, db database.DBTX, items []ReservationItem) error
+	Release(ctx context.Context, items []ReservationItem) error
 }
 
 type PaymentCloser interface {
 	CloseForCancellation(
 		ctx context.Context,
-		db database.DBTX,
 		orderID int,
 		mode CloseMode,
 	) (*CloseResult, error)

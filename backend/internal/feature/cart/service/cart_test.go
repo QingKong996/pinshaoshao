@@ -13,11 +13,17 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func newTestCartService(t *testing.T) (*service.CartService, *mocks.MockCartRepository) {
 	t.Helper()
 
 	repository := mocks.NewMockCartRepository(gomock.NewController(t))
-	return service.NewCartService(repository), repository
+	return service.NewCartService(repository, noopTransactor{}), repository
 }
 
 func TestCartServiceList(t *testing.T) {

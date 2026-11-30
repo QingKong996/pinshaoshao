@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
+
+	"pinshaoshao/internal/worker"
 )
 
 const (
@@ -38,16 +39,12 @@ type WorkerRepository interface {
 }
 
 type Worker struct {
-	repository   WorkerRepository
-	handlers     map[string]Handler
-	pollInterval time.Duration
-	batchSize    int
-	lease        time.Duration
-	maxAttempts  int
-
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	repository  WorkerRepository
+	handlers    map[string]Handler
+	batchSize   int
+	lease       time.Duration
+	maxAttempts int
+	poller      *worker.Poller
 }
 
 func NewWorker(repository WorkerRepository, handlers map[string]Handler, config WorkerConfig) *Worker {
@@ -63,56 +60,31 @@ func NewWorker(repository WorkerRepository, handlers map[string]Handler, config 
 	if config.MaxAttempts <= 0 {
 		config.MaxAttempts = defaultMaxAttempts
 	}
-	return &Worker{
-		repository:   repository,
-		handlers:     handlers,
-		pollInterval: config.PollInterval,
-		batchSize:    config.BatchSize,
-		lease:        config.Lease,
-		maxAttempts:  config.MaxAttempts,
+	w := &Worker{
+		repository:  repository,
+		handlers:    handlers,
+		batchSize:   config.BatchSize,
+		lease:       config.Lease,
+		maxAttempts: config.MaxAttempts,
 	}
+	if repository != nil {
+		w.poller = worker.New(config.PollInterval, w.process)
+	}
+	return w
 }
 
 func (w *Worker) Start(parent context.Context) {
-	if w == nil || w.repository == nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	if w.cancel != nil {
-		return
-	}
-
-	ctx, cancel := context.WithCancel(parent)
-	w.cancel = cancel
-	w.done = make(chan struct{})
-	go func() {
-		defer close(w.done)
-		w.run(ctx)
-	}()
+	w.poller.Start(parent)
 }
 
 func (w *Worker) Stop() {
-	if w == nil || w.cancel == nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	w.once.Do(func() {
-		w.cancel()
-		<-w.done
-	})
-}
-
-func (w *Worker) run(ctx context.Context) {
-	w.process(ctx)
-
-	ticker := time.NewTicker(w.pollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.process(ctx)
-		}
-	}
+	w.poller.Stop()
 }
 
 func (w *Worker) process(ctx context.Context) {

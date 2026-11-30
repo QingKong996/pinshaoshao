@@ -1,5 +1,4 @@
-import { apiClient } from "@/shared/api/client"
-import { authorized } from "@/shared/api/authorized"
+import { merchantApiClient } from "@/shared/api/client"
 import type {
   MerchantOrderDetail,
   MerchantOrderListQuery,
@@ -7,35 +6,24 @@ import type {
   MerchantOrderReceiver,
 } from "../types"
 
-export async function listMerchantOrders(
-  token: string,
-  query: MerchantOrderListQuery,
-) {
-  const { data } = await apiClient.get<MerchantOrderListResult>(
+export async function listMerchantOrders(query: MerchantOrderListQuery) {
+  const { data } = await merchantApiClient.get<MerchantOrderListResult>(
     "/merchant/orders",
-    { ...authorized(token), params: query },
+    { params: query },
   )
   return data
 }
 
-export async function getMerchantOrder(
-  token: string,
-  subOrderID: number,
-) {
-  const { data } = await apiClient.get<MerchantOrderDetail>(
+export async function getMerchantOrder(subOrderID: number) {
+  const { data } = await merchantApiClient.get<MerchantOrderDetail>(
     `/merchant/orders/${subOrderID}`,
-    authorized(token),
   )
   return data
 }
 
-export async function getMerchantOrderReceiver(
-  token: string,
-  subOrderID: number,
-) {
-  const { data } = await apiClient.get<MerchantOrderReceiver>(
+export async function getMerchantOrderReceiver(subOrderID: number) {
+  const { data } = await merchantApiClient.get<MerchantOrderReceiver>(
     `/merchant/orders/${subOrderID}/receiver`,
-    authorized(token),
   )
   return data
 }

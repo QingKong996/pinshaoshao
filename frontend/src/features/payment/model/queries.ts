@@ -5,16 +5,15 @@ import { getOrderPayment } from "../api/payments"
 const REFUND_POLL_INTERVAL_MS = 5_000
 
 export const paymentQueryKeys = {
-  orderPayment: (token: string, orderID: number) =>
-    ["payment", "order", token, orderID] as const,
+  orderPayment: (orderID: number) => ["payment", "order", orderID] as const,
 }
 
-export function useOrderPayment(token: string, orderID: number) {
+export function useOrderPayment(orderID: number) {
   return useQuery({
-    queryKey: paymentQueryKeys.orderPayment(token, orderID),
+    queryKey: paymentQueryKeys.orderPayment(orderID),
     queryFn: async () => {
       try {
-        return await getOrderPayment(token, orderID)
+        return await getOrderPayment(orderID)
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
           return null
@@ -22,7 +21,7 @@ export function useOrderPayment(token: string, orderID: number) {
         throw error
       }
     },
-    enabled: token.length > 0 && Number.isInteger(orderID) && orderID > 0,
+    enabled: Number.isInteger(orderID) && orderID > 0,
     refetchInterval: (query) =>
       query.state.data?.refund?.status === "pending"
         ? REFUND_POLL_INTERVAL_MS

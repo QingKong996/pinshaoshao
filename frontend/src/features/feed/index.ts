@@ -5,6 +5,5 @@ export {
   describeProductError,
 } from "./model/errors"
 export { isSKUPurchasable } from "./model/product"
-export { feedQueryKeys } from "./model/query-keys"
-export { useProductDetail } from "./model/queries"
+export { feedQueryKeys, useProductDetail } from "./model/queries"
 export type { ProductDetail, ProductSKU } from "./types"

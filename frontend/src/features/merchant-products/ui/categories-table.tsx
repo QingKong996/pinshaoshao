@@ -1,41 +1,22 @@
 import { useMemo } from "react"
-import {
-  createColumnHelper,
-  tableFeatures,
-  useTable,
-} from "@tanstack/react-table"
-import { cn } from "cn"
 import { Pencil, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatDateTimeSeconds } from "@/shared/lib/format"
 import { Button } from "@/shared/ui/button"
-import { Skeleton } from "@/shared/ui/skeleton"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table"
+  DataTable,
+  createDataTableColumnHelper,
+} from "@/shared/ui/data-table"
+import { Skeleton } from "@/shared/ui/skeleton"
+import { TableCell, TableRow } from "@/shared/ui/table"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui/tooltip"
-import { TableEmptyState } from "@/shared/ui/table-empty-state"
 import type { ProductCategory } from "../types"
 
-const categoryFeatures = tableFeatures({
-  columnMeta: {} as {
-    cellClassName?: string
-    headerClassName?: string
-  },
-})
-const categoryColumnHelper = createColumnHelper<
-  typeof categoryFeatures,
-  ProductCategory
->()
+const categoryColumnHelper = createDataTableColumnHelper<ProductCategory>()
 
 export function CategoriesTable({
   categories,
@@ -130,68 +111,20 @@ export function CategoriesTable({
     [onDelete, onEdit, t],
   )
 
-  const table = useTable({
-    features: categoryFeatures,
-    columns,
-    data: categories,
-    getRowId: (row) => String(row.id),
-  })
-  const rows = table.getRowModel().rows
-  const columnCount = table.getAllLeafColumns().length
-
   return (
-    <Table>
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead
-                key={header.id}
-                className={cn(
-                  "px-4",
-                  header.column.columnDef.meta?.headerClassName,
-                )}
-              >
-                {header.isPlaceholder ? null : (
-                  <table.FlexRender header={header} />
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        ))}
-      </TableHeader>
-      <TableBody>
-        {isPending ? (
-          <CategoryTableSkeleton />
-        ) : rows.length === 0 ? (
-          <TableEmptyState
-            colSpan={columnCount}
-            title={isCatalogEmpty ? t("categories.empty.title") : undefined}
-            description={
-              isCatalogEmpty
-                ? t("categories.empty.description")
-                : t("categories.empty.filtered")
-            }
-          />
-        ) : (
-          rows.map((row) => (
-            <TableRow key={row.id}>
-              {row.getAllCells().map((cell) => (
-                <TableCell
-                  key={cell.id}
-                  className={cn(
-                    "px-4 py-3",
-                    cell.column.columnDef.meta?.cellClassName,
-                  )}
-                >
-                  <table.FlexRender cell={cell} />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))
-        )}
-      </TableBody>
-    </Table>
+    <DataTable
+      columns={columns}
+      data={categories}
+      getRowId={(row) => String(row.id)}
+      isPending={isPending}
+      skeleton={<CategoryTableSkeleton />}
+      emptyTitle={isCatalogEmpty ? t("categories.empty.title") : undefined}
+      emptyDescription={
+        isCatalogEmpty
+          ? t("categories.empty.description")
+          : t("categories.empty.filtered")
+      }
+    />
   )
 }
 

@@ -1,7 +1,9 @@
 import { useEffect } from "react"
 
-export function useDocumentTitle(title: string) {
+export function useDocumentTitle(title?: string) {
   useEffect(() => {
-    document.title = title
+    if (title !== undefined) {
+      document.title = title
+    }
   }, [title])
 }

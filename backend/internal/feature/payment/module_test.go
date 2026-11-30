@@ -40,7 +40,7 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 					GatewayPassword: "test-password",
 					OpsToken:        testCase.token,
 				},
-				outbox.NewWriter(),
+				outbox.NewWriter(nil),
 			)
 			if err != nil {
 				t.Fatalf("create payment module: %v", err)
@@ -98,7 +98,7 @@ func TestModuleRejectsWeakPaymentCredentials(t *testing.T) {
 					WebhookSecret: tt.secret,
 					OpsToken:      tt.token,
 				},
-				outbox.NewWriter(),
+				outbox.NewWriter(nil),
 			)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("error = %v, want %q", err, tt.wantErr)

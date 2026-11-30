@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pinshaoshao/internal/database"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	productmodel "pinshaoshao/internal/feature/product/model"
 	productrepository "pinshaoshao/internal/feature/product/repository"
 	shopmodel "pinshaoshao/internal/feature/shop/model"
 	shoprepository "pinshaoshao/internal/feature/shop/repository"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -118,10 +118,10 @@ func insertShopWithUsername(t *testing.T, ctx context.Context, username, email s
 		Email:        email,
 	}
 	repository := shoprepository.NewShopRepository(testPool)
-	if err := repository.CreateShop(ctx, testPool, shop); err != nil {
+	if err := repository.CreateShop(ctx, shop); err != nil {
 		t.Fatalf("create shop: %v", err)
 	}
-	if err := repository.CreateSession(ctx, testPool, shop, testTokenHash(shop.Username)); err != nil {
+	if err := repository.CreateSession(ctx, shop, testTokenHash(shop.Username)); err != nil {
 		t.Fatalf("create shop session: %v", err)
 	}
 	return shop
@@ -136,11 +136,11 @@ func createTestSKU(t *testing.T, ctx context.Context, skuRepository *productrepo
 		PriceCents: priceCents,
 		IsEnabled:  true,
 	}
-	if err := pgx.BeginFunc(ctx, testPool, func(tx pgx.Tx) error {
-		if err := skuRepository.CreateProductSKU(ctx, tx, sku); err != nil {
+	if err := database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := skuRepository.CreateProductSKU(ctx, sku); err != nil {
 			return err
 		}
-		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, tx, sku.ID)
+		return inventoryrepository.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, sku.ID)
 	}); err != nil {
 		t.Fatalf("create product sku: %v", err)
 	}

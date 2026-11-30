@@ -4,11 +4,11 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { HttpResponse, http } from "msw"
 import { describe, expect, it, vi } from "vitest"
 import {
+  dashboardQueryKeys,
   invalidateMerchantDashboard,
   useDashboard,
   useShopProfile,
 } from "@/features/merchant-dashboard/model/queries"
-import { dashboardQueryKeys } from "@/features/merchant-dashboard/model/query-keys"
 import { createTestQueryClient } from "@/test/render"
 import { server } from "@/test/server"
 
@@ -43,10 +43,10 @@ describe("merchant dashboard queries", () => {
       )
     }
 
-    const dashboard = renderHook(() => useDashboard("token"), {
+    const dashboard = renderHook(() => useDashboard(), {
       wrapper: Wrapper,
     })
-    const shop = renderHook(() => useShopProfile("token"), {
+    const shop = renderHook(() => useShopProfile(), {
       wrapper: Wrapper,
     })
 

@@ -35,19 +35,17 @@ import { useCreateAddress, useUpdateAddress } from "../model/mutations"
 import type { Address } from "../types"
 
 export function AddressFormDialog({
-  token,
   address,
   open,
   onOpenChange,
 }: {
-  token: string
   address: Address | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const { t } = useTranslation("address")
-  const createAddress = useCreateAddress(token)
-  const updateAddress = useUpdateAddress(token)
+  const createAddress = useCreateAddress()
+  const updateAddress = useUpdateAddress()
   const saveError = address ? updateAddress.error : createAddress.error
   const isMutating = createAddress.isPending || updateAddress.isPending
   const {

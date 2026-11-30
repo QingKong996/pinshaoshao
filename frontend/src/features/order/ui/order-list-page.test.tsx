@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
 import { describe, expect, it } from "vitest"
-import { orderQueryKeys } from "@/features/order/model/query-keys"
+import { orderQueryKeys } from "@/features/order/model/queries"
 import { renderWithProviders } from "@/test/render"
 import { server } from "@/test/server"
 import { orderList } from "@/test/commerce-fixtures"
@@ -24,7 +24,7 @@ describe("OrderListPage", () => {
       }),
     )
 
-    renderWithProviders(<OrderListPage token="buyer-token" />)
+    renderWithProviders(<OrderListPage />)
 
     expect(await screen.findByText("Order #12")).toBeVisible()
     expect(screen.getByText("CN¥39.98")).toBeVisible()
@@ -52,7 +52,7 @@ describe("OrderListPage", () => {
       ),
     )
 
-    renderWithProviders(<OrderListPage token="buyer-token" />)
+    renderWithProviders(<OrderListPage />)
 
     expect(await screen.findByText("No orders yet")).toBeVisible()
     expect(
@@ -87,7 +87,7 @@ describe("OrderListPage", () => {
       }),
     )
 
-    renderWithProviders(<OrderListPage token="buyer-token" />)
+    renderWithProviders(<OrderListPage />)
 
     expect(await screen.findByText("Order #12")).toBeVisible()
     await user.click(screen.getByRole("button", { name: "Next page" }))
@@ -112,7 +112,7 @@ describe("OrderListPage", () => {
       ),
     )
     const { queryClient } = renderWithProviders(
-      <OrderListPage token="buyer-token" />,
+      <OrderListPage />,
     )
 
     expect(await screen.findByText("Order #12")).toBeVisible()
@@ -120,7 +120,7 @@ describe("OrderListPage", () => {
 
     await act(async () => {
       await queryClient.invalidateQueries({
-        queryKey: orderQueryKeys.orderList("buyer-token", 1, 10),
+        queryKey: orderQueryKeys.orderList(1, 10),
       })
     })
 

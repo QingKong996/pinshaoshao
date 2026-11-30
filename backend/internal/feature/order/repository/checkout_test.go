@@ -28,7 +28,7 @@ func TestOrderRepositoryClaimsCheckoutIdempotently(t *testing.T) {
 		ShippingAddress: "Shanghai",
 	}
 
-	first, err := repository.ClaimCheckout(ctx, testPool, user.ID, claim)
+	first, err := repository.ClaimCheckout(ctx, user.ID, claim)
 	if err != nil {
 		t.Fatalf("claim checkout: %v", err)
 	}
@@ -36,7 +36,7 @@ func TestOrderRepositoryClaimsCheckoutIdempotently(t *testing.T) {
 		t.Fatalf("first claim = %+v", first)
 	}
 
-	replayed, err := repository.ClaimCheckout(ctx, testPool, user.ID, claim)
+	replayed, err := repository.ClaimCheckout(ctx, user.ID, claim)
 	if err != nil {
 		t.Fatalf("replay checkout: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestOrderRepositoryClaimsCheckoutIdempotently(t *testing.T) {
 	}
 
 	claim.RequestHash = testRequestHash("b")
-	conflicting, err := repository.ClaimCheckout(ctx, testPool, user.ID, claim)
+	conflicting, err := repository.ClaimCheckout(ctx, user.ID, claim)
 	if err != nil {
 		t.Fatalf("claim conflicting checkout: %v", err)
 	}
@@ -138,7 +138,6 @@ func TestProductRepositoryLocksCatalogSKUs(t *testing.T) {
 
 	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(
 		ctx,
-		testPool,
 		[]int64{int64(available.ID), int64(unavailable.ID), 999999},
 	)
 	if err != nil {

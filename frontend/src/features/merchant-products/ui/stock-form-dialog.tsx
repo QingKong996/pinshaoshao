@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/shared/ui/field"
 import { Input } from "@/shared/ui/input"
+import { formatSpecs } from "@/shared/lib/format"
 import type { CatalogChanged, InventoryItem } from "../types"
 import { useUpdateInventoryStock } from "../model/mutations"
 import {
@@ -18,25 +19,19 @@ import {
   translateValidationMessage,
   type FormValues,
 } from "../model/stock-form"
-import { formatSpecs } from "./format-specs"
 import { FormDialog } from "./form-dialog"
 
 export function StockFormDialog({
-  token,
   onCatalogChanged,
   item,
   onClose,
 }: {
-  token: string
   onCatalogChanged: CatalogChanged
   item: InventoryItem | null
   onClose: () => void
 }) {
   const { t } = useTranslation("console")
-  const updateStockMutation = useUpdateInventoryStock(
-    token,
-    onCatalogChanged,
-  )
+  const updateStockMutation = useUpdateInventoryStock(onCatalogChanged)
   const {
     register,
     handleSubmit,

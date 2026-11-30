@@ -68,7 +68,7 @@ LEFT JOIN inventory_items ii ON ii.sku_id = ps.id
 WHERE ps.id = $1`
 
 	var sku model.CatalogSKU
-	err := r.pool.QueryRow(ctx, query, skuID).Scan(
+	err := database.Conn(ctx, r.pool).QueryRow(ctx, query, skuID).Scan(
 		&sku.SKUID,
 		&sku.ProductID,
 		&sku.ProductName,
@@ -113,7 +113,7 @@ LEFT JOIN shops s ON s.id = p.shop_id
 LEFT JOIN product_skus ps ON ps.id = u.sku_id
 LEFT JOIN inventory_items ii ON ii.sku_id = u.sku_id`
 
-	cartItem, err := scanCartItem(r.pool.QueryRow(
+	cartItem, err := scanCartItem(database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		query,
 		userID,
@@ -175,10 +175,10 @@ func (r *CartRepository) DeleteItem(ctx context.Context, userID int, itemID int)
 
 func (r *CartRepository) ConsumeSelected(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	selections []checkoutport.Selection,
 ) ([]checkoutport.Item, error) {
+	db := database.Conn(ctx, r.pool)
 	itemIDs := make([]int64, 0, len(selections))
 	quantities := make(map[int]int, len(selections))
 	for _, selection := range selections {

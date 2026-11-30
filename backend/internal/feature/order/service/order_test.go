@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/cart/checkoutport"
 	inventoryapperr "pinshaoshao/internal/feature/inventory/apperr"
 	inventorymodel "pinshaoshao/internal/feature/inventory/model"
@@ -57,21 +56,17 @@ func newTestServiceWithCheckout(
 
 type noopTransactor struct{}
 
-func (noopTransactor) WithinTx(
-	ctx context.Context,
-	fn func(context.Context, database.DBTX) error,
-) error {
-	return fn(ctx, nil)
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
 }
 
 type fakeCheckout struct {
-	consume func(context.Context, database.DBTX, int, []checkoutport.Selection) ([]checkoutport.Item, error)
+	consume func(context.Context, int, []checkoutport.Selection) ([]checkoutport.Item, error)
 	calls   int
 }
 
 func (f *fakeCheckout) ConsumeSelected(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	selections []checkoutport.Selection,
 ) ([]checkoutport.Item, error) {
@@ -79,7 +74,7 @@ func (f *fakeCheckout) ConsumeSelected(
 	if f.consume == nil {
 		return nil, nil
 	}
-	return f.consume(ctx, db, userID, selections)
+	return f.consume(ctx, userID, selections)
 }
 
 type fakeCatalog struct {
@@ -89,7 +84,6 @@ type fakeCatalog struct {
 
 func (f *fakeCatalog) LockSKUs(
 	_ context.Context,
-	_ database.DBTX,
 	skuIDs []int64,
 ) (map[int]catalogport.SKU, error) {
 	f.locks = append(f.locks, skuIDs)
@@ -105,7 +99,6 @@ type fakeReservation struct {
 
 func (f *fakeReservation) Freeze(
 	_ context.Context,
-	_ database.DBTX,
 	items []inventorymodel.ReservationItem,
 ) error {
 	f.frozen = append(f.frozen, items)
@@ -114,7 +107,6 @@ func (f *fakeReservation) Freeze(
 
 func (f *fakeReservation) Release(
 	context.Context,
-	database.DBTX,
 	[]inventorymodel.ReservationItem,
 ) error {
 	return nil
@@ -122,7 +114,6 @@ func (f *fakeReservation) Release(
 
 func (f *fakeReservation) Commit(
 	_ context.Context,
-	_ database.DBTX,
 	items []inventorymodel.ReservationItem,
 ) error {
 	f.committed = append(f.committed, items)
@@ -136,7 +127,6 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 
 	checkout.consume = func(
 		_ context.Context,
-		_ database.DBTX,
 		userID int,
 		selections []checkoutport.Selection,
 	) ([]checkoutport.Item, error) {
@@ -149,14 +139,8 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 			t.Fatalf("selections = %+v, want sorted cart item IDs", selections)
 		}
 		return []checkoutport.Item{
-			{
-				SKUID:    5,
-				Quantity: 2,
-			},
-			{
-				SKUID:    6,
-				Quantity: 1,
-			},
+			{SKUID: 5, Quantity: 2},
+			{SKUID: 6, Quantity: 1},
 		}, nil
 	}
 	catalog.skus = map[int]catalogport.SKU{
@@ -186,13 +170,8 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 	}
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			claim model.CheckoutClaim,
-		) (model.CheckoutClaimResult, error) {
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 			if claim.CheckoutKey != testCheckoutKey {
 				t.Fatalf("checkout key = %q, want %q", claim.CheckoutKey, testCheckoutKey)
 			}
@@ -211,13 +190,8 @@ func TestOrderServiceCreateFromCart(t *testing.T) {
 			}, nil
 		})
 	repository.EXPECT().
-		SaveCheckout(ctx, nil, 42, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			draft model.CheckoutDraft,
-		) error {
+		SaveCheckout(ctx, 42, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, draft model.CheckoutDraft) error {
 			if draft.Status != model.OrderStatusPendingPayment ||
 				draft.TotalAmountCents != 6997 ||
 				len(draft.SubOrders) != 1 ||
@@ -263,13 +237,8 @@ func TestOrderServiceCreateIsIdempotentByCheckoutKey(t *testing.T) {
 	order := &model.Order{ID: 42}
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			claim model.CheckoutClaim,
-		) (model.CheckoutClaimResult, error) {
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 			return model.CheckoutClaimResult{
 				OrderID:     42,
 				RequestHash: claim.RequestHash,
@@ -297,7 +266,7 @@ func TestOrderServiceCreateRejectsCheckoutConflict(t *testing.T) {
 	orderService, repository, _, _, _ := newTestServiceWithCheckout(t)
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
+		ClaimCheckout(ctx, 7, gomock.Any()).
 		Return(model.CheckoutClaimResult{
 			OrderID:     42,
 			RequestHash: "different-request",
@@ -384,13 +353,8 @@ func TestOrderServiceCreateDirect(t *testing.T) {
 	}
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			claim model.CheckoutClaim,
-		) (model.CheckoutClaimResult, error) {
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 			return model.CheckoutClaimResult{
 				OrderID:     42,
 				RequestHash: claim.RequestHash,
@@ -398,13 +362,8 @@ func TestOrderServiceCreateDirect(t *testing.T) {
 			}, nil
 		})
 	repository.EXPECT().
-		SaveCheckout(ctx, nil, 42, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			draft model.CheckoutDraft,
-		) error {
+		SaveCheckout(ctx, 42, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, draft model.CheckoutDraft) error {
 			if draft.TotalAmountCents != 3998 ||
 				len(draft.SubOrders) != 1 ||
 				draft.SubOrders[0].Items[0].Quantity != 2 {
@@ -440,7 +399,6 @@ func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
 	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	checkout.consume = func(
 		context.Context,
-		database.DBTX,
 		int,
 		[]checkoutport.Selection,
 	) ([]checkoutport.Item, error) {
@@ -449,13 +407,8 @@ func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
 	catalog.skus = map[int]catalogport.SKU{5: {SKUID: 5, Status: "off_shelf"}}
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			claim model.CheckoutClaim,
-		) (model.CheckoutClaimResult, error) {
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 			return model.CheckoutClaimResult{
 				OrderID:     42,
 				RequestHash: claim.RequestHash,
@@ -482,7 +435,6 @@ func TestOrderServiceCreateMapsInsufficientStock(t *testing.T) {
 	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
 	checkout.consume = func(
 		context.Context,
-		database.DBTX,
 		int,
 		[]checkoutport.Selection,
 	) ([]checkoutport.Item, error) {
@@ -494,13 +446,8 @@ func TestOrderServiceCreateMapsInsufficientStock(t *testing.T) {
 	reservation.freezeErr = inventoryapperr.ErrInsufficientStock
 
 	repository.EXPECT().
-		ClaimCheckout(ctx, nil, 7, gomock.Any()).
-		DoAndReturn(func(
-			_ context.Context,
-			_ database.DBTX,
-			_ int,
-			claim model.CheckoutClaim,
-		) (model.CheckoutClaimResult, error) {
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 			return model.CheckoutClaimResult{
 				OrderID:     42,
 				RequestHash: claim.RequestHash,
@@ -601,16 +548,16 @@ func TestOrderServiceSettlePayment(t *testing.T) {
 	t.Run("marks a pending order paid", func(t *testing.T) {
 		orderService, repository := newTestService(t)
 		repository.EXPECT().
-			LockSettlementTarget(ctx, nil, 8).
+			LockSettlementTarget(ctx, 8).
 			Return(&model.PaymentTarget{
 				OrderID:   8,
 				Status:    model.OrderStatusPendingPayment,
 				CreatedAt: paidAt.Add(-time.Minute),
 			}, nil)
-		repository.EXPECT().MarkPaid(ctx, nil, 8, paidAt).Return(nil)
-		repository.EXPECT().MarkSubOrdersAwaitingShipment(ctx, nil, 8).Return(nil)
+		repository.EXPECT().MarkPaid(ctx, 8, paidAt).Return(nil)
+		repository.EXPECT().MarkSubOrdersAwaitingShipment(ctx, 8).Return(nil)
 
-		status, err := orderService.SettlePayment(ctx, nil, 8, paidAt)
+		status, err := orderService.SettlePayment(ctx, 8, paidAt)
 		if err != nil {
 			t.Fatalf("settle payment: %v", err)
 		}
@@ -622,14 +569,14 @@ func TestOrderServiceSettlePayment(t *testing.T) {
 	t.Run("rejects an expired order", func(t *testing.T) {
 		orderService, repository := newTestService(t)
 		repository.EXPECT().
-			LockSettlementTarget(ctx, nil, 8).
+			LockSettlementTarget(ctx, 8).
 			Return(&model.PaymentTarget{
 				OrderID:   8,
 				Status:    model.OrderStatusPendingPayment,
 				CreatedAt: paidAt.Add(-model.PendingPaymentTTL - time.Second),
 			}, nil)
 
-		_, err := orderService.SettlePayment(ctx, nil, 8, paidAt)
+		_, err := orderService.SettlePayment(ctx, 8, paidAt)
 		var expired *paymentport.OrderExpiredError
 		if !errors.As(err, &expired) || expired.OrderID != 8 {
 			t.Fatalf("error = %v, want expired order 8", err)
@@ -639,10 +586,10 @@ func TestOrderServiceSettlePayment(t *testing.T) {
 	t.Run("is idempotent for a paid order", func(t *testing.T) {
 		orderService, repository := newTestService(t)
 		repository.EXPECT().
-			LockSettlementTarget(ctx, nil, 8).
+			LockSettlementTarget(ctx, 8).
 			Return(&model.PaymentTarget{OrderID: 8, Status: model.OrderStatusPaid}, nil)
 
-		status, err := orderService.SettlePayment(ctx, nil, 8, paidAt)
+		status, err := orderService.SettlePayment(ctx, 8, paidAt)
 		if err != nil {
 			t.Fatalf("settle payment: %v", err)
 		}
@@ -666,16 +613,16 @@ func TestOrderServiceShipSubOrder(t *testing.T) {
 		},
 	}
 
-	repository.EXPECT().LoadShippingTarget(ctx, nil, 4, 12, false).Return(target, nil)
-	repository.EXPECT().LockOrder(ctx, nil, 8).Return(nil)
-	repository.EXPECT().LoadShippingTarget(ctx, nil, 4, 12, true).Return(target, nil)
-	repository.EXPECT().MarkSubOrderShipped(ctx, nil, 12, shippedAt).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 4, 12, false).Return(target, nil)
+	repository.EXPECT().LockOrder(ctx, 8).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 4, 12, true).Return(target, nil)
+	repository.EXPECT().MarkSubOrderShipped(ctx, 12, shippedAt).Return(nil)
 	repository.EXPECT().
-		LoadSubOrderStatusCounts(ctx, nil, 8).
+		LoadSubOrderStatusCounts(ctx, 8).
 		Return(model.SubOrderStatusCounts{Total: 1, Shipped: 1}, nil)
-	repository.EXPECT().SetOrderStatus(ctx, nil, 8, model.OrderStatusShipped).Return(nil)
+	repository.EXPECT().SetOrderStatus(ctx, 8, model.OrderStatusShipped).Return(nil)
 
-	got, transitioned, err := orderService.ShipSubOrder(ctx, nil, 4, 12, shippedAt)
+	got, transitioned, err := orderService.ShipSubOrder(ctx, 4, 12, shippedAt)
 	if err != nil {
 		t.Fatalf("ship sub-order: %v", err)
 	}
@@ -699,16 +646,16 @@ func TestOrderServiceCompleteSubOrder(t *testing.T) {
 		Status:     model.SubOrderStatusShipped,
 	}
 
-	repository.EXPECT().LoadShippingTarget(ctx, nil, 0, 12, false).Return(target, nil)
-	repository.EXPECT().LockOrder(ctx, nil, 8).Return(nil)
-	repository.EXPECT().LoadShippingTarget(ctx, nil, 0, 12, true).Return(target, nil)
-	repository.EXPECT().MarkSubOrderCompleted(ctx, nil, 12, deliveredAt).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 0, 12, false).Return(target, nil)
+	repository.EXPECT().LockOrder(ctx, 8).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 0, 12, true).Return(target, nil)
+	repository.EXPECT().MarkSubOrderCompleted(ctx, 12, deliveredAt).Return(nil)
 	repository.EXPECT().
-		LoadSubOrderStatusCounts(ctx, nil, 8).
+		LoadSubOrderStatusCounts(ctx, 8).
 		Return(model.SubOrderStatusCounts{Total: 1, Completed: 1}, nil)
-	repository.EXPECT().SetOrderStatus(ctx, nil, 8, model.OrderStatusCompleted).Return(nil)
+	repository.EXPECT().SetOrderStatus(ctx, 8, model.OrderStatusCompleted).Return(nil)
 
-	if err := orderService.CompleteSubOrder(ctx, nil, 12, deliveredAt); err != nil {
+	if err := orderService.CompleteSubOrder(ctx, 12, deliveredAt); err != nil {
 		t.Fatalf("complete sub-order: %v", err)
 	}
 }

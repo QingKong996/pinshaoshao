@@ -4,10 +4,11 @@ import { useInView } from "react-intersection-observer"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { Badge } from "@/shared/ui/badge"
-import { Button, buttonVariants } from "@/shared/ui/button"
+import { Button } from "@/shared/ui/button"
 import { Card } from "@/shared/ui/card"
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
+import { SignedOutState } from "@/shared/ui/signed-out-state"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { formatPriceCents, formatPriceRange } from "@/shared/lib/format"
 import { describeFeedError } from "../model/errors"
@@ -22,9 +23,9 @@ const IMAGE_ASPECT_CLASSES = [
   "aspect-[3/4]",
 ] as const
 
-export function FeedPage({ token }: { token: string }) {
+export function FeedPage() {
   const { t } = useTranslation("feed")
-  const feedQuery = useFeed(token)
+  const feedQuery = useFeed()
   const items = feedQuery.data?.pages.flatMap((page) => page.items) ?? []
   const total = feedQuery.data?.pages[0]?.total ?? 0
   const {
@@ -133,22 +134,12 @@ export function FeedSignedOut() {
   const { t } = useTranslation("feed")
 
   return (
-    <Card className="items-center gap-4 px-6 py-20 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-        <Sparkles className="size-6 text-muted-foreground" aria-hidden />
-      </div>
-      <div className="space-y-1">
-        <h1 className="font-heading text-2xl font-semibold text-balance">
-          {t("signedOut.title")}
-        </h1>
-        <p className="max-w-md text-muted-foreground">
-          {t("signedOut.description")}
-        </p>
-      </div>
-      <Link to="/signin" className={buttonVariants()}>
-        {t("signedOut.action")}
-      </Link>
-    </Card>
+    <SignedOutState
+      icon={Sparkles}
+      title={t("signedOut.title")}
+      description={t("signedOut.description")}
+      actionLabel={t("signedOut.action")}
+    />
   )
 }
 

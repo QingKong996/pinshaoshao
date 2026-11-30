@@ -11,7 +11,6 @@ package mocks
 
 import (
 	context "context"
-	database "pinshaoshao/internal/database"
 	model "pinshaoshao/internal/feature/order/model"
 	reflect "reflect"
 	time "time"
@@ -44,18 +43,18 @@ func (m *MockOrderRepository) EXPECT() *MockOrderRepositoryMockRecorder {
 }
 
 // ClaimCheckout mocks base method.
-func (m *MockOrderRepository) ClaimCheckout(ctx context.Context, db database.DBTX, userID int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
+func (m *MockOrderRepository) ClaimCheckout(ctx context.Context, userID int, claim model.CheckoutClaim) (model.CheckoutClaimResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ClaimCheckout", ctx, db, userID, claim)
+	ret := m.ctrl.Call(m, "ClaimCheckout", ctx, userID, claim)
 	ret0, _ := ret[0].(model.CheckoutClaimResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ClaimCheckout indicates an expected call of ClaimCheckout.
-func (mr *MockOrderRepositoryMockRecorder) ClaimCheckout(ctx, db, userID, claim any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) ClaimCheckout(ctx, userID, claim any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimCheckout", reflect.TypeOf((*MockOrderRepository)(nil).ClaimCheckout), ctx, db, userID, claim)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimCheckout", reflect.TypeOf((*MockOrderRepository)(nil).ClaimCheckout), ctx, userID, claim)
 }
 
 // Get mocks base method.
@@ -149,197 +148,159 @@ func (mr *MockOrderRepositoryMockRecorder) ListMerchant(ctx, shopID, filter any)
 }
 
 // LoadShippingTarget mocks base method.
-func (m *MockOrderRepository) LoadShippingTarget(ctx context.Context, db database.DBTX, shopID, subOrderID int, forUpdate bool) (*model.ShipmentTarget, error) {
+func (m *MockOrderRepository) LoadShippingTarget(ctx context.Context, shopID, subOrderID int, forUpdate bool) (*model.ShipmentTarget, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LoadShippingTarget", ctx, db, shopID, subOrderID, forUpdate)
+	ret := m.ctrl.Call(m, "LoadShippingTarget", ctx, shopID, subOrderID, forUpdate)
 	ret0, _ := ret[0].(*model.ShipmentTarget)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // LoadShippingTarget indicates an expected call of LoadShippingTarget.
-func (mr *MockOrderRepositoryMockRecorder) LoadShippingTarget(ctx, db, shopID, subOrderID, forUpdate any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) LoadShippingTarget(ctx, shopID, subOrderID, forUpdate any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadShippingTarget", reflect.TypeOf((*MockOrderRepository)(nil).LoadShippingTarget), ctx, db, shopID, subOrderID, forUpdate)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadShippingTarget", reflect.TypeOf((*MockOrderRepository)(nil).LoadShippingTarget), ctx, shopID, subOrderID, forUpdate)
 }
 
 // LoadSubOrderStatusCounts mocks base method.
-func (m *MockOrderRepository) LoadSubOrderStatusCounts(ctx context.Context, db database.DBTX, orderID int) (model.SubOrderStatusCounts, error) {
+func (m *MockOrderRepository) LoadSubOrderStatusCounts(ctx context.Context, orderID int) (model.SubOrderStatusCounts, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LoadSubOrderStatusCounts", ctx, db, orderID)
+	ret := m.ctrl.Call(m, "LoadSubOrderStatusCounts", ctx, orderID)
 	ret0, _ := ret[0].(model.SubOrderStatusCounts)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // LoadSubOrderStatusCounts indicates an expected call of LoadSubOrderStatusCounts.
-func (mr *MockOrderRepositoryMockRecorder) LoadSubOrderStatusCounts(ctx, db, orderID any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) LoadSubOrderStatusCounts(ctx, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadSubOrderStatusCounts", reflect.TypeOf((*MockOrderRepository)(nil).LoadSubOrderStatusCounts), ctx, db, orderID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LoadSubOrderStatusCounts", reflect.TypeOf((*MockOrderRepository)(nil).LoadSubOrderStatusCounts), ctx, orderID)
 }
 
 // LockOrder mocks base method.
-func (m *MockOrderRepository) LockOrder(ctx context.Context, db database.DBTX, orderID int) error {
+func (m *MockOrderRepository) LockOrder(ctx context.Context, orderID int) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockOrder", ctx, db, orderID)
+	ret := m.ctrl.Call(m, "LockOrder", ctx, orderID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // LockOrder indicates an expected call of LockOrder.
-func (mr *MockOrderRepositoryMockRecorder) LockOrder(ctx, db, orderID any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) LockOrder(ctx, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockOrder", reflect.TypeOf((*MockOrderRepository)(nil).LockOrder), ctx, db, orderID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockOrder", reflect.TypeOf((*MockOrderRepository)(nil).LockOrder), ctx, orderID)
 }
 
 // LockPaymentTarget mocks base method.
-func (m *MockOrderRepository) LockPaymentTarget(ctx context.Context, db database.DBTX, userID, orderID int) (*model.PaymentTarget, error) {
+func (m *MockOrderRepository) LockPaymentTarget(ctx context.Context, userID, orderID int) (*model.PaymentTarget, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockPaymentTarget", ctx, db, userID, orderID)
+	ret := m.ctrl.Call(m, "LockPaymentTarget", ctx, userID, orderID)
 	ret0, _ := ret[0].(*model.PaymentTarget)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // LockPaymentTarget indicates an expected call of LockPaymentTarget.
-func (mr *MockOrderRepositoryMockRecorder) LockPaymentTarget(ctx, db, userID, orderID any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) LockPaymentTarget(ctx, userID, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockPaymentTarget", reflect.TypeOf((*MockOrderRepository)(nil).LockPaymentTarget), ctx, db, userID, orderID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockPaymentTarget", reflect.TypeOf((*MockOrderRepository)(nil).LockPaymentTarget), ctx, userID, orderID)
 }
 
 // LockSettlementTarget mocks base method.
-func (m *MockOrderRepository) LockSettlementTarget(ctx context.Context, db database.DBTX, orderID int) (*model.PaymentTarget, error) {
+func (m *MockOrderRepository) LockSettlementTarget(ctx context.Context, orderID int) (*model.PaymentTarget, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockSettlementTarget", ctx, db, orderID)
+	ret := m.ctrl.Call(m, "LockSettlementTarget", ctx, orderID)
 	ret0, _ := ret[0].(*model.PaymentTarget)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // LockSettlementTarget indicates an expected call of LockSettlementTarget.
-func (mr *MockOrderRepositoryMockRecorder) LockSettlementTarget(ctx, db, orderID any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) LockSettlementTarget(ctx, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockSettlementTarget", reflect.TypeOf((*MockOrderRepository)(nil).LockSettlementTarget), ctx, db, orderID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockSettlementTarget", reflect.TypeOf((*MockOrderRepository)(nil).LockSettlementTarget), ctx, orderID)
 }
 
 // MarkPaid mocks base method.
-func (m *MockOrderRepository) MarkPaid(ctx context.Context, db database.DBTX, orderID int, paidAt time.Time) error {
+func (m *MockOrderRepository) MarkPaid(ctx context.Context, orderID int, paidAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "MarkPaid", ctx, db, orderID, paidAt)
+	ret := m.ctrl.Call(m, "MarkPaid", ctx, orderID, paidAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // MarkPaid indicates an expected call of MarkPaid.
-func (mr *MockOrderRepositoryMockRecorder) MarkPaid(ctx, db, orderID, paidAt any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) MarkPaid(ctx, orderID, paidAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkPaid", reflect.TypeOf((*MockOrderRepository)(nil).MarkPaid), ctx, db, orderID, paidAt)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkPaid", reflect.TypeOf((*MockOrderRepository)(nil).MarkPaid), ctx, orderID, paidAt)
 }
 
 // MarkSubOrderCompleted mocks base method.
-func (m *MockOrderRepository) MarkSubOrderCompleted(ctx context.Context, db database.DBTX, subOrderID int, deliveredAt time.Time) error {
+func (m *MockOrderRepository) MarkSubOrderCompleted(ctx context.Context, subOrderID int, deliveredAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "MarkSubOrderCompleted", ctx, db, subOrderID, deliveredAt)
+	ret := m.ctrl.Call(m, "MarkSubOrderCompleted", ctx, subOrderID, deliveredAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // MarkSubOrderCompleted indicates an expected call of MarkSubOrderCompleted.
-func (mr *MockOrderRepositoryMockRecorder) MarkSubOrderCompleted(ctx, db, subOrderID, deliveredAt any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) MarkSubOrderCompleted(ctx, subOrderID, deliveredAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrderCompleted", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrderCompleted), ctx, db, subOrderID, deliveredAt)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrderCompleted", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrderCompleted), ctx, subOrderID, deliveredAt)
 }
 
 // MarkSubOrderShipped mocks base method.
-func (m *MockOrderRepository) MarkSubOrderShipped(ctx context.Context, db database.DBTX, subOrderID int, shippedAt time.Time) error {
+func (m *MockOrderRepository) MarkSubOrderShipped(ctx context.Context, subOrderID int, shippedAt time.Time) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "MarkSubOrderShipped", ctx, db, subOrderID, shippedAt)
+	ret := m.ctrl.Call(m, "MarkSubOrderShipped", ctx, subOrderID, shippedAt)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // MarkSubOrderShipped indicates an expected call of MarkSubOrderShipped.
-func (mr *MockOrderRepositoryMockRecorder) MarkSubOrderShipped(ctx, db, subOrderID, shippedAt any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) MarkSubOrderShipped(ctx, subOrderID, shippedAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrderShipped", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrderShipped), ctx, db, subOrderID, shippedAt)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrderShipped", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrderShipped), ctx, subOrderID, shippedAt)
 }
 
 // MarkSubOrdersAwaitingShipment mocks base method.
-func (m *MockOrderRepository) MarkSubOrdersAwaitingShipment(ctx context.Context, db database.DBTX, orderID int) error {
+func (m *MockOrderRepository) MarkSubOrdersAwaitingShipment(ctx context.Context, orderID int) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "MarkSubOrdersAwaitingShipment", ctx, db, orderID)
+	ret := m.ctrl.Call(m, "MarkSubOrdersAwaitingShipment", ctx, orderID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // MarkSubOrdersAwaitingShipment indicates an expected call of MarkSubOrdersAwaitingShipment.
-func (mr *MockOrderRepositoryMockRecorder) MarkSubOrdersAwaitingShipment(ctx, db, orderID any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) MarkSubOrdersAwaitingShipment(ctx, orderID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrdersAwaitingShipment", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrdersAwaitingShipment), ctx, db, orderID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkSubOrdersAwaitingShipment", reflect.TypeOf((*MockOrderRepository)(nil).MarkSubOrdersAwaitingShipment), ctx, orderID)
 }
 
 // SaveCheckout mocks base method.
-func (m *MockOrderRepository) SaveCheckout(ctx context.Context, db database.DBTX, orderID int, draft model.CheckoutDraft) error {
+func (m *MockOrderRepository) SaveCheckout(ctx context.Context, orderID int, draft model.CheckoutDraft) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SaveCheckout", ctx, db, orderID, draft)
+	ret := m.ctrl.Call(m, "SaveCheckout", ctx, orderID, draft)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SaveCheckout indicates an expected call of SaveCheckout.
-func (mr *MockOrderRepositoryMockRecorder) SaveCheckout(ctx, db, orderID, draft any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) SaveCheckout(ctx, orderID, draft any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveCheckout", reflect.TypeOf((*MockOrderRepository)(nil).SaveCheckout), ctx, db, orderID, draft)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveCheckout", reflect.TypeOf((*MockOrderRepository)(nil).SaveCheckout), ctx, orderID, draft)
 }
 
 // SetOrderStatus mocks base method.
-func (m *MockOrderRepository) SetOrderStatus(ctx context.Context, db database.DBTX, orderID int, status model.OrderStatus) error {
+func (m *MockOrderRepository) SetOrderStatus(ctx context.Context, orderID int, status model.OrderStatus) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetOrderStatus", ctx, db, orderID, status)
+	ret := m.ctrl.Call(m, "SetOrderStatus", ctx, orderID, status)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SetOrderStatus indicates an expected call of SetOrderStatus.
-func (mr *MockOrderRepositoryMockRecorder) SetOrderStatus(ctx, db, orderID, status any) *gomock.Call {
+func (mr *MockOrderRepositoryMockRecorder) SetOrderStatus(ctx, orderID, status any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetOrderStatus", reflect.TypeOf((*MockOrderRepository)(nil).SetOrderStatus), ctx, db, orderID, status)
-}
-
-// MockTransactor is a mock of Transactor interface.
-type MockTransactor struct {
-	ctrl     *gomock.Controller
-	recorder *MockTransactorMockRecorder
-	isgomock struct{}
-}
-
-// MockTransactorMockRecorder is the mock recorder for MockTransactor.
-type MockTransactorMockRecorder struct {
-	mock *MockTransactor
-}
-
-// NewMockTransactor creates a new mock instance.
-func NewMockTransactor(ctrl *gomock.Controller) *MockTransactor {
-	mock := &MockTransactor{ctrl: ctrl}
-	mock.recorder = &MockTransactorMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockTransactor) EXPECT() *MockTransactorMockRecorder {
-	return m.recorder
-}
-
-// WithinTx mocks base method.
-func (m *MockTransactor) WithinTx(ctx context.Context, fn func(context.Context, database.DBTX) error) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "WithinTx", ctx, fn)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// WithinTx indicates an expected call of WithinTx.
-func (mr *MockTransactorMockRecorder) WithinTx(ctx, fn any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithinTx", reflect.TypeOf((*MockTransactor)(nil).WithinTx), ctx, fn)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetOrderStatus", reflect.TypeOf((*MockOrderRepository)(nil).SetOrderStatus), ctx, orderID, status)
 }

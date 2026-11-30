@@ -15,11 +15,10 @@ import {
   useUpdateProductCategory,
   useUpdateProductSKU,
 } from "@/features/merchant-products/model/mutations"
-import { productQueryKeys } from "@/features/merchant-products/model/query-keys"
+import { productQueryKeys } from "@/features/merchant-products/model/queries"
 import { createTestQueryClient } from "@/test/render"
 import { server } from "@/test/server"
 
-const authToken = ["merchant", "token"].join("-")
 const productInput = {
   name: "Cotton T-shirt",
   description: "Soft cotton",
@@ -59,15 +58,15 @@ describe("merchant product mutations", () => {
     )
     const { Wrapper, invalidateQueries, onCatalogChanged } = setup()
     const create = renderHook(
-      () => useCreateProduct(authToken, onCatalogChanged),
+      () => useCreateProduct(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const update = renderHook(
-      () => useUpdateProduct(authToken, onCatalogChanged),
+      () => useUpdateProduct(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const remove = renderHook(
-      () => useDeleteProduct(authToken, onCatalogChanged),
+      () => useDeleteProduct(onCatalogChanged),
       { wrapper: Wrapper },
     )
 
@@ -102,15 +101,15 @@ describe("merchant product mutations", () => {
     )
     const { Wrapper, invalidateQueries, onCatalogChanged } = setup()
     const create = renderHook(
-      () => useCreateProductSKU(authToken, onCatalogChanged),
+      () => useCreateProductSKU(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const update = renderHook(
-      () => useUpdateProductSKU(authToken, onCatalogChanged),
+      () => useUpdateProductSKU(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const remove = renderHook(
-      () => useDeleteProductSKU(authToken, onCatalogChanged),
+      () => useDeleteProductSKU(onCatalogChanged),
       { wrapper: Wrapper },
     )
 
@@ -152,15 +151,15 @@ describe("merchant product mutations", () => {
     )
     const { Wrapper, invalidateQueries, onCatalogChanged } = setup()
     const create = renderHook(
-      () => useCreateProductCategory(authToken, onCatalogChanged),
+      () => useCreateProductCategory(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const update = renderHook(
-      () => useUpdateProductCategory(authToken, onCatalogChanged),
+      () => useUpdateProductCategory(onCatalogChanged),
       { wrapper: Wrapper },
     )
     const remove = renderHook(
-      () => useDeleteProductCategory(authToken, onCatalogChanged),
+      () => useDeleteProductCategory(onCatalogChanged),
       { wrapper: Wrapper },
     )
 
@@ -193,7 +192,7 @@ describe("merchant product mutations", () => {
     )
     const { Wrapper, invalidateQueries, onCatalogChanged } = setup()
     const update = renderHook(
-      () => useUpdateInventoryStock(authToken, onCatalogChanged),
+      () => useUpdateInventoryStock(onCatalogChanged),
       { wrapper: Wrapper },
     )
 

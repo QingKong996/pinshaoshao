@@ -1,35 +1,23 @@
 import { useMemo } from "react"
-import {
-  createColumnHelper,
-  tableFeatures,
-} from "@tanstack/react-table"
 import { Pencil } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import {
   formatDateTimeSeconds,
   formatPriceCents,
+  formatSpecs,
 } from "@/shared/lib/format"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
+import { createDataTableColumnHelper } from "@/shared/ui/data-table"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/ui/tooltip"
 import type { InventoryItem } from "../types"
-import { formatSpecs } from "./format-specs"
 
-export const inventoryTableFeatures = tableFeatures({
-  columnMeta: {} as {
-    cellClassName?: string
-    headerClassName?: string
-  },
-})
-const inventoryColumnHelper = createColumnHelper<
-  typeof inventoryTableFeatures,
-  InventoryItem
->()
+const inventoryColumnHelper = createDataTableColumnHelper<InventoryItem>()
 
 export function useInventoryColumns({
   productHref,

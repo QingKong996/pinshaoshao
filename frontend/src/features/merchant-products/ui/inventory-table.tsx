@@ -1,21 +1,9 @@
-import { useTable } from "@tanstack/react-table"
-import { cn } from "cn"
 import { useTranslation } from "react-i18next"
+import { DataTable } from "@/shared/ui/data-table"
 import { Skeleton } from "@/shared/ui/skeleton"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table"
-import { TableEmptyState } from "@/shared/ui/table-empty-state"
+import { TableCell, TableRow } from "@/shared/ui/table"
 import type { InventoryItem } from "../types"
-import {
-  inventoryTableFeatures,
-  useInventoryColumns,
-} from "./inventory-table-columns"
+import { useInventoryColumns } from "./inventory-table-columns"
 
 export function InventoryTable({
   items,
@@ -31,71 +19,20 @@ export function InventoryTable({
   onAdjustStock: (item: InventoryItem) => void
 }) {
   const { t } = useTranslation("console")
-
   const columns = useInventoryColumns({ productHref, onAdjustStock })
 
-  const table = useTable({
-    features: inventoryTableFeatures,
-    columns,
-    data: items,
-    getRowId: (row) => String(row.sku_id),
-  })
-  const rows = table.getRowModel().rows
-  const columnCount = table.getAllLeafColumns().length
-
   return (
-    <Table>
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead
-                key={header.id}
-                className={cn(
-                  "px-4",
-                  header.column.columnDef.meta?.headerClassName,
-                )}
-              >
-                {header.isPlaceholder ? null : (
-                  <table.FlexRender header={header} />
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        ))}
-      </TableHeader>
-      <TableBody>
-        {isPending ? (
-          <InventoryTableSkeleton />
-        ) : rows.length === 0 ? (
-          <TableEmptyState
-            colSpan={columnCount}
-            title={isEmpty ? t("inventory.empty.title") : undefined}
-            description={
-              isEmpty
-                ? t("inventory.empty.description")
-                : t("inventory.empty.filtered")
-            }
-          />
-        ) : (
-          rows.map((row) => (
-            <TableRow key={row.id}>
-              {row.getAllCells().map((cell) => (
-                <TableCell
-                  key={cell.id}
-                  className={cn(
-                    "px-4 py-3",
-                    cell.column.columnDef.meta?.cellClassName,
-                  )}
-                >
-                  <table.FlexRender cell={cell} />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))
-        )}
-      </TableBody>
-    </Table>
+    <DataTable
+      columns={columns}
+      data={items}
+      getRowId={(row) => String(row.sku_id)}
+      isPending={isPending}
+      skeleton={<InventoryTableSkeleton />}
+      emptyTitle={isEmpty ? t("inventory.empty.title") : undefined}
+      emptyDescription={
+        isEmpty ? t("inventory.empty.description") : t("inventory.empty.filtered")
+      }
+    />
   )
 }
 

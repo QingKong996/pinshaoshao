@@ -13,19 +13,14 @@ import { Link } from "react-router"
 import { Alert, AlertDescription } from "@/shared/ui/alert"
 import { Badge } from "@/shared/ui/badge"
 import { Button, buttonVariants } from "@/shared/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
+import { Card } from "@/shared/ui/card"
 import { Input } from "@/shared/ui/input"
 import { QueryError } from "@/shared/ui/query-error"
 import { Separator } from "@/shared/ui/separator"
+import { SignedOutState } from "@/shared/ui/signed-out-state"
 import { Skeleton } from "@/shared/ui/skeleton"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
-import { formatPriceCents } from "@/shared/lib/format"
+import { formatPriceCents, formatSpecs } from "@/shared/lib/format"
 import {
   describeProductActionError,
   describeProductError,
@@ -41,21 +36,18 @@ import {
   type ProductSKUSelection,
 } from "../model/sku-options"
 import type { ProductDetail, ProductSKU } from "../types"
-import { formatProductSpecs } from "./format-specs"
 import { ProductSKUPicker } from "./product-sku-picker"
 
 export function ProductDetailPage({
-  token,
   productID,
   onAddToCart,
 }: {
-  token: string
   productID: number
   onAddToCart: (skuID: number, quantity: number) => Promise<unknown>
 }) {
   const { t } = useTranslation("feed")
   const validProductID = Number.isInteger(productID) && productID > 0
-  const productQuery = useProductDetail(token, productID, validProductID)
+  const productQuery = useProductDetail(productID, validProductID)
   const [selectedSpecs, setSelectedSpecs] =
     useState<ProductSKUSelection | null>(null)
   const [selectedFlatSKUID, setSelectedFlatSKUID] = useState<number | null>(
@@ -254,7 +246,7 @@ function ProductDetailContent({
                   {formatPriceCents(selectedSKU.price_cents)}
                 </span>
                 <span className="text-sm text-muted-foreground">
-                  {formatProductSpecs(
+                  {formatSpecs(
                     selectedSKU.specs,
                     t("detail.skus.noSpecs"),
                   )}
@@ -421,23 +413,11 @@ export function ProductSignedOut() {
   const { t } = useTranslation("feed")
 
   return (
-    <Card className="items-center gap-4 px-6 py-20 text-center">
-      <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-        <Sparkles className="size-6 text-muted-foreground" aria-hidden />
-      </div>
-      <CardHeader className="items-center gap-1 px-0">
-        <CardTitle className="text-2xl font-semibold">
-          {t("productSignedOut.title")}
-        </CardTitle>
-        <CardDescription className="max-w-md text-center">
-          {t("productSignedOut.description")}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="p-0">
-        <Link to="/signin" className={buttonVariants()}>
-          {t("productSignedOut.action")}
-        </Link>
-      </CardContent>
-    </Card>
+    <SignedOutState
+      icon={Sparkles}
+      title={t("productSignedOut.title")}
+      description={t("productSignedOut.description")}
+      actionLabel={t("productSignedOut.action")}
+    />
   )
 }

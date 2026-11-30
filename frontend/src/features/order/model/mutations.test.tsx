@@ -5,7 +5,7 @@ import { HttpResponse, http } from "msw"
 import { describe, expect, it } from "vitest"
 import { createTestQueryClient } from "@/test/render"
 import { server } from "@/test/server"
-import { orderQueryKeys } from "./query-keys"
+import { orderQueryKeys } from "./queries"
 import { useCancelOrder } from "./mutations"
 
 const pendingOrder = {
@@ -26,10 +26,10 @@ describe("order mutations", () => {
   it("stores the cancelled order and invalidates the order list", async () => {
     const queryClient = createTestQueryClient({ gcTime: 60_000 })
     queryClient.setQueryData(
-      orderQueryKeys.order("token", pendingOrder.id),
+      orderQueryKeys.order(pendingOrder.id),
       pendingOrder,
     )
-    queryClient.setQueryData(orderQueryKeys.orders("token"), {
+    queryClient.setQueryData(orderQueryKeys.orders(), {
       pages: [],
       pageParams: [],
     })
@@ -43,7 +43,7 @@ describe("order mutations", () => {
     )
 
     const { result } = renderHook(
-      () => useCancelOrder("token", pendingOrder.id),
+      () => useCancelOrder(pendingOrder.id),
       { wrapper: createWrapper(queryClient) },
     )
 
@@ -56,19 +56,19 @@ describe("order mutations", () => {
     })
     expect(
       queryClient.getQueryData(
-        orderQueryKeys.order("token", pendingOrder.id),
+        orderQueryKeys.order(pendingOrder.id),
       ),
     ).toMatchObject({ id: 3, status: "cancelled" })
     await waitFor(() => {
       expect(
         queryClient.getQueryState(
-          orderQueryKeys.order("token", pendingOrder.id),
+          orderQueryKeys.order(pendingOrder.id),
         )?.isInvalidated,
       ).toBe(true)
     })
     await waitFor(() => {
       expect(
-        queryClient.getQueryState(orderQueryKeys.orders("token"))
+        queryClient.getQueryState(orderQueryKeys.orders())
           ?.isInvalidated,
       ).toBe(true)
     })

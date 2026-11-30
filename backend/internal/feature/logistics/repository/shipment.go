@@ -36,24 +36,7 @@ func (r *ShipmentRepository) GetBySubOrder(
 	shopID int,
 	subOrderID int,
 ) (*model.Shipment, bool, error) {
-	return getBySubOrder(ctx, r.pool, shopID, subOrderID)
-}
-
-func (r *ShipmentRepository) GetBySubOrderTx(
-	ctx context.Context,
-	db database.DBTX,
-	shopID int,
-	subOrderID int,
-) (*model.Shipment, bool, error) {
-	return getBySubOrder(ctx, db, shopID, subOrderID)
-}
-
-func getBySubOrder(
-	ctx context.Context,
-	db database.DBTX,
-	shopID int,
-	subOrderID int,
-) (*model.Shipment, bool, error) {
+	db := database.Conn(ctx, r.pool)
 	const query = `SELECT ` + shipmentColumns + `
 FROM shipments
 WHERE shop_id = $1 AND sub_order_id = $2`
@@ -75,9 +58,9 @@ WHERE shop_id = $1 AND sub_order_id = $2`
 
 func (r *ShipmentRepository) Create(
 	ctx context.Context,
-	db database.DBTX,
 	shipment *model.Shipment,
 ) (*model.Shipment, bool, error) {
+	db := database.Conn(ctx, r.pool)
 	const query = `INSERT INTO shipments
     (shipment_no, sub_order_id, order_id, user_id, shop_id, provider,
      provider_shipment_no, tracking_no, carrier, status, item_summary,
@@ -243,9 +226,9 @@ ORDER BY created_at, id`
 
 func (r *ShipmentRepository) GetByShipmentNo(
 	ctx context.Context,
-	db database.DBTX,
 	shipmentNo string,
 ) (*model.Shipment, error) {
+	db := database.Conn(ctx, r.pool)
 	shipment, err := getShipment(ctx, db, 0, 0, shipmentNo, false)
 	if err != nil {
 		return nil, err
@@ -260,19 +243,17 @@ func (r *ShipmentRepository) GetByShipmentNo(
 
 func (r *ShipmentRepository) LockByShipmentNo(
 	ctx context.Context,
-	db database.DBTX,
 	shipmentNo string,
 ) (*model.Shipment, error) {
-	return getShipment(ctx, db, 0, 0, shipmentNo, true)
+	return getShipment(ctx, database.Conn(ctx, r.pool), 0, 0, shipmentNo, true)
 }
 
 func (r *ShipmentRepository) FindEventShipment(
 	ctx context.Context,
-	db database.DBTX,
 	eventID string,
 ) (int64, bool, error) {
 	var shipmentID int64
-	err := db.QueryRow(
+	err := database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		`SELECT shipment_id FROM shipment_events WHERE event_id = $1::uuid`,
 		eventID,
@@ -288,10 +269,10 @@ func (r *ShipmentRepository) FindEventShipment(
 
 func (r *ShipmentRepository) ApplyEvent(
 	ctx context.Context,
-	db database.DBTX,
 	shipment *model.Shipment,
 	callback model.Callback,
 ) (*model.Shipment, error) {
+	db := database.Conn(ctx, r.pool)
 	tag, err := db.Exec(ctx, `UPDATE shipments
 SET tracking_no = $2,
     status = $3::shipment_status,

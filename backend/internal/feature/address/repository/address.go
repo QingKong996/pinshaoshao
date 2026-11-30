@@ -13,8 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const addressColumns = `id, user_id, receiver_name, receiver_phone, shipping_address,
+const (
+	addressLockNamespace = 1001
+	addressColumns       = `id, user_id, receiver_name, receiver_phone, shipping_address,
 is_default, created_at, updated_at`
+)
 
 type AddressRepository struct {
 	pool *pgxpool.Pool
@@ -33,7 +36,7 @@ FROM user_addresses
 WHERE user_id = $1
 ORDER BY is_default DESC, updated_at DESC, id DESC`
 
-	rows, err := r.pool.Query(ctx, query, userID)
+	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, userID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListByUserID: %w", err)
 	}
@@ -53,24 +56,21 @@ ORDER BY is_default DESC, updated_at DESC, id DESC`
 	return addresses, nil
 }
 
-func (r *AddressRepository) LockUser(
-	ctx context.Context,
-	db database.DBTX,
-	userID int,
-) error {
-	if _, err := db.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, userID); err != nil {
+func (r *AddressRepository) LockUser(ctx context.Context, userID int) error {
+	if _, err := database.Conn(ctx, r.pool).Exec(
+		ctx,
+		`SELECT pg_advisory_xact_lock($1, $2)`,
+		addressLockNamespace,
+		userID,
+	); err != nil {
 		return fmt.Errorf("repository.LockUser: %w", err)
 	}
 	return nil
 }
 
-func (r *AddressRepository) HasAddresses(
-	ctx context.Context,
-	db database.DBTX,
-	userID int,
-) (bool, error) {
+func (r *AddressRepository) HasAddresses(ctx context.Context, userID int) (bool, error) {
 	var exists bool
-	if err := db.QueryRow(
+	if err := database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		`SELECT EXISTS (SELECT 1 FROM user_addresses WHERE user_id = $1)`,
 		userID,
@@ -82,7 +82,6 @@ func (r *AddressRepository) HasAddresses(
 
 func (r *AddressRepository) Create(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	address model.Address,
 ) (*model.Address, error) {
@@ -91,7 +90,7 @@ func (r *AddressRepository) Create(
 ) VALUES ($1, $2, $3, $4, $5)
 RETURNING ` + addressColumns
 
-	created, err := scanAddress(db.QueryRow(
+	created, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		query,
 		userID,
@@ -108,7 +107,6 @@ RETURNING ` + addressColumns
 
 func (r *AddressRepository) GetByID(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	addressID int,
 	forUpdate bool,
@@ -120,7 +118,7 @@ WHERE id = $1 AND user_id = $2`
 		query += ` FOR UPDATE`
 	}
 
-	address, err := scanAddress(db.QueryRow(ctx, query, addressID, userID))
+	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, addressID, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -130,15 +128,11 @@ WHERE id = $1 AND user_id = $2`
 	return address, nil
 }
 
-func (r *AddressRepository) ClearDefault(
-	ctx context.Context,
-	db database.DBTX,
-	userID int,
-) error {
+func (r *AddressRepository) ClearDefault(ctx context.Context, userID int) error {
 	const query = `UPDATE user_addresses
 SET is_default = false, updated_at = now()
 WHERE user_id = $1 AND is_default`
-	if _, err := db.Exec(ctx, query, userID); err != nil {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, userID); err != nil {
 		return fmt.Errorf("repository.ClearDefault: %w", err)
 	}
 	return nil
@@ -146,14 +140,13 @@ WHERE user_id = $1 AND is_default`
 
 func (r *AddressRepository) ClearOtherDefaults(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	addressID int,
 ) error {
 	const query = `UPDATE user_addresses
 SET is_default = false, updated_at = now()
 WHERE user_id = $1 AND id <> $2 AND is_default`
-	if _, err := db.Exec(ctx, query, userID, addressID); err != nil {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, userID, addressID); err != nil {
 		return fmt.Errorf("repository.ClearOtherDefaults: %w", err)
 	}
 	return nil
@@ -161,7 +154,6 @@ WHERE user_id = $1 AND id <> $2 AND is_default`
 
 func (r *AddressRepository) Update(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	addressID int,
 	address model.Address,
@@ -175,7 +167,7 @@ SET receiver_name = $3,
 WHERE id = $1 AND user_id = $2
 RETURNING ` + addressColumns
 
-	updated, err := scanAddress(db.QueryRow(
+	updated, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(
 		ctx,
 		query,
 		addressID,
@@ -194,13 +186,8 @@ RETURNING ` + addressColumns
 	return updated, nil
 }
 
-func (r *AddressRepository) Delete(
-	ctx context.Context,
-	db database.DBTX,
-	userID int,
-	addressID int,
-) error {
-	tag, err := db.Exec(
+func (r *AddressRepository) Delete(ctx context.Context, userID int, addressID int) error {
+	tag, err := database.Conn(ctx, r.pool).Exec(
 		ctx,
 		`DELETE FROM user_addresses WHERE id = $1 AND user_id = $2`,
 		addressID,
@@ -215,18 +202,14 @@ func (r *AddressRepository) Delete(
 	return nil
 }
 
-func (r *AddressRepository) Latest(
-	ctx context.Context,
-	db database.DBTX,
-	userID int,
-) (*model.Address, error) {
+func (r *AddressRepository) Latest(ctx context.Context, userID int) (*model.Address, error) {
 	const query = `SELECT ` + addressColumns + `
 FROM user_addresses
 WHERE user_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT 1`
 
-	address, err := scanAddress(db.QueryRow(ctx, query, userID))
+	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -238,7 +221,6 @@ LIMIT 1`
 
 func (r *AddressRepository) SetDefault(
 	ctx context.Context,
-	db database.DBTX,
 	userID int,
 	addressID int,
 ) (*model.Address, error) {
@@ -247,7 +229,7 @@ SET is_default = true, updated_at = now()
 WHERE id = $1 AND user_id = $2
 RETURNING ` + addressColumns
 
-	address, err := scanAddress(db.QueryRow(ctx, query, addressID, userID))
+	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, addressID, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("repository.SetDefault: %w", apperr.ErrAddressNotFound)
 	}

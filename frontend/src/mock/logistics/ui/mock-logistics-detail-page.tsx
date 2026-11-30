@@ -1,85 +1,40 @@
 import { useTranslation } from "react-i18next"
-import { Link, useParams } from "react-router"
-import { buttonVariants } from "@/shared/ui/button"
-import { QueryError } from "@/shared/ui/query-error"
+import { useParams } from "react-router"
+import { MockDetailPage } from "@/mock/shared/mock-detail-page"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { describeShipmentError } from "../model/errors"
 import { MOCK_LOGISTICS_ROUTE_PATHS } from "../model/paths"
 import { useMockShipment } from "../model/queries"
-import { MockLogisticsShell } from "./mock-logistics-shell"
 import { ShipmentDetail } from "./shipment-detail"
 
 export function MockLogisticsDetailPage() {
   const { shipmentNo = "" } = useParams()
   const { t } = useTranslation("mocklogistics")
   const shipment = useMockShipment(shipmentNo)
-  useDocumentTitle(
-    t("documentTitle.detail", {
-      shipmentNo: shipment.data?.shipment_no ?? shipmentNo,
-    }),
-  )
-
-  if (!shipmentNo) {
-    return (
-      <MockLogisticsShell>
-        <QueryError
-          title={t("errors.notFound")}
-          description={t("errors.invalidShipment")}
-          action={
-            <Link
-              to={MOCK_LOGISTICS_ROUTE_PATHS.list}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-            >
-              {t("actions.back")}
-            </Link>
-          }
-        />
-      </MockLogisticsShell>
-    )
-  }
-
-  if (shipment.error && !shipment.data) {
-    return (
-      <MockLogisticsShell>
-        <div className="space-y-4">
-          <QueryError
-            title={t("errors.loadTitle")}
-            description={describeShipmentError(shipment.error, t)}
-            retryLabel={t("actions.retry")}
-            onRetry={() => void shipment.refetch()}
-          />
-          <Link
-            to={MOCK_LOGISTICS_ROUTE_PATHS.list}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("actions.back")}
-          </Link>
-        </div>
-      </MockLogisticsShell>
-    )
-  }
-
-  if (shipment.isPending) {
-    return (
-      <MockLogisticsShell>
-        <DetailSkeleton />
-      </MockLogisticsShell>
-    )
-  }
-
-  if (!shipment.data) {
-    return null
-  }
 
   return (
-    <MockLogisticsShell>
-      <ShipmentDetail
-        shipment={shipment.data}
-        isRefreshing={shipment.isFetching}
-        onRefresh={() => void shipment.refetch()}
-      />
-    </MockLogisticsShell>
+    <MockDetailPage
+      id={shipmentNo}
+      documentTitle={t("documentTitle.detail", {
+        shipmentNo: shipment.data?.shipment_no ?? shipmentNo,
+      })}
+      backPath={MOCK_LOGISTICS_ROUTE_PATHS.list}
+      backLabel={t("actions.back")}
+      notFoundTitle={t("errors.notFound")}
+      invalidDescription={t("errors.invalidShipment")}
+      loadErrorTitle={t("errors.loadTitle")}
+      retryLabel={t("actions.retry")}
+      query={shipment}
+      describeError={(error) => describeShipmentError(error, t)}
+      skeleton={<DetailSkeleton />}
+      renderDetail={(data, isRefreshing, onRefresh) => (
+        <ShipmentDetail
+          shipment={data}
+          isRefreshing={isRefreshing}
+          onRefresh={onRefresh}
+        />
+      )}
+    />
   )
 }
 

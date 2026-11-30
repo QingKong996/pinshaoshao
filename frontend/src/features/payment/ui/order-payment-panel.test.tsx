@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
-import { describe, expect, it, vi } from "vitest"
-import { renderWithProviders } from "@/test/render"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { registerTestToken, renderWithProviders } from "@/test/render"
 import { server } from "@/test/server"
 import { OrderPaymentPanel } from "./order-payment-panel"
 
@@ -19,7 +19,6 @@ const pendingPayment = {
 }
 
 const panelProps = {
-  token: "token",
   orderID: 7,
   orderStatus: "pending_payment" as const,
   amountCents: 3998,
@@ -28,6 +27,15 @@ const panelProps = {
 }
 
 describe("OrderPaymentPanel", () => {
+  let unregisterToken: (() => void) | undefined
+
+  beforeEach(() => {
+    unregisterToken = registerTestToken("buyer", "token")
+  })
+
+  afterEach(() => {
+    unregisterToken?.()
+  })
   it("creates a payment and opens the provider checkout", async () => {
     const user = userEvent.setup()
     const onCheckout = vi.fn()

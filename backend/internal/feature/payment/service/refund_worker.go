@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/feature/payment/model"
+	"pinshaoshao/internal/worker"
 )
 
 const (
@@ -208,12 +208,8 @@ func refundBackoff(attempts int) time.Duration {
 
 type RefundWorker struct {
 	processor RefundDueProcessor
-	interval  time.Duration
 	batch     int
-
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	poller    *worker.Poller
 }
 
 type RefundDueProcessor interface {
@@ -231,49 +227,28 @@ func NewRefundWorker(
 	if batch <= 0 {
 		batch = defaultRefundBatch
 	}
-	return &RefundWorker{
+	w := &RefundWorker{
 		processor: processor,
-		interval:  interval,
 		batch:     batch,
 	}
+	if processor != nil {
+		w.poller = worker.New(interval, w.process)
+	}
+	return w
 }
 
 func (w *RefundWorker) Start(parent context.Context) {
-	if w == nil || w.processor == nil || w.cancel != nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(parent)
-	w.cancel = cancel
-	w.done = make(chan struct{})
-	go func() {
-		defer close(w.done)
-		w.run(ctx)
-	}()
+	w.poller.Start(parent)
 }
 
 func (w *RefundWorker) Stop() {
-	if w == nil || w.cancel == nil {
+	if w == nil || w.poller == nil {
 		return
 	}
-	w.once.Do(func() {
-		w.cancel()
-		<-w.done
-	})
-}
-
-func (w *RefundWorker) run(ctx context.Context) {
-	w.process(ctx)
-
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.process(ctx)
-		}
-	}
+	w.poller.Stop()
 }
 
 func (w *RefundWorker) process(ctx context.Context) {

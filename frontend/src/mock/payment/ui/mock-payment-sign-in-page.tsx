@@ -1,53 +1,29 @@
 import { useTranslation } from "react-i18next"
-import { Navigate } from "react-router"
-import { MockSignInForm } from "@/mock/auth/sign-in-form"
-import { useDocumentTitle } from "@/shared/hooks/use-document-title"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card"
+import { MockSignInPage } from "@/mock/shared/mock-sign-in-page"
 import { mockPaymentAuth } from "../model/auth"
 import { MOCK_PAYMENT_ROUTE_PATHS } from "../model/paths"
-import { MockPaymentShell } from "./mock-payment-shell"
-
-const { useMockAuth } = mockPaymentAuth
 
 export function MockPaymentSignInPage() {
   const { t } = useTranslation("mockpayment")
-  const { session, signIn } = useMockAuth()
-  useDocumentTitle(t("documentTitle.signIn"))
-
-  if (session) {
-    return <Navigate to={MOCK_PAYMENT_ROUTE_PATHS.list} replace />
-  }
+  const { session, signIn } = mockPaymentAuth.useMockAuth()
 
   return (
-    <MockPaymentShell>
-      <div className="mx-auto w-full max-w-md">
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("auth.title")}</CardTitle>
-            <CardDescription>{t("auth.description")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <MockSignInForm
-              fallbackPath={MOCK_PAYMENT_ROUTE_PATHS.list}
-              signIn={signIn}
-              labels={{
-                username: t("auth.username"),
-                password: t("auth.password"),
-                submit: t("auth.submit"),
-                submitting: t("auth.submitting"),
-                invalidCredentials: t("auth.invalidCredentials"),
-                unavailable: t("auth.unavailable"),
-              }}
-            />
-          </CardContent>
-        </Card>
-      </div>
-    </MockPaymentShell>
+    <MockSignInPage
+      signedIn={Boolean(session)}
+      fallbackPath={MOCK_PAYMENT_ROUTE_PATHS.list}
+      documentTitle={t("documentTitle.signIn")}
+      title={t("auth.title")}
+      description={t("auth.description")}
+      signIn={signIn}
+      labels={{
+        username: t("auth.username"),
+        password: t("auth.password"),
+        submit: t("auth.submit"),
+        submitting: t("auth.submitting"),
+        invalidCredentials: t("auth.invalidCredentials"),
+        unavailable: t("auth.unavailable"),
+      }}
+      renderShell={(children) => children}
+    />
   )
 }

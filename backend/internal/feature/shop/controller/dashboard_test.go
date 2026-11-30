@@ -1,6 +1,7 @@
 package controller_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,18 +11,17 @@ import (
 	"pinshaoshao/internal/feature/shop/apperr"
 	shopcontroller "pinshaoshao/internal/feature/shop/controller"
 	"pinshaoshao/internal/feature/shop/dto"
-	"pinshaoshao/internal/feature/shop/mocks"
 	"pinshaoshao/internal/feature/shop/model"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/mock/gomock"
 )
 
-func newTestDashboardController(t *testing.T) (*shopcontroller.DashboardController, *mocks.MockDashboardService) {
-	t.Helper()
+type stubDashboardQuery struct {
+	fn func(ctx context.Context, shopID int) (*model.DashboardStats, error)
+}
 
-	dashboardService := mocks.NewMockDashboardService(gomock.NewController(t))
-	return shopcontroller.NewDashboardController(dashboardService), dashboardService
+func (s stubDashboardQuery) GetDashboardStats(ctx context.Context, shopID int) (*model.DashboardStats, error) {
+	return s.fn(ctx, shopID)
 }
 
 func newDashboardRouter(t *testing.T, dashboardController *shopcontroller.DashboardController, shop *model.Shop) *gin.Engine {
@@ -40,18 +40,22 @@ func TestDashboardOverview(t *testing.T) {
 	activeShop := &model.Shop{ID: 7, Username: testShopUsername, Status: model.ShopStatusActive}
 
 	t.Run("returns the dashboard", func(t *testing.T) {
-		dashboardController, dashboardService := newTestDashboardController(t)
-		dashboardService.EXPECT().
-			Overview(gomock.Any(), activeShop.ID).
-			Return(&model.DashboardStats{
-				ProductCount:        12,
-				OnShelfProductCount: 8,
-				SKUCount:            34,
-				CategoryCount:       4,
-				TotalStock:          500,
-				InventoryValueCents: 123456,
-				OutOfStockSKUCount:  1,
-			}, nil)
+		dashboardController := shopcontroller.NewDashboardController(stubDashboardQuery{
+			fn: func(_ context.Context, shopID int) (*model.DashboardStats, error) {
+				if shopID != activeShop.ID {
+					t.Fatalf("shopID = %d, want %d", shopID, activeShop.ID)
+				}
+				return &model.DashboardStats{
+					ProductCount:        12,
+					OnShelfProductCount: 8,
+					SKUCount:            34,
+					CategoryCount:       4,
+					TotalStock:          500,
+					InventoryValueCents: 123456,
+					OutOfStockSKUCount:  1,
+				}, nil
+			},
+		})
 
 		rec := doRequest(newDashboardRouter(t, dashboardController, activeShop), http.MethodGet, "/dashboard", "Bearer session-token", "")
 
@@ -72,9 +76,12 @@ func TestDashboardOverview(t *testing.T) {
 		}
 	})
 
-	t.Run("returns 500 on service failure", func(t *testing.T) {
-		dashboardController, dashboardService := newTestDashboardController(t)
-		dashboardService.EXPECT().Overview(gomock.Any(), activeShop.ID).Return(nil, errors.New("database is down"))
+	t.Run("returns 500 on query failure", func(t *testing.T) {
+		dashboardController := shopcontroller.NewDashboardController(stubDashboardQuery{
+			fn: func(context.Context, int) (*model.DashboardStats, error) {
+				return nil, errors.New("database is down")
+			},
+		})
 
 		rec := doRequest(newDashboardRouter(t, dashboardController, activeShop), http.MethodGet, "/dashboard", "Bearer session-token", "")
 

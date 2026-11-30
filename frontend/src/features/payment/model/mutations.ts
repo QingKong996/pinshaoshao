@@ -4,33 +4,54 @@ import {
   createOrderPayment,
   payOrderPayment,
 } from "../api/payments"
-import type { OrderPayment, StartPaymentResult } from "../types"
+import type { OrderPayment } from "../types"
+import { CheckoutUnavailableError, PaymentClosedError } from "./errors"
 
-export function useStartPayment(token: string) {
+export type StartPaymentOutcome =
+  | { kind: "settled"; payment: OrderPayment }
+  | { kind: "redirect"; payment: OrderPayment; checkoutURL: string }
+
+export type ClosePaymentOutcome =
+  | { kind: "settled"; payment: OrderPayment }
+  | { kind: "closed"; payment: OrderPayment }
+
+export function useStartPayment() {
   return useMutation({
-    mutationFn: async (orderID: number): Promise<StartPaymentResult> => {
-      const payment = await createOrderPayment(token, orderID)
-      if (payment.status !== "pending") {
-        return { payment, checkoutURL: "" }
+    mutationFn: async (orderID: number): Promise<StartPaymentOutcome> => {
+      const payment = await createOrderPayment(orderID)
+      const session =
+        payment.status === "pending"
+          ? await payOrderPayment(payment.payment_no)
+          : payment
+
+      if (session.status === "succeeded") {
+        return { kind: "settled", payment: session }
+      }
+      if (session.status === "closed") {
+        throw new PaymentClosedError()
       }
 
-      const session = await payOrderPayment(token, payment.payment_no)
-      return {
-        payment: session,
-        checkoutURL: session.checkout_url?.trim() ?? "",
+      const checkoutURL = session.checkout_url?.trim() ?? ""
+      if (!checkoutURL) {
+        throw new CheckoutUnavailableError()
       }
+      return { kind: "redirect", payment: session, checkoutURL }
     },
   })
 }
 
-export function useClosePayment(token: string) {
+export function useClosePayment() {
   return useMutation({
-    mutationFn: async (orderID: number): Promise<OrderPayment> => {
-      const payment = await createOrderPayment(token, orderID)
-      if (payment.status !== "pending") {
-        return payment
-      }
-      return closeOrderPayment(token, payment.payment_no)
+    mutationFn: async (orderID: number): Promise<ClosePaymentOutcome> => {
+      const payment = await createOrderPayment(orderID)
+      const finalPayment =
+        payment.status === "pending"
+          ? await closeOrderPayment(payment.payment_no)
+          : payment
+
+      return finalPayment.status === "succeeded"
+        ? { kind: "settled", payment: finalPayment }
+        : { kind: "closed", payment: finalPayment }
     },
   })
 }

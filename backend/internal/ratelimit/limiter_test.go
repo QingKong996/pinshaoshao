@@ -212,7 +212,7 @@ func TestRedisLimiterPublicSlidingWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("request %d: %v", request+1, err)
 		}
-		if !decision.Allowed || decision.Layer != PublicLayerNone {
+		if !decision.Allowed || decision.Layer != LayerNone {
 			t.Fatalf("request %d decision = %+v", request+1, decision)
 		}
 	}
@@ -222,18 +222,26 @@ func TestRedisLimiterPublicSlidingWindow(t *testing.T) {
 		t.Fatalf("deny unauthenticated IP: %v", err)
 	}
 	if decision.Allowed ||
-		decision.Layer != PublicLayerUnauthenticated ||
-		decision.APITotalRemaining != 0 ||
-		decision.UnauthenticatedRemaining != 0 ||
+		decision.Layer != LayerSecondary ||
+		decision.PrimaryRemaining != 1 ||
+		decision.SecondaryRemaining != 0 ||
 		decision.RetryAfter <= 0 {
 		t.Fatalf("unauthenticated decision = %+v", decision)
 	}
 
 	decision, err = limiter.AcquirePublic(ctx, "192.0.2.11")
 	if err != nil {
+		t.Fatalf("allow other IP within API total: %v", err)
+	}
+	if !decision.Allowed || decision.PrimaryRemaining != 0 {
+		t.Fatalf("other IP decision = %+v", decision)
+	}
+
+	decision, err = limiter.AcquirePublic(ctx, "192.0.2.11")
+	if err != nil {
 		t.Fatalf("deny API total: %v", err)
 	}
-	if decision.Allowed || decision.Layer != PublicLayerAPI || decision.RetryAfter <= 0 {
+	if decision.Allowed || decision.Layer != LayerPrimary || decision.RetryAfter <= 0 {
 		t.Fatalf("API total decision = %+v", decision)
 	}
 
@@ -269,7 +277,7 @@ func TestRedisLimiterWebhookSlidingWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("request %d: %v", request+1, err)
 		}
-		if !decision.Allowed || decision.Layer != PublicLayerNone {
+		if !decision.Allowed || decision.Layer != LayerNone {
 			t.Fatalf("request %d decision = %+v", request+1, decision)
 		}
 	}
@@ -279,8 +287,8 @@ func TestRedisLimiterWebhookSlidingWindow(t *testing.T) {
 		t.Fatalf("deny webhook IP: %v", err)
 	}
 	if decision.Allowed ||
-		decision.Layer != PublicLayerUnauthenticated ||
-		decision.WebhookRemaining != 0 ||
+		decision.Layer != LayerSecondary ||
+		decision.SecondaryRemaining != 0 ||
 		decision.RetryAfter <= 0 {
 		t.Fatalf("webhook decision = %+v", decision)
 	}

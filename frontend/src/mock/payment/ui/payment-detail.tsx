@@ -27,7 +27,7 @@ import {
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
 import { formatDateTime } from "@/shared/lib/format"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 import type { PaymentStatus, MockPayment } from "../dto/payment"
 import { describeClosePaymentError } from "../model/errors"
 import { useCloseMockPayment } from "../model/mutations"

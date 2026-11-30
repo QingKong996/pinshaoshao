@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { registerTokenProvider } from "@/shared/api/client"
 import {
   createProductCategory,
   deleteProductCategory,
@@ -90,6 +91,16 @@ const inventoryItem: InventoryItem = {
 }
 
 describe("merchant product APIs", () => {
+  let unregisterToken: (() => void) | undefined
+
+  beforeEach(() => {
+    unregisterToken = registerTokenProvider("merchant", () => authToken)
+  })
+
+  afterEach(() => {
+    unregisterToken?.()
+  })
+
   it("uses authenticated REST endpoints and JSON payloads for every operation", async () => {
     const requests: RecordedRequest[] = []
     server.use(
@@ -137,7 +148,7 @@ describe("merchant product APIs", () => {
       }),
     )
 
-    await listProducts(authToken, {
+    await listProducts({
       page: 2,
       page_size: 20,
       sort: "created_at",
@@ -146,40 +157,40 @@ describe("merchant product APIs", () => {
       status: "on_shelf",
       category_id: 3,
     })
-    await getProduct(authToken, 7)
-    await createProduct(authToken, {
+    await getProduct(7)
+    await createProduct({
       name: "Cotton T-shirt",
       description: "Soft cotton",
       category_id: 3,
       status: "off_shelf",
     })
-    await updateProduct(authToken, 7, {
+    await updateProduct(7, {
       name: "Cotton T-shirt",
       description: "Soft cotton",
       category_id: null,
       status: "on_shelf",
     })
-    await deleteProduct(authToken, 7)
+    await deleteProduct(7)
 
-    await listProductSKUs(authToken, 7)
-    await createProductSKU(authToken, 7, {
+    await listProductSKUs(7)
+    await createProductSKU(7, {
       specs: { Size: "M" },
       price_cents: 1990,
       is_enabled: true,
     })
-    await updateProductSKU(authToken, 7, 11, {
+    await updateProductSKU(7, 11, {
       specs: { Size: "L" },
       price_cents: 2090,
       is_enabled: false,
     })
-    await updateInventoryTotalStock(authToken, 11, 9, 2)
-    await deleteProductSKU(authToken, 7, 11)
+    await updateInventoryTotalStock(11, 9, 2)
+    await deleteProductSKU(7, 11)
 
-    await listProductCategories(authToken)
-    await createProductCategory(authToken, { name: "Clothing" })
-    await updateProductCategory(authToken, 3, { name: "Apparel" })
-    await deleteProductCategory(authToken, 3)
-    await listInventory(authToken)
+    await listProductCategories()
+    await createProductCategory({ name: "Clothing" })
+    await updateProductCategory(3, { name: "Apparel" })
+    await deleteProductCategory(3)
+    await listInventory()
 
     expect(
       requests.map(({ method, pathname }) => ({ method, pathname })),

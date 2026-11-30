@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/inventory/apperr"
@@ -35,7 +36,7 @@ func (r *InventoryRepository) ListInventoryByShopID(
 	query := inventorySelect +
 		` WHERE p.shop_id = $1 ORDER BY (ii.total_stock - ii.frozen_stock) ASC, p.id, ps.id`
 
-	items, err := queryInventory(ctx, r.pool, query, shopID)
+	items, err := queryInventory(ctx, database.Conn(ctx, r.pool), query, shopID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListInventoryByShopID: %w", err)
 	}
@@ -44,54 +45,37 @@ func (r *InventoryRepository) ListInventoryByShopID(
 
 func (r *InventoryRepository) LockInventoryItem(
 	ctx context.Context,
-	db database.DBTX,
 	shopID int,
 	skuID int,
 ) (*model.InventoryItem, error) {
 	query := inventorySelect +
 		` WHERE ii.sku_id = $1 AND p.shop_id = $2 FOR UPDATE OF ii`
-	item, err := queryInventoryItem(ctx, db, query, skuID, shopID)
+	item, err := queryInventoryItem(ctx, database.Conn(ctx, r.pool), query, skuID, shopID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockInventoryItem: %w", err)
 	}
 	return item, nil
 }
 
-func (r *InventoryRepository) GetInventoryItem(
-	ctx context.Context,
-	db database.DBTX,
-	shopID int,
-	skuID int,
-) (*model.InventoryItem, error) {
-	query := inventorySelect + ` WHERE ii.sku_id = $1 AND p.shop_id = $2`
-	item, err := queryInventoryItem(ctx, db, query, skuID, shopID)
-	if err != nil {
-		return nil, fmt.Errorf("repository.GetInventoryItem: %w", err)
-	}
-	return item, nil
-}
-
 func (r *InventoryRepository) UpdateInventoryTotalStock(
 	ctx context.Context,
-	db database.DBTX,
 	skuID int,
 	totalStock int,
-) error {
+) (int64, time.Time, error) {
 	const query = `UPDATE inventory_items
 SET total_stock = $1, version = version + 1, updated_at = now()
-WHERE sku_id = $2`
-	if _, err := db.Exec(ctx, query, totalStock, skuID); err != nil {
-		return fmt.Errorf("repository.UpdateInventoryTotalStock: %w", err)
+WHERE sku_id = $2
+RETURNING version, updated_at`
+	var version int64
+	var updatedAt time.Time
+	if err := database.Conn(ctx, r.pool).QueryRow(ctx, query, totalStock, skuID).Scan(&version, &updatedAt); err != nil {
+		return 0, time.Time{}, fmt.Errorf("repository.UpdateInventoryTotalStock: %w", err)
 	}
-	return nil
+	return version, updatedAt, nil
 }
 
-func (r *InventoryRepository) CreateEmptyForSKU(
-	ctx context.Context,
-	db database.DBTX,
-	skuID int,
-) error {
-	if _, err := db.Exec(ctx, `INSERT INTO inventory_items (sku_id) VALUES ($1)`, skuID); err != nil {
+func (r *InventoryRepository) CreateEmptyForSKU(ctx context.Context, skuID int) error {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, `INSERT INTO inventory_items (sku_id) VALUES ($1)`, skuID); err != nil {
 		return fmt.Errorf("repository.CreateEmptyForSKU: %w", err)
 	}
 	return nil
@@ -99,7 +83,6 @@ func (r *InventoryRepository) CreateEmptyForSKU(
 
 func (r *InventoryRepository) LockItemStock(
 	ctx context.Context,
-	db database.DBTX,
 	productID int,
 	skuID int,
 ) (*model.ReservationStock, error) {
@@ -110,7 +93,7 @@ WHERE ps.product_id = $1 AND ii.sku_id = $2
 FOR UPDATE OF ii`
 
 	var stock model.ReservationStock
-	if err := db.QueryRow(ctx, query, productID, skuID).Scan(
+	if err := database.Conn(ctx, r.pool).QueryRow(ctx, query, productID, skuID).Scan(
 		&stock.SKUID,
 		&stock.TotalStock,
 		&stock.FrozenStock,
@@ -125,7 +108,6 @@ FOR UPDATE OF ii`
 
 func (r *InventoryRepository) ListItemStocksForProduct(
 	ctx context.Context,
-	db database.DBTX,
 	productID int,
 ) ([]model.ReservationStock, error) {
 	const query = `SELECT ii.sku_id, ii.total_stock, ii.frozen_stock
@@ -135,7 +117,7 @@ WHERE ps.product_id = $1
 ORDER BY ii.sku_id
 FOR UPDATE OF ii`
 
-	rows, err := db.Query(ctx, query, productID)
+	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, productID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListItemStocksForProduct: %w", err)
 	}
@@ -159,25 +141,17 @@ FOR UPDATE OF ii`
 	return stocks, nil
 }
 
-func (r *InventoryRepository) DeleteForSKU(
-	ctx context.Context,
-	db database.DBTX,
-	skuID int,
-) error {
-	if _, err := db.Exec(ctx, `DELETE FROM inventory_items WHERE sku_id = $1`, skuID); err != nil {
+func (r *InventoryRepository) DeleteForSKU(ctx context.Context, skuID int) error {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, `DELETE FROM inventory_items WHERE sku_id = $1`, skuID); err != nil {
 		return fmt.Errorf("repository.DeleteForSKU: %w", err)
 	}
 	return nil
 }
 
-func (r *InventoryRepository) DeleteForProduct(
-	ctx context.Context,
-	db database.DBTX,
-	productID int,
-) error {
+func (r *InventoryRepository) DeleteForProduct(ctx context.Context, productID int) error {
 	const query = `DELETE FROM inventory_items
 WHERE sku_id IN (SELECT id FROM product_skus WHERE product_id = $1)`
-	if _, err := db.Exec(ctx, query, productID); err != nil {
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, productID); err != nil {
 		return fmt.Errorf("repository.DeleteForProduct: %w", err)
 	}
 	return nil
@@ -185,7 +159,6 @@ WHERE sku_id IN (SELECT id FROM product_skus WHERE product_id = $1)`
 
 func (r *InventoryRepository) LockReservationStocks(
 	ctx context.Context,
-	db database.DBTX,
 	skuIDs []int64,
 ) (map[int]model.ReservationStock, error) {
 	const query = `SELECT sku_id, total_stock, frozen_stock
@@ -194,7 +167,7 @@ WHERE sku_id = ANY($1::bigint[])
 ORDER BY sku_id
 FOR UPDATE`
 
-	rows, err := db.Query(ctx, query, skuIDs)
+	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, skuIDs)
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockReservationStocks: %w", err)
 	}
@@ -218,36 +191,53 @@ FOR UPDATE`
 	return result, nil
 }
 
-func (r *InventoryRepository) SetFrozenStock(
+func (r *InventoryRepository) SetFrozenStocks(
 	ctx context.Context,
-	db database.DBTX,
-	skuID int,
-	frozenStock int,
+	updates []model.ReservationStock,
 ) error {
-	const query = `UPDATE inventory_items
-SET frozen_stock = $1, version = version + 1, updated_at = now()
-WHERE sku_id = $2`
-	if _, err := db.Exec(ctx, query, frozenStock, skuID); err != nil {
-		return fmt.Errorf("repository.SetFrozenStock: %w", err)
+	if len(updates) == 0 {
+		return nil
+	}
+	skuIDs := make([]int64, len(updates))
+	frozen := make([]int32, len(updates))
+	for i, item := range updates {
+		skuIDs[i] = int64(item.SKUID)
+		frozen[i] = int32(item.FrozenStock)
+	}
+	const query = `UPDATE inventory_items AS ii
+SET frozen_stock = u.frozen_stock, version = ii.version + 1, updated_at = now()
+FROM unnest($1::bigint[], $2::integer[]) AS u(sku_id, frozen_stock)
+WHERE ii.sku_id = u.sku_id`
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, skuIDs, frozen); err != nil {
+		return fmt.Errorf("repository.SetFrozenStocks: %w", err)
 	}
 	return nil
 }
 
-func (r *InventoryRepository) SetCommittedStock(
+func (r *InventoryRepository) SetCommittedStocks(
 	ctx context.Context,
-	db database.DBTX,
-	skuID int,
-	totalStock int,
-	frozenStock int,
+	updates []model.ReservationStock,
 ) error {
-	const query = `UPDATE inventory_items
-SET total_stock = $1,
-    frozen_stock = $2,
-    version = version + 1,
+	if len(updates) == 0 {
+		return nil
+	}
+	skuIDs := make([]int64, len(updates))
+	totals := make([]int32, len(updates))
+	frozen := make([]int32, len(updates))
+	for i, item := range updates {
+		skuIDs[i] = int64(item.SKUID)
+		totals[i] = int32(item.TotalStock)
+		frozen[i] = int32(item.FrozenStock)
+	}
+	const query = `UPDATE inventory_items AS ii
+SET total_stock = u.total_stock,
+    frozen_stock = u.frozen_stock,
+    version = ii.version + 1,
     updated_at = now()
-WHERE sku_id = $3`
-	if _, err := db.Exec(ctx, query, totalStock, frozenStock, skuID); err != nil {
-		return fmt.Errorf("repository.SetCommittedStock: %w", err)
+FROM unnest($1::bigint[], $2::integer[], $3::integer[]) AS u(sku_id, total_stock, frozen_stock)
+WHERE ii.sku_id = u.sku_id`
+	if _, err := database.Conn(ctx, r.pool).Exec(ctx, query, skuIDs, totals, frozen); err != nil {
+		return fmt.Errorf("repository.SetCommittedStocks: %w", err)
 	}
 	return nil
 }

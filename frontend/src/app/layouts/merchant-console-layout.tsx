@@ -39,12 +39,12 @@ import { UserMenu, useMerchantAuth } from "@/features/auth"
 import {
   MERCHANT_CONSOLE_HOME_PATH,
   MERCHANT_CONSOLE_NAV,
-  type MerchantConsoleNavLink,
+  type MerchantConsoleBreadcrumb,
 } from "../merchant-navigation"
-import { cn } from "@/shared/lib/utils"
+import { cn } from "cn"
 
 export type MerchantConsoleRouteHandle = {
-  breadcrumbs: MerchantConsoleNavLink[]
+  breadcrumbs: MerchantConsoleBreadcrumb[]
 }
 
 export function MerchantConsoleLayout() {
@@ -179,12 +179,12 @@ function MerchantConsoleBreadcrumb({ className }: { className?: string }) {
           </BreadcrumbLink>
         </BreadcrumbItem>
         {breadcrumbs.map((item, index) => (
-          <Fragment key={item.to}>
+          <Fragment key={item.labelKey}>
             <BreadcrumbSeparator
               className={cn("shrink-0", index === 0 && "hidden sm:block")}
             />
             <BreadcrumbItem className="min-w-0">
-              {index === breadcrumbs.length - 1 ? (
+              {index === breadcrumbs.length - 1 || !item.to ? (
                 <BreadcrumbPage className="truncate">
                   {t(item.labelKey)}
                 </BreadcrumbPage>
