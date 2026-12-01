@@ -36,6 +36,7 @@ type ShopRepository interface {
 	GetShopBySessionTokenHash(ctx context.Context, tokenHash []byte) (*model.Shop, error)
 	UpdateShopProfile(ctx context.Context, shop *model.Shop) (*model.Shop, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
+	UpdateShopStatus(ctx context.Context, shopID int, status model.ShopStatus) (bool, error)
 }
 
 type ShopService struct {
@@ -170,4 +171,17 @@ func (s *ShopService) UpdateProfile(ctx context.Context, shopID int, input Updat
 		return nil, fmt.Errorf("service.ShopUpdateProfile: %w", err)
 	}
 	return shop, nil
+}
+
+// SetStatusForAdmin updates a shop's account status for the admin console.
+func (s *ShopService) SetStatusForAdmin(ctx context.Context, shopID int, status string) (bool, error) {
+	shopStatus := model.ShopStatus(status)
+	if shopStatus != model.ShopStatusActive && shopStatus != model.ShopStatusBanned {
+		return false, fmt.Errorf("service.SetStatusForAdmin: invalid shop status %q", status)
+	}
+	found, err := s.shopRepository.UpdateShopStatus(ctx, shopID, shopStatus)
+	if err != nil {
+		return false, fmt.Errorf("service.SetStatusForAdmin: %w", err)
+	}
+	return found, nil
 }

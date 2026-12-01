@@ -12,6 +12,9 @@ import (
 	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
+	adminmodule "pinshaoshao/internal/feature/admin"
+	adminapperr "pinshaoshao/internal/feature/admin/apperr"
+	adminmodel "pinshaoshao/internal/feature/admin/model"
 	cartmodule "pinshaoshao/internal/feature/cart"
 	feedmodule "pinshaoshao/internal/feature/feed"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
@@ -45,6 +48,12 @@ type invalidShopSession struct{}
 
 func (invalidShopSession) Authenticate(context.Context, string) (*shopmodel.Shop, error) {
 	return nil, shopapperr.ErrInvalidShopSession
+}
+
+type invalidAdminSession struct{}
+
+func (invalidAdminSession) Authenticate(context.Context, string) (*adminmodel.Admin, error) {
+	return nil, adminapperr.ErrInvalidSession
 }
 
 type routeCase struct {
@@ -112,6 +121,16 @@ var routeCases = []routeCase{
 	{method: http.MethodGet, pattern: "/api/v1/merchant/inventory", requestPath: "/api/v1/merchant/inventory", authError: shopapperr.ErrInvalidShopSession.Error()},
 	{method: http.MethodPatch, pattern: "/api/v1/merchant/inventory/:skuID", requestPath: "/api/v1/merchant/inventory/2", authError: shopapperr.ErrInvalidShopSession.Error()},
 	{method: http.MethodGet, pattern: "/api/v1/merchant/dashboard", requestPath: "/api/v1/merchant/dashboard", authError: shopapperr.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/admin/login", requestPath: "/api/v1/admin/login", public: true},
+	{method: http.MethodPost, pattern: "/api/v1/admin/logout", requestPath: "/api/v1/admin/logout", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/users", requestPath: "/api/v1/admin/users", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/admin/users/:userID/status", requestPath: "/api/v1/admin/users/1/status", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops", requestPath: "/api/v1/admin/shops", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID", requestPath: "/api/v1/admin/shops/1", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/admin/shops/:shopID/status", requestPath: "/api/v1/admin/shops/1/status", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/categories", requestPath: "/api/v1/admin/shops/1/categories", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/products", requestPath: "/api/v1/admin/shops/1/products", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/inventory", requestPath: "/api/v1/admin/shops/1/inventory", authError: adminapperr.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/login", requestPath: "/mockpay/api/v1/auth/login", public: true},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/logout", requestPath: "/mockpay/api/v1/auth/logout", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/payments", requestPath: "/mockpay/api/v1/payments", authError: mockauth.ErrInvalidSession.Error()},
@@ -221,10 +240,12 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		Order:             orderModule,
 		Payment:           paymentModule,
 		Logistics:         logisticsModule,
+		Admin:             adminmodule.NewModule(nil, nil, nil),
 		MockPayment:       mockPaymentModule,
 		MockLogistics:     mockLogisticsModule,
 		UserAuth:          usermodule.AuthMiddleware(invalidUserSession{}),
 		ShopAuth:          shopmodule.AuthMiddleware(invalidShopSession{}),
+		AdminAuth:         adminmodule.AuthMiddleware(invalidAdminSession{}),
 		MockPaymentAuth:   invalidMockSessionMiddleware(),
 		MockLogisticsAuth: invalidMockSessionMiddleware(),
 	})

@@ -28,6 +28,7 @@ type UserRepository interface {
 	CreateSession(ctx context.Context, user *model.User, tokenHash []byte) error
 	GetUserBySessionTokenHash(ctx context.Context, tokenHash []byte) (*model.User, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash []byte) error
+	UpdateUserStatus(ctx context.Context, userID int, status model.UserStatus) (bool, error)
 }
 
 type UserService struct {
@@ -139,4 +140,17 @@ func (s *UserService) Logout(ctx context.Context, token string) error {
 	}
 
 	return nil
+}
+
+// SetStatusForAdmin updates a user's account status for the admin console.
+func (s *UserService) SetStatusForAdmin(ctx context.Context, userID int, status string) (bool, error) {
+	userStatus := model.UserStatus(status)
+	if userStatus != model.UserStatusActive && userStatus != model.UserStatusBanned {
+		return false, fmt.Errorf("service.SetStatusForAdmin: invalid user status %q", status)
+	}
+	found, err := s.userRepository.UpdateUserStatus(ctx, userID, userStatus)
+	if err != nil {
+		return false, fmt.Errorf("service.SetStatusForAdmin: %w", err)
+	}
+	return found, nil
 }

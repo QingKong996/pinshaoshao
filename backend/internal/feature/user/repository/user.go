@@ -102,6 +102,16 @@ func (r *UserRepository) DeleteSessionByTokenHash(ctx context.Context, tokenHash
 	return nil
 }
 
+func (r *UserRepository) UpdateUserStatus(ctx context.Context, userID int, status model.UserStatus) (bool, error) {
+	const query = `UPDATE users SET status = $1, updated_at = now() WHERE id = $2`
+
+	tag, err := r.pool.Exec(ctx, query, status, userID)
+	if err != nil {
+		return false, fmt.Errorf("repository.UpdateUserStatus: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func scanUser(row pgx.Row) (*model.User, error) {
 	var user model.User
 

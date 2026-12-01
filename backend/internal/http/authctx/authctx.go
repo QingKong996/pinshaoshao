@@ -3,12 +3,15 @@ package authctx
 import "github.com/gin-gonic/gin"
 
 const (
-	UserSubjectKey = "auth.user"
-	UserIDKey      = "auth.user.id"
-	UserTokenKey   = "auth.user.token"
-	ShopSubjectKey = "auth.shop"
-	ShopIDKey      = "auth.shop.id"
-	ShopTokenKey   = "auth.shop.token"
+	UserSubjectKey  = "auth.user"
+	UserIDKey       = "auth.user.id"
+	UserTokenKey    = "auth.user.token"
+	ShopSubjectKey  = "auth.shop"
+	ShopIDKey       = "auth.shop.id"
+	ShopTokenKey    = "auth.shop.token"
+	AdminSubjectKey = "auth.admin"
+	AdminIDKey      = "auth.admin.id"
+	AdminTokenKey   = "auth.admin.token"
 )
 
 // Subject returns the authenticated subject stored under key.
@@ -91,4 +94,13 @@ func MustShopID(c *gin.Context) int {
 		panic("authctx.MustShopID: route is not protected by ShopAuth")
 	}
 	return shopID
+}
+
+func AdminID(c *gin.Context) (int, bool) {
+	value, ok := c.Get(AdminIDKey)
+	if !ok {
+		return 0, false
+	}
+	adminID, ok := value.(int)
+	return adminID, ok && adminID > 0
 }

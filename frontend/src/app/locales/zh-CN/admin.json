@@ -1,0 +1,223 @@
+{
+  "title": "管理后台",
+  "sidebarDescription": "管理后台导航菜单",
+  "sidebarToggle": "打开导航菜单",
+  "nav": {
+    "users": "用户管理",
+    "shops": "商户管理",
+    "shopDetail": "商户详情"
+  },
+  "documentTitle": {
+    "login": "管理员登录 · {{brand}}",
+    "users": "用户管理 · 管理后台 · {{brand}}",
+    "shops": "商户管理 · 管理后台 · {{brand}}",
+    "shopDetail": "{{name}} · 管理后台 · {{brand}}"
+  },
+  "login": {
+    "title": "管理员登录",
+    "description": "请使用管理员账号登录。",
+    "fields": {
+      "username": "用户名",
+      "password": "密码"
+    },
+    "submit": "登录",
+    "submitting": "登录中…",
+    "status": "正在登录",
+    "errors": {
+      "invalidForm": "请检查用户名和密码。",
+      "invalidCredentials": "用户名或密码错误。"
+    },
+    "validation": {
+      "usernameRequired": "请输入用户名。",
+      "usernameLength": "用户名长度需为 {{min}} 至 {{max}} 个字符。",
+      "passwordRequired": "请输入密码。",
+      "passwordLength": "密码长度需为 {{min}} 至 {{max}} 个字符。"
+    }
+  },
+  "common": {
+    "loadError": "加载失败",
+    "retry": "重试",
+    "cancel": "取消",
+    "actionError": "操作失败",
+    "allStatuses": "全部状态",
+    "uncategorized": "未分类",
+    "noDescription": "暂无店铺描述。",
+    "signOut": "退出登录",
+    "signedInAs": "当前管理员：{{username}}"
+  },
+  "errors": {
+    "unknown": "出了点问题，请稍后重试。",
+    "network": "无法连接服务器，请检查网络后重试。",
+    "server": "服务器开小差了，请稍后重试。",
+    "unauthorized": "登录状态已失效，请重新登录。",
+    "notFound": "资源不存在或已被删除。",
+    "invalidQuery": "请求参数无效，请刷新页面后重试。"
+  },
+  "status": {
+    "active": "正常",
+    "banned": "已封禁"
+  },
+  "productStatus": {
+    "on_shelf": "已上架",
+    "off_shelf": "已下架"
+  },
+  "users": {
+    "title": "用户管理",
+    "searchPlaceholder": "搜索用户名或邮箱",
+    "actions": {
+      "ban": "封禁",
+      "unban": "解封"
+    },
+    "table": {
+      "user": "用户",
+      "email": "邮箱",
+      "status": "状态",
+      "createdAt": "注册时间",
+      "actions": "操作"
+    },
+    "empty": {
+      "title": "还没有用户",
+      "description": "注册用户会显示在这里。",
+      "filtered": "没有符合筛选条件的用户。"
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "封禁「{{username}}」？",
+        "description": "该用户将被强制退出登录，并在解封前无法登录。",
+        "confirm": "封禁"
+      },
+      "activate": {
+        "title": "解封「{{username}}」？",
+        "description": "该用户将可以重新登录。",
+        "confirm": "解封"
+      }
+    }
+  },
+  "shops": {
+    "title": "商户管理",
+    "searchPlaceholder": "搜索店铺、用户名或邮箱",
+    "actions": {
+      "view": "查看",
+      "ban": "封禁",
+      "unban": "解封"
+    },
+    "table": {
+      "shop": "店铺",
+      "email": "邮箱",
+      "status": "状态",
+      "products": "商品",
+      "onShelfProducts": "其中 {{count}} 件已上架",
+      "skus": "SKU",
+      "createdAt": "入驻时间",
+      "actions": "操作"
+    },
+    "empty": {
+      "title": "还没有商户",
+      "description": "注册商户会显示在这里。",
+      "filtered": "没有符合筛选条件的商户。"
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "封禁「{{name}}」？",
+        "description": "该商户将被强制退出登录，并在解封前无法访问商户中心。",
+        "confirm": "封禁"
+      },
+      "activate": {
+        "title": "解封「{{name}}」？",
+        "description": "该商户将可以重新访问商户中心。",
+        "confirm": "解封"
+      }
+    }
+  },
+  "shopDetail": {
+    "back": "返回商户列表",
+    "stats": {
+      "products": "商品数量",
+      "onShelf": "已上架",
+      "skus": "SKU 数量"
+    },
+    "meta": {
+      "username": "用户名",
+      "shopName": "店铺名称",
+      "email": "邮箱",
+      "status": "状态",
+      "createdAt": "入驻时间",
+      "updatedAt": "更新时间"
+    },
+    "tabs": {
+      "products": "商品",
+      "categories": "分类",
+      "inventory": "库存"
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "封禁「{{name}}」？",
+        "description": "该商户将被强制退出登录，并在解封前无法访问商户中心。",
+        "confirm": "封禁"
+      },
+      "activate": {
+        "title": "解封「{{name}}」？",
+        "description": "该商户将可以重新访问商户中心。",
+        "confirm": "解封"
+      }
+    }
+  },
+  "products": {
+    "searchPlaceholder": "搜索商品名称或描述",
+    "filters": {
+      "allCategories": "全部分类"
+    },
+    "table": {
+      "product": "商品",
+      "category": "分类",
+      "status": "状态",
+      "skus": "SKU",
+      "price": "价格",
+      "totalStock": "总库存",
+      "availableStock": "可售库存",
+      "createdAt": "创建时间"
+    },
+    "empty": {
+      "title": "还没有商品",
+      "description": "该商户还没有创建商品。",
+      "filtered": "没有符合筛选条件的商品。"
+    }
+  },
+  "categories": {
+    "searchPlaceholder": "搜索分类名称",
+    "count": "共 {{count}} 个分类",
+    "table": {
+      "name": "分类名称",
+      "productCount": "商品数量",
+      "createdAt": "创建时间",
+      "updatedAt": "更新时间"
+    },
+    "empty": {
+      "title": "还没有分类",
+      "description": "该商户还没有创建分类。",
+      "filtered": "没有符合搜索条件的分类。"
+    }
+  },
+  "inventory": {
+    "searchPlaceholder": "搜索商品或规格",
+    "table": {
+      "product": "商品",
+      "specs": "规格",
+      "category": "分类",
+      "price": "单价",
+      "totalStock": "总库存",
+      "frozenStock": "冻结库存",
+      "availableStock": "可售库存",
+      "status": "状态",
+      "updatedAt": "更新时间"
+    },
+    "enabled": "启用",
+    "disabled": "停用",
+    "defaultSpecs": "默认规格",
+    "empty": {
+      "title": "还没有库存记录",
+      "description": "商户为商品添加 SKU 后会显示库存。",
+      "filtered": "没有符合筛选条件的库存记录。"
+    }
+  }
+}

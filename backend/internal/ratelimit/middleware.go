@@ -76,6 +76,10 @@ func ShopMiddleware(limiter Limiter) gin.HandlerFunc {
 	return principalMiddleware(limiter, RoleShop, authctx.ShopID)
 }
 
+func AdminMiddleware(limiter Limiter) gin.HandlerFunc {
+	return principalMiddleware(limiter, RoleAdmin, authctx.AdminID)
+}
+
 func principalMiddleware(
 	limiter Limiter,
 	role Role,
