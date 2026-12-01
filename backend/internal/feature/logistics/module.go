@@ -1,6 +1,7 @@
 package logistics
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"pinshaoshao/internal/feature/logistics/repository"
 	"pinshaoshao/internal/feature/logistics/service"
 	"pinshaoshao/internal/feature/order/shippingport"
+	"pinshaoshao/internal/worker"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +24,8 @@ import (
 const (
 	defaultPublicBaseURL    = "http://localhost:8080"
 	defaultWebhookTolerance = 5 * time.Minute
+	dispatchPollInterval    = 15 * time.Second
+	dispatchBatchSize       = 10
 )
 
 var (
@@ -38,6 +42,7 @@ type Config struct {
 	HTTPClient       *http.Client
 	GatewayUsername  string
 	GatewayPassword  string
+	DispatchInterval time.Duration
 }
 
 func ConfigFromEnv() Config {
@@ -72,6 +77,7 @@ func ConfigFromEnv() Config {
 type Module struct {
 	shipments *controller.ShipmentController
 	webhook   *controller.WebhookHandler
+	dispatch  *worker.Poller
 }
 
 func NewModule(
@@ -116,7 +122,18 @@ func NewModule(
 			config.WebhookSecret,
 			config.WebhookTolerance,
 		),
+		dispatch: worker.New(config.DispatchInterval, func(ctx context.Context) {
+			shipmentService.ProcessDueDispatches(ctx, dispatchBatchSize)
+		}),
 	}, nil
+}
+
+func (m *Module) StartBackgroundWorkers(ctx context.Context) {
+	m.dispatch.Start(ctx)
+}
+
+func (m *Module) StopBackgroundWorkers() {
+	m.dispatch.Stop()
 }
 
 func (c Config) withDefaults() Config {
@@ -131,6 +148,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.WebhookTolerance <= 0 {
 		c.WebhookTolerance = defaultWebhookTolerance
+	}
+	if c.DispatchInterval <= 0 {
+		c.DispatchInterval = dispatchPollInterval
 	}
 	return c
 }

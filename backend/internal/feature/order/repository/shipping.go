@@ -28,7 +28,14 @@ func (r *OrderRepository) LoadShippingTarget(
 	subOrderID int,
 	forUpdate bool,
 ) (*ordermodel.ShipmentTarget, error) {
-	return loadShippingTarget(ctx, database.Conn(ctx, r.pool), shopID, subOrderID, forUpdate)
+	if !forUpdate {
+		return r.GetShippingTarget(ctx, shopID, subOrderID)
+	}
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return loadShippingTarget(ctx, tx, shopID, subOrderID, true)
 }
 
 func loadShippingTarget(
@@ -114,8 +121,12 @@ ORDER BY id`
 }
 
 func (r *OrderRepository) LockOrder(ctx context.Context, orderID int) error {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return err
+	}
 	var id int
-	if err := database.Conn(ctx, r.pool).QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id FROM orders WHERE id = $1 FOR UPDATE`, orderID).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.ErrOrderNotFound
 		}

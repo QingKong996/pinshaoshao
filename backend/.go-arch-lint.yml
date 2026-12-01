@@ -58,6 +58,8 @@ components:
   feature_feed:
     in: internal/feature/feed/**
   inventory_api:
+    in: internal/feature/inventory/stockport
+  inventory_wiring:
     in: internal/feature/inventory
   inventory_impl:
     in:
@@ -138,6 +140,10 @@ deps:
       - feature_feed
   inventory_api:
     mayDependOn:
+      - inventory_impl
+  inventory_wiring:
+    mayDependOn:
+      - inventory_api
       - inventory_impl
   inventory_impl:
     mayDependOn:

@@ -96,6 +96,10 @@ func (r *ProductSKURepository) LockSKUs(
 	ctx context.Context,
 	skuIDs []int64,
 ) (map[int]catalogport.SKU, error) {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	const query = `SELECT ps.id, p.id, p.name, ps.specs, ps.price_cents,
        p.shop_id, s.name, s.status::text, p.status::text, ps.is_enabled
 FROM product_skus ps
@@ -105,7 +109,7 @@ WHERE ps.id = ANY($1::bigint[])
 ORDER BY p.id, ps.id
 FOR SHARE OF p, ps, s`
 
-	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, skuIDs)
+	rows, err := tx.Query(ctx, query, skuIDs)
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
 	}

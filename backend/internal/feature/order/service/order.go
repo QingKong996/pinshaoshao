@@ -11,7 +11,7 @@ import (
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/delivery"
 	"pinshaoshao/internal/feature/cart/checkoutport"
-	"pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/product/catalogport"
@@ -110,7 +110,7 @@ type OrderService struct {
 	orderRepository OrderRepository
 	checkout        checkoutport.Checkout
 	catalog         catalogport.Catalog
-	reservation     inventory.Reservation
+	reservation     stockport.Reservation
 	txManager       database.TxManager
 }
 
@@ -118,7 +118,7 @@ func NewOrderService(
 	orderRepository OrderRepository,
 	checkout checkoutport.Checkout,
 	catalog catalogport.Catalog,
-	reservation inventory.Reservation,
+	reservation stockport.Reservation,
 	txManager database.TxManager,
 ) *OrderService {
 	return &OrderService{
@@ -315,9 +315,9 @@ func (s *OrderService) freeze(
 	ctx context.Context,
 	quantities map[int]int,
 ) error {
-	items := make([]inventory.ReservationItem, 0, len(quantities))
+	items := make([]stockport.ReservationItem, 0, len(quantities))
 	for skuID, quantity := range quantities {
-		items = append(items, inventory.ReservationItem{
+		items = append(items, stockport.ReservationItem{
 			SKUID:    skuID,
 			Quantity: quantity,
 		})
@@ -327,9 +327,9 @@ func (s *OrderService) freeze(
 	})
 	if err := s.reservation.Freeze(ctx, items); err != nil {
 		switch {
-		case errors.Is(err, inventory.ErrInsufficientStock):
+		case errors.Is(err, stockport.ErrInsufficientStock):
 			return apperr.ErrInsufficientStock
-		case errors.Is(err, inventory.ErrInventoryItemNotFound):
+		case errors.Is(err, stockport.ErrInventoryItemNotFound):
 			return apperr.ErrProductUnavailable
 		default:
 			return err

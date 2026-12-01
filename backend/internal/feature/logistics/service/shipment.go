@@ -29,6 +29,9 @@ var shipmentNamespace = uuid.MustParse("6f1b9b76-6f19-4f2b-9816-94c1e7d0063d")
 
 type ShipmentRepository interface {
 	GetBySubOrder(ctx context.Context, shopID int, subOrderID int) (*model.Shipment, bool, error)
+	SaveDispatch(ctx context.Context, dispatch model.Dispatch) (model.Dispatch, error)
+	ClaimDueDispatch(ctx context.Context) (*model.Dispatch, error)
+	DeleteDispatch(ctx context.Context, subOrderID int) error
 	Create(ctx context.Context, shipment *model.Shipment) (*model.Shipment, bool, error)
 	GetForMerchant(ctx context.Context, shopID int, shipmentNo string) (*model.Shipment, error)
 	ListForMerchant(ctx context.Context, shopID int, filter model.ListFilter) (*model.ListResult, error)
@@ -105,26 +108,56 @@ func (s *ShipmentService) Ship(
 	switch target.Status {
 	case "awaiting_shipment":
 	case "shipped", "completed":
+		existing, found, err := s.repository.GetBySubOrder(ctx, shopID, subOrderID)
+		if err != nil {
+			return nil, false, fmt.Errorf("service.Ship: %w", err)
+		}
+		if found {
+			return existing, false, nil
+		}
 		return nil, false, apperr.ErrShipmentConflict
 	default:
 		return nil, false, apperr.ErrOrderNotShippable
 	}
 
 	shipmentNo := uuid.NewSHA1(shipmentNamespace, []byte(fmt.Sprintf("sub-order:%d", subOrderID)))
-	result, err := s.gateway.Dispatch(ctx, model.ProviderShipmentRequest{
-		MerchantOrderNo: shipmentNo.String(),
-		ItemSummary:     target.ItemSummary,
-		Carrier:         carrier,
-		ReceiverName:    target.ReceiverName,
-		ReceiverPhone:   target.ReceiverPhone,
-		ReceiverAddress: target.ShippingAddress,
-		NotifyURL:       s.notifyURL,
+	dispatch, err := s.repository.SaveDispatch(ctx, model.Dispatch{
+		SubOrderID: target.SubOrderID,
+		ShopID:     target.ShopID,
+		Request: model.ProviderShipmentRequest{
+			MerchantOrderNo: shipmentNo.String(),
+			ItemSummary:     target.ItemSummary,
+			Carrier:         carrier,
+			ReceiverName:    target.ReceiverName,
+			ReceiverPhone:   target.ReceiverPhone,
+			ReceiverAddress: target.ShippingAddress,
+			NotifyURL:       s.notifyURL,
+		},
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("service.Ship: %w", err)
 	}
-	if err := validateProviderResult(shipmentNo.String(), result); err != nil {
+	shipment, created, err := s.dispatch(ctx, dispatch)
+	if err != nil {
 		return nil, false, fmt.Errorf("service.Ship: %w", err)
+	}
+	return shipment, created, nil
+}
+
+func (s *ShipmentService) dispatch(ctx context.Context, dispatch model.Dispatch) (*model.Shipment, bool, error) {
+	existing, found, err := s.repository.GetBySubOrder(ctx, dispatch.ShopID, dispatch.SubOrderID)
+	if err != nil {
+		return nil, false, err
+	}
+	if found {
+		return existing, false, s.repository.DeleteDispatch(ctx, dispatch.SubOrderID)
+	}
+	result, err := s.gateway.Dispatch(ctx, dispatch.Request)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := validateProviderResult(dispatch.Request.MerchantOrderNo, result); err != nil {
+		return nil, false, err
 	}
 
 	shippedAt := time.Now().UTC()
@@ -132,20 +165,18 @@ func (s *ShipmentService) Ship(
 		shippedAt = result.DispatchedAt.UTC()
 	}
 	shipment := &model.Shipment{
-		ShipmentNo:         shipmentNo.String(),
-		SubOrderID:         target.SubOrderID,
-		OrderID:            target.OrderID,
-		UserID:             target.UserID,
-		ShopID:             target.ShopID,
+		ShipmentNo:         dispatch.Request.MerchantOrderNo,
+		SubOrderID:         dispatch.SubOrderID,
+		ShopID:             dispatch.ShopID,
 		Provider:           providerMockLogistics,
 		ProviderShipmentNo: result.ShipmentNo,
 		ProviderTrackingNo: result.TrackingNo,
 		Carrier:            result.Carrier,
 		Status:             result.Status,
-		ItemSummary:        target.ItemSummary,
-		ReceiverName:       target.ReceiverName,
-		ReceiverPhone:      target.ReceiverPhone,
-		ReceiverAddress:    target.ShippingAddress,
+		ItemSummary:        dispatch.Request.ItemSummary,
+		ReceiverName:       dispatch.Request.ReceiverName,
+		ReceiverPhone:      dispatch.Request.ReceiverPhone,
+		ReceiverAddress:    dispatch.Request.ReceiverAddress,
 		OriginCity:         result.OriginCity,
 		DestinationCity:    result.DestinationCity,
 		CurrentLocation:    result.CurrentLocation,
@@ -163,8 +194,8 @@ func (s *ShipmentService) Ship(
 	err = s.transactor.WithinTx(ctx, func(ctx context.Context) error {
 		lockedTarget, transitioned, err := s.orders.ShipSubOrder(
 			ctx,
-			target.ShopID,
-			target.SubOrderID,
+			dispatch.ShopID,
+			dispatch.SubOrderID,
 			shipment.ShippedAt,
 		)
 		if err != nil {
@@ -175,8 +206,8 @@ func (s *ShipmentService) Ship(
 		if !transitioned {
 			existing, found, err := s.repository.GetBySubOrder(
 				ctx,
-				target.ShopID,
-				target.SubOrderID,
+				dispatch.ShopID,
+				dispatch.SubOrderID,
 			)
 			if err != nil {
 				return err
@@ -185,19 +216,21 @@ func (s *ShipmentService) Ship(
 				return apperr.ErrShipmentConflict
 			}
 			stored = existing
-			return nil
+			return s.repository.DeleteDispatch(ctx, dispatch.SubOrderID)
 		}
 		stored, created, err = s.repository.Create(ctx, shipment)
 		if err != nil {
 			return err
 		}
 		if stored.DeliveredAt != nil {
-			return mapOrderError(s.orders.CompleteSubOrder(ctx, stored.SubOrderID, *stored.DeliveredAt))
+			if err := s.orders.CompleteSubOrder(ctx, stored.SubOrderID, *stored.DeliveredAt); err != nil {
+				return mapOrderError(err)
+			}
 		}
-		return nil
+		return s.repository.DeleteDispatch(ctx, dispatch.SubOrderID)
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("service.Ship: %w", err)
+		return nil, false, err
 	}
 	return stored, created, nil
 }

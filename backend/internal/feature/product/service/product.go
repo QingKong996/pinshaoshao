@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/model"
 	"strings"
@@ -51,14 +51,14 @@ type ProductCategoryReader interface {
 type ProductService struct {
 	productRepository ProductRepository
 	categoryReader    ProductCategoryReader
-	inventory         inventory.Lifecycle
+	inventory         stockport.Lifecycle
 	transactor        database.TxManager
 }
 
 func NewProductService(
 	productRepository ProductRepository,
 	categoryReader ProductCategoryReader,
-	inventoryLifecycle inventory.Lifecycle,
+	inventoryLifecycle stockport.Lifecycle,
 	transactor database.TxManager,
 ) *ProductService {
 	return &ProductService{
@@ -166,7 +166,7 @@ func (s *ProductService) Delete(ctx context.Context, shopID int, productID int) 
 			return err
 		}
 		if err := s.inventory.DeleteEmptyForProduct(ctx, productID); err != nil {
-			if errors.Is(err, inventory.ErrInventoryNotEmpty) {
+			if errors.Is(err, stockport.ErrInventoryNotEmpty) {
 				return apperr.ErrProductHasInventory
 			}
 			return err

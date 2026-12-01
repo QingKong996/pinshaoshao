@@ -18,6 +18,7 @@ import (
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	ordermodel "pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
+	"pinshaoshao/internal/feature/product/catalogport"
 	productmodel "pinshaoshao/internal/feature/product/model"
 	productrepository "pinshaoshao/internal/feature/product/repository"
 	shopmodel "pinshaoshao/internal/feature/shop/model"
@@ -184,6 +185,19 @@ type testOrderLine struct {
 	Quantity int
 }
 
+func lockCatalogSKUs(t *testing.T, ctx context.Context, skuIDs []int64) map[int]catalogport.SKU {
+	t.Helper()
+	var catalog map[int]catalogport.SKU
+	if err := database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		var err error
+		catalog, err = productrepository.NewProductSKURepository(testPool).LockSKUs(ctx, skuIDs)
+		return err
+	}); err != nil {
+		t.Fatalf("lock catalog SKUs: %v", err)
+	}
+	return catalog
+}
+
 func createTestOrder(
 	t *testing.T,
 	userID int,
@@ -198,10 +212,7 @@ func createTestOrder(
 	for _, line := range lines {
 		skuIDs = append(skuIDs, int64(line.SKUID))
 	}
-	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(ctx, skuIDs)
-	if err != nil {
-		t.Fatalf("lock catalog SKUs: %v", err)
-	}
+	catalog := lockCatalogSKUs(t, ctx, skuIDs)
 	items := make([]ordermodel.CheckoutItem, 0, len(lines))
 	for _, line := range lines {
 		sku, ok := catalog[line.SKUID]

@@ -18,11 +18,15 @@ func (r *OrderRepository) LockForCancel(
 	userID int,
 	orderID int,
 ) (*model.CancelTarget, error) {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	const query = `SELECT id, user_id, status::text
 FROM orders
 WHERE id = $1 AND user_id = $2
 FOR UPDATE`
-	target, err := lockCancelTarget(ctx, database.Conn(ctx, r.pool), query, orderID, userID)
+	target, err := lockCancelTarget(ctx, tx, query, orderID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.ErrOrderNotFound
 	}
@@ -34,13 +38,17 @@ func (r *OrderRepository) LockDueForCancel(
 	orderID int,
 	dueBefore time.Time,
 ) (*model.CancelTarget, error) {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	const query = `SELECT id, user_id, status::text
 FROM orders
 WHERE id = $1
   AND status = 'pending_payment'
   AND created_at <= $2
 FOR UPDATE`
-	target, err := lockCancelTarget(ctx, database.Conn(ctx, r.pool), query, orderID, dueBefore.UTC())
+	target, err := lockCancelTarget(ctx, tx, query, orderID, dueBefore.UTC())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

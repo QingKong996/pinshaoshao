@@ -198,7 +198,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	})
 }
 
-func TestShipmentRetryRecoversDeliveredShipment(t *testing.T) {
+func TestShipmentDispatchWorkerRecoversDeliveredShipment(t *testing.T) {
 	resetDatabase(t)
 	ctx := context.Background()
 	buyerID := insertBuyer(t)
@@ -248,19 +248,32 @@ FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedA
 		t.Fatalf("restore shipment inserts: %v", err)
 	}
 
-	var shipment logisticsdto.ShipmentResponse
-	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusCreated, &shipment)
-	if shipment.Status != "delivered" ||
-		!shipment.ShippedAt.Equal(dispatchedAt) ||
-		shipment.DeliveredAt == nil ||
-		!shipment.DeliveredAt.Equal(deliveredAt) {
-		t.Fatalf("recovered shipment = %+v, want provider status and timestamps", shipment)
+	if _, err := testPool.Exec(ctx, `UPDATE shipment_dispatches SET next_attempt_at = now() WHERE sub_order_id = $1`, order.SubOrders[0].ID); err != nil {
+		t.Fatalf("make shipment dispatch due: %v", err)
 	}
+
+	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
+		var recovered bool
+		if err := testPool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shipments WHERE sub_order_id = $1)`, order.SubOrders[0].ID).Scan(&recovered); err != nil {
+			t.Fatalf("read recovered shipment: %v", err)
+		}
+		return recovered
+	})
 
 	var replayed logisticsdto.ShipmentResponse
 	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusOK, &replayed)
-	if replayed.ShipmentNo != shipment.ShipmentNo {
-		t.Fatalf("replayed shipment number = %s, want %s", replayed.ShipmentNo, shipment.ShipmentNo)
+	if replayed.Status != "delivered" ||
+		!replayed.ShippedAt.Equal(dispatchedAt) ||
+		replayed.DeliveredAt == nil ||
+		!replayed.DeliveredAt.Equal(deliveredAt) {
+		t.Fatalf("recovered shipment = %+v, want provider status and timestamps", replayed)
+	}
+	var pending int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM shipment_dispatches WHERE sub_order_id = $1`, order.SubOrders[0].ID).Scan(&pending); err != nil {
+		t.Fatalf("read pending dispatch: %v", err)
+	}
+	if pending != 0 {
+		t.Fatalf("pending dispatches = %d, want 0", pending)
 	}
 	requireInventoryAfterShipment(t, skuID, 8, 0)
 

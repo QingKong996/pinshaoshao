@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	"pinshaoshao/internal/feature/order/apperr"
 	"pinshaoshao/internal/feature/order/model"
 	"pinshaoshao/internal/feature/order/paymentport"
@@ -113,16 +113,16 @@ func (s *OrderService) ShipSubOrder(
 	if len(target.Items) == 0 {
 		return nil, false, apperr.ErrOrderStateInvalid
 	}
-	reservations := make([]inventory.ReservationItem, 0, len(target.Items))
+	reservations := make([]stockport.ReservationItem, 0, len(target.Items))
 	for _, item := range target.Items {
-		reservations = append(reservations, inventory.ReservationItem{
+		reservations = append(reservations, stockport.ReservationItem{
 			SKUID:    item.SKUID,
 			Quantity: item.Quantity,
 		})
 	}
 	if err := s.reservation.Commit(ctx, reservations); err != nil {
-		if errors.Is(err, inventory.ErrReservationInvalid) ||
-			errors.Is(err, inventory.ErrInventoryItemNotFound) {
+		if errors.Is(err, stockport.ErrReservationInvalid) ||
+			errors.Is(err, stockport.ErrInventoryItemNotFound) {
 			return nil, false, apperr.ErrOrderStateInvalid
 		}
 		return nil, false, fmt.Errorf("service.ShipSubOrder: %w", err)

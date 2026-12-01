@@ -118,6 +118,7 @@ func TestShipmentServiceRejectsMismatchedEventAndStatus(t *testing.T) {
 type fakeShippingGateway struct {
 	request model.ProviderShipmentRequest
 	result  *model.ProviderShipmentResult
+	calls   int
 }
 
 type noopTransactor struct{}
@@ -131,6 +132,7 @@ func (g *fakeShippingGateway) Dispatch(
 	input model.ProviderShipmentRequest,
 ) (*model.ProviderShipmentResult, error) {
 	g.request = input
+	g.calls++
 	if g.result != nil {
 		result := *g.result
 		result.MerchantNo = input.MerchantOrderNo
@@ -172,6 +174,9 @@ func (o *fakeOrderLifecycle) CompleteSubOrder(_ context.Context, _ int, _ time.T
 type fakeShipmentRepository struct {
 	createdCarrier  string
 	applyEventCalls int
+	dispatch        *model.Dispatch
+	createErr       error
+	createCalls     int
 }
 
 func (r *fakeShipmentRepository) GetBySubOrder(_ context.Context, _ int, _ int) (*model.Shipment, bool, error) {
@@ -179,8 +184,28 @@ func (r *fakeShipmentRepository) GetBySubOrder(_ context.Context, _ int, _ int) 
 }
 
 func (r *fakeShipmentRepository) Create(_ context.Context, shipment *model.Shipment) (*model.Shipment, bool, error) {
+	r.createCalls++
+	if r.createErr != nil {
+		return nil, false, r.createErr
+	}
 	r.createdCarrier = shipment.Carrier
 	return shipment, true, nil
+}
+
+func (r *fakeShipmentRepository) SaveDispatch(_ context.Context, dispatch model.Dispatch) (model.Dispatch, error) {
+	if r.dispatch == nil {
+		r.dispatch = &dispatch
+	}
+	return *r.dispatch, nil
+}
+
+func (r *fakeShipmentRepository) ClaimDueDispatch(context.Context) (*model.Dispatch, error) {
+	return r.dispatch, nil
+}
+
+func (r *fakeShipmentRepository) DeleteDispatch(context.Context, int) error {
+	r.dispatch = nil
+	return nil
 }
 
 func (r *fakeShipmentRepository) GetForMerchant(_ context.Context, _ int, _ string) (*model.Shipment, error) {
