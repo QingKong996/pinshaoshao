@@ -1,34 +1,28 @@
 package order
 
 import (
-	"context"
-
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/cart/checkoutport"
-	"pinshaoshao/internal/feature/inventory/stockport"
-	ordercontroller "pinshaoshao/internal/feature/order/controller"
-	"pinshaoshao/internal/feature/order/paymentport"
-	orderrepository "pinshaoshao/internal/feature/order/repository"
-	orderservice "pinshaoshao/internal/feature/order/service"
-	"pinshaoshao/internal/feature/order/shippingport"
-	"pinshaoshao/internal/feature/product/catalogport"
+	"pinshaoshao/internal/feature/cart/application/checkoutport"
+	"pinshaoshao/internal/feature/inventory/application/stockport"
+	"pinshaoshao/internal/feature/order/application"
+	"pinshaoshao/internal/feature/order/application/paymentport"
+	"pinshaoshao/internal/feature/order/application/shippingport"
+	"pinshaoshao/internal/feature/order/infrastructure"
+	"pinshaoshao/internal/feature/order/interface"
+	"pinshaoshao/internal/feature/product/application/catalogport"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type CancellationService interface {
-	Cancel(ctx context.Context, userID int, orderID int) error
-}
-
 type Module struct {
-	controller        *ordercontroller.OrderController
-	orderService      *orderservice.OrderService
+	controller        *interfaces.OrderController
+	orderService      *application.OrderService
 	cancellationStore cancelport.OrderStore
 	paymentLifecycle  paymentport.Lifecycle
 	shippingLifecycle shippingport.Lifecycle
-	canceller         ordercontroller.OrderCanceller
+	canceller         bool
 }
 
 // NewModule wires the order feature and its stock reservation dependency.
@@ -38,8 +32,8 @@ func NewModule(
 	catalog catalogport.Catalog,
 	reservation stockport.Reservation,
 ) *Module {
-	orderRepository := orderrepository.NewOrderRepository(pool)
-	orderService := orderservice.NewOrderService(
+	orderRepository := infrastructure.NewOrderRepository(pool)
+	orderService := application.NewOrderService(
 		orderRepository,
 		checkout,
 		catalog,
@@ -47,18 +41,17 @@ func NewModule(
 		database.NewTransactor(pool),
 	)
 	return &Module{
-		controller:        ordercontroller.NewOrderController(orderService),
+		controller:        interfaces.NewOrderController(orderService),
 		orderService:      orderService,
-		cancellationStore: newCancellationOrderStore(orderRepository),
+		cancellationStore: application.NewCancellationOrderStore(orderRepository),
 		paymentLifecycle:  orderService,
 		shippingLifecycle: orderService,
 	}
 }
 
-func (m *Module) SetCancellation(canceller CancellationService) {
-	adapter := orderCancellationAdapter{service: canceller}
-	m.canceller = adapter
-	m.controller.SetCanceller(adapter)
+func (m *Module) SetCancellation(canceller interfaces.OrderCanceller) {
+	m.controller.SetCanceller(interfaces.AdaptCancellation(canceller))
+	m.canceller = true
 }
 
 // CancellationOrderPort returns the order operations needed by cancellation.
@@ -78,22 +71,10 @@ func (m *Module) ShippingLifecycle() shippingport.Lifecycle {
 
 // Register mounts the buyer order routes on the engine.
 func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
-	protected := r.Group("/api/v1")
-	protected.Use(authMiddleware)
-	protected.POST("/orders", m.controller.Create)
-	protected.POST("/orders/direct", m.controller.CreateDirect)
-	protected.GET("/orders", m.controller.List)
-	protected.GET("/orders/:orderID", m.controller.Get)
-	if m.canceller != nil {
-		protected.POST("/orders/:orderID/cancel", m.controller.Cancel)
-	}
+	interfaces.Register(r, authMiddleware, m.controller, m.canceller)
 }
 
 // RegisterMerchant mounts the shop-scoped order routes on the engine.
 func (m *Module) RegisterMerchant(r *gin.Engine, authMiddleware gin.HandlerFunc) {
-	protected := r.Group("/api/v1/merchant")
-	protected.Use(authMiddleware)
-	protected.GET("/orders", m.controller.ListMerchant)
-	protected.GET("/orders/:subOrderID", m.controller.GetMerchant)
-	protected.GET("/orders/:subOrderID/receiver", m.controller.GetMerchantReceiver)
+	interfaces.RegisterMerchant(r, authMiddleware, m.controller)
 }

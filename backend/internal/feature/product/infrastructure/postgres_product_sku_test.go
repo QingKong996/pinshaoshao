@@ -1,0 +1,210 @@
+//go:build integration
+
+package infrastructure_test
+
+import (
+	"context"
+	productinfra "pinshaoshao/internal/feature/product/infrastructure"
+	"testing"
+
+	"pinshaoshao/internal/feature/product/domain"
+)
+
+func TestProductSKURepository(t *testing.T) {
+	ctx := context.Background()
+	skuRepository := productinfra.NewProductSKURepository(testPool)
+
+	t.Run("creates a product sku", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+
+		sku := &domain.ProductSKU{
+			ProductID:  product.ID,
+			Specs:      map[string]string{"color": "black", "size": "M"},
+			PriceCents: 1999,
+			IsEnabled:  true,
+		}
+		if err := createProductSKU(ctx, skuRepository, sku); err != nil {
+			t.Fatalf("create product sku: %v", err)
+		}
+		if sku.ID == 0 {
+			t.Fatal("product sku ID was not assigned")
+		}
+		if sku.CreatedAt.IsZero() || sku.UpdatedAt.IsZero() {
+			t.Fatalf("timestamps are not set: %+v", sku)
+		}
+
+		skus, err := skuRepository.ListProductSKUsByProductID(ctx, product.ID)
+		if err != nil {
+			t.Fatalf("list product skus: %v", err)
+		}
+		if len(skus) != 1 {
+			t.Fatalf("product sku count = %d, want 1", len(skus))
+		}
+		got := skus[0]
+		if got.ProductID != product.ID || got.PriceCents != 1999 || !got.IsEnabled {
+			t.Fatalf("product sku = %+v, want created values", got)
+		}
+		if got.Specs["color"] != "black" || got.Specs["size"] != "M" {
+			t.Fatalf("specs = %v, want color=black size=M", got.Specs)
+		}
+
+		var totalStock, frozenStock int
+		if err := testPool.QueryRow(ctx, `SELECT total_stock, frozen_stock FROM inventory_items WHERE sku_id = $1`, sku.ID).Scan(&totalStock, &frozenStock); err != nil {
+			t.Fatalf("get inventory item: %v", err)
+		}
+		if totalStock != 0 || frozenStock != 0 {
+			t.Fatalf("inventory = %d/%d, want zero stock", totalStock, frozenStock)
+		}
+	})
+
+	t.Run("lists the skus of a product ordered by id", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		otherProduct := insertProduct(t, shop.ID)
+
+		specsByProduct := map[int][]map[string]string{
+			product.ID:      {{"color": "black"}, {"color": "white"}},
+			otherProduct.ID: {{"color": "black"}},
+		}
+		for productID, specs := range specsByProduct {
+			for _, spec := range specs {
+				sku := &domain.ProductSKU{ProductID: productID, Specs: spec}
+				if err := createProductSKU(ctx, skuRepository, sku); err != nil {
+					t.Fatalf("create product sku: %v", err)
+				}
+			}
+		}
+
+		skus, err := skuRepository.ListProductSKUsByProductID(ctx, product.ID)
+		if err != nil {
+			t.Fatalf("list product skus: %v", err)
+		}
+		if len(skus) != 2 {
+			t.Fatalf("product sku count = %d, want 2", len(skus))
+		}
+		for i, want := range []string{"black", "white"} {
+			if skus[i].Specs["color"] != want {
+				t.Fatalf("product sku %d color = %q, want %q", i, skus[i].Specs["color"], want)
+			}
+		}
+	})
+
+	t.Run("rejects duplicate specs", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		specs := map[string]string{"color": "black"}
+
+		if err := createProductSKU(ctx, skuRepository, &domain.ProductSKU{ProductID: product.ID, Specs: specs}); err != nil {
+			t.Fatalf("create product sku: %v", err)
+		}
+
+		err := createProductSKU(ctx, skuRepository, &domain.ProductSKU{ProductID: product.ID, Specs: specs})
+		requireErrorIs(t, err, domain.ErrProductSKUAlreadyExists)
+	})
+
+	t.Run("rejects an unknown product", func(t *testing.T) {
+		resetDatabase(t)
+
+		err := createProductSKU(ctx, skuRepository, &domain.ProductSKU{
+			ProductID: 404,
+			Specs:     map[string]string{"color": "black"},
+		})
+		requireErrorIs(t, err, domain.ErrProductNotFound)
+	})
+
+}
+
+func TestProductSKUUpdateAndDelete(t *testing.T) {
+	ctx := context.Background()
+	skuRepository := productinfra.NewProductSKURepository(testPool)
+
+	t.Run("updates only the provided fields", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
+
+		price := int64(2999)
+		got, err := skuRepository.UpdateProductSKU(ctx, product.ID, sku.ID, &domain.ProductSKUUpdate{PriceCents: &price})
+		if err != nil {
+			t.Fatalf("update product sku: %v", err)
+		}
+		if got.PriceCents != 2999 {
+			t.Fatalf("price = %d, want 2999", got.PriceCents)
+		}
+		if got.Specs["color"] != "black" || !got.IsEnabled {
+			t.Fatalf("product sku = %+v, want unchanged fields", got)
+		}
+	})
+
+	t.Run("allows changing the spec keys of the only sku", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
+
+		specs := map[string]string{"size": "M"}
+		got, err := skuRepository.UpdateProductSKU(ctx, product.ID, sku.ID, &domain.ProductSKUUpdate{Specs: specs})
+		if err != nil {
+			t.Fatalf("update product sku: %v", err)
+		}
+		if got.Specs["size"] != "M" {
+			t.Fatalf("specs = %v, want size=M", got.Specs)
+		}
+	})
+
+	t.Run("rejects an unknown sku", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+
+		price := int64(1)
+		_, err := skuRepository.UpdateProductSKU(ctx, product.ID, 404, &domain.ProductSKUUpdate{PriceCents: &price})
+		requireErrorIs(t, err, domain.ErrProductSKUNotFound)
+	})
+
+	t.Run("deletes the sku", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{"color": "black"}, 1999)
+
+		if err := deleteProductSKU(ctx, skuRepository, product.ID, sku.ID); err != nil {
+			t.Fatalf("delete product sku: %v", err)
+		}
+		skus, err := skuRepository.ListProductSKUsByProductID(ctx, product.ID)
+		if err != nil {
+			t.Fatalf("list product skus: %v", err)
+		}
+		if len(skus) != 0 {
+			t.Fatalf("product sku count = %d, want 0", len(skus))
+		}
+	})
+
+	t.Run("rejects deleting an unknown sku", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+
+		requireErrorIs(t, skuRepository.DeleteProductSKU(ctx, product.ID, 404), domain.ErrProductSKUNotFound)
+	})
+}
+
+func createTestSKU(t *testing.T, ctx context.Context, skuRepository *productinfra.ProductSKURepository, productID int, specs map[string]string, priceCents int64) *domain.ProductSKU {
+	t.Helper()
+
+	sku := &domain.ProductSKU{
+		ProductID:  productID,
+		Specs:      specs,
+		PriceCents: priceCents,
+		IsEnabled:  true,
+	}
+	if err := createProductSKU(ctx, skuRepository, sku); err != nil {
+		t.Fatalf("create product sku: %v", err)
+	}
+	return sku
+}

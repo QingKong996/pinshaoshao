@@ -1,0 +1,118 @@
+package interfaces
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"pinshaoshao/internal/feature/user/domain"
+
+	"pinshaoshao/internal/feature/user/application"
+	"pinshaoshao/internal/http/authctx"
+	"pinshaoshao/internal/http/httpx"
+
+	"github.com/gin-gonic/gin"
+)
+
+// UserService is the user service surface the controller depends on.
+type UserService interface {
+	Login(ctx context.Context, input application.LoginInput) (string, error)
+	Register(ctx context.Context, input application.RegisterUserInput) (string, error)
+	Logout(ctx context.Context, token string) error
+}
+
+type UserController struct {
+	userService UserService
+}
+
+func NewUserController(userService UserService) *UserController {
+	return &UserController{userService: userService}
+}
+
+// Login authenticates a user and returns a session token.
+//
+// @Summary     User login
+// @Description Verify the username and password, and return a session token on success.
+// @Tags        Authentication
+// @Accept      json
+// @Produce     json
+// @Param       request body httpx.LoginRequest true "Login credentials"
+// @Success     200 {object} httpx.TokenResponse
+// @Failure     400 {object} httpx.ErrorResponse
+// @Failure     401 {object} httpx.ErrorResponse
+// @Failure     403 {object} httpx.ErrorResponse
+// @Failure     500 {object} httpx.ErrorResponse
+// @Router      /login [post]
+func (c *UserController) Login(ctx *gin.Context) {
+	httpx.Login(ctx, func(ctx context.Context, username, password string) (string, error) {
+		return c.userService.Login(ctx, application.LoginInput{
+			Username: username,
+			Password: password,
+		})
+	}, domain.ErrInvalidCredentials, domain.ErrUserBanned)
+}
+
+// Register creates a user and returns a session token.
+//
+// @Summary     User registration
+// @Description Create an account and return a session token on success.
+// @Tags        Authentication
+// @Accept      json
+// @Produce     json
+// @Param       request body RegisterRequest true "Registration details"
+// @Success     201 {object} httpx.TokenResponse
+// @Failure     400 {object} httpx.ErrorResponse
+// @Failure     409 {object} httpx.ErrorResponse "Username or email already exists"
+// @Failure     500 {object} httpx.ErrorResponse
+// @Router      /register [post]
+func (c *UserController) Register(ctx *gin.Context) {
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("Pragma", "no-cache")
+
+	var req RegisterRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
+			Error: httpx.InvalidJSONMessage,
+		})
+		return
+	}
+
+	token, err := c.userService.Register(ctx.Request.Context(), application.RegisterUserInput{
+		Username: req.Username,
+		Password: req.Password,
+		Email:    req.Email,
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrUsernameTaken) ||
+			errors.Is(err, domain.ErrEmailTaken) {
+			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
+				Error: domain.ErrRegistrationConflict.Error(),
+			})
+			return
+		}
+		slog.ErrorContext(ctx.Request.Context(), "register user", "error", err)
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{
+			Error: httpx.InternalServerMessage,
+		})
+		return
+	}
+	ctx.JSON(http.StatusCreated, httpx.TokenResponse{
+		Token: token,
+	})
+}
+
+// Logout revokes the current session.
+//
+// @Summary     User logout
+// @Description Revoke the current session token.
+// @Tags        Authentication
+// @Security    BearerAuth
+// @Success     204
+// @Failure     401 {object} httpx.ErrorResponse
+// @Failure     403 {object} httpx.ErrorResponse
+// @Failure     500 {object} httpx.ErrorResponse
+// @Router      /logout [post]
+func (c *UserController) Logout(ctx *gin.Context) {
+	token := authctx.MustToken(ctx, authctx.UserTokenKey, "controller.UserController.Logout: route is not protected by UserAuth")
+	httpx.Logout(ctx, token, c.userService.Logout)
+}

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
-	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/transaction"
 )
 
 type Service struct {
@@ -15,7 +15,7 @@ type Service struct {
 	reservation    cancelport.Reservation
 	paymentCloser  cancelport.PaymentCloser
 	providerCloser cancelport.PaymentProviderCloser
-	txManager      database.TxManager
+	txManager      transaction.Runner
 }
 
 var errRetryCancelWithProviderClose = errors.New("retry order cancel after closing provider payment")
@@ -25,7 +25,7 @@ func NewService(
 	reservation cancelport.Reservation,
 	paymentCloser cancelport.PaymentCloser,
 	providerCloser cancelport.PaymentProviderCloser,
-	txManager database.TxManager,
+	txManager transaction.Runner,
 ) *Service {
 	return &Service{
 		orderStore:     orderStore,
@@ -55,21 +55,12 @@ func (s *Service) Cancel(ctx context.Context, userID int, orderID int) error {
 		}
 
 		err = s.txManager.WithinTx(ctx, func(ctx context.Context) error {
-			target, err := s.orderStore.LockForCancel(ctx, userID, orderID)
+			plan, err := s.orderStore.LockCancellation(ctx, userID, orderID)
 			if err != nil {
 				return err
 			}
-			if target.Status == cancelport.OrderStatusCancelled {
-				_, err := s.closePayment(ctx, target, outcome)
-				return err
-			}
-			if target.Status != cancelport.OrderStatusPendingPayment {
-				return cancelport.ErrOrderCannotCancel
-			}
-			if _, err := s.cancelTarget(ctx, target, outcome); err != nil {
-				return err
-			}
-			return nil
+			_, err = s.executeCancellation(ctx, plan, outcome)
+			return err
 		})
 		if errors.Is(err, errRetryCancelWithProviderClose) && attempt == 0 {
 			continue
@@ -96,34 +87,16 @@ func (s *Service) CancelForClosedPayment(ctx context.Context, userID int, orderI
 
 	changed := false
 	err := s.txManager.WithinTx(ctx, func(ctx context.Context) error {
-		target, err := s.orderStore.LockForCancel(ctx, userID, orderID)
+		plan, err := s.orderStore.LockCancellation(ctx, userID, orderID)
 		if err != nil {
 			return err
 		}
-		if target.Status == cancelport.OrderStatusCancelled {
-			paymentChanged, err := s.closePayment(
-				ctx,
-				target,
-				cancelport.ProviderCloseConfirmed,
-			)
-			if err != nil {
-				return err
-			}
-			changed = paymentChanged
-			return nil
-		}
-		if target.Status != cancelport.OrderStatusPendingPayment {
-			return cancelport.ErrOrderCannotCancel
-		}
-		if _, err := s.cancelTarget(
+		changed, err = s.executeCancellation(
 			ctx,
-			target,
+			plan,
 			cancelport.ProviderCloseConfirmed,
-		); err != nil {
-			return err
-		}
-		changed = true
-		return nil
+		)
+		return err
 	})
 	if err != nil {
 		return false, fmt.Errorf("service.CancelOrderForClosedPayment: %w", err)
@@ -158,14 +131,14 @@ func (s *Service) expire(ctx context.Context, orderID int) error {
 		}
 
 		err = s.txManager.WithinTx(ctx, func(ctx context.Context) error {
-			target, err := s.orderStore.LockDueForCancel(ctx, orderID, now)
+			plan, err := s.orderStore.LockExpiry(ctx, orderID, now)
 			if err != nil {
 				return err
 			}
-			if target == nil {
+			if plan == nil {
 				return nil
 			}
-			_, err = s.cancelTarget(ctx, target, outcome)
+			_, err = s.executeCancellation(ctx, plan, outcome)
 			return err
 		})
 		if errors.Is(err, errRetryCancelWithProviderClose) && attempt == 0 {
@@ -181,7 +154,7 @@ func (s *Service) ExpireForLatePayment(ctx context.Context, orderID int) error {
 		return cancelport.ErrInvalidOrderID
 	}
 	return s.txManager.WithinTx(ctx, func(ctx context.Context) error {
-		target, err := s.orderStore.LockDueForCancel(
+		plan, err := s.orderStore.LockExpiry(
 			ctx,
 			orderID,
 			time.Now(),
@@ -189,12 +162,12 @@ func (s *Service) ExpireForLatePayment(ctx context.Context, orderID int) error {
 		if err != nil {
 			return err
 		}
-		if target == nil {
+		if plan == nil {
 			return nil
 		}
-		_, err = s.cancelTarget(
+		_, err = s.executeCancellation(
 			ctx,
-			target,
+			plan,
 			cancelport.ProviderPaymentPendingSettlement,
 		)
 		return err
@@ -205,29 +178,31 @@ func (s *Service) DueOrderIDs(ctx context.Context, limit int) ([]int, error) {
 	return s.orderStore.ListExpiredOrderIDs(ctx, time.Now(), limit)
 }
 
-func (s *Service) cancelTarget(
+func (s *Service) executeCancellation(
 	ctx context.Context,
-	target *cancelport.CancelTarget,
+	plan *cancelport.CancellationPlan,
 	outcome cancelport.ProviderCloseOutcome,
 ) (bool, error) {
-	if len(target.Items) > 0 {
-		if err := s.reservation.Release(ctx, target.Items); err != nil {
+	if !plan.NeedsTransition {
+		return s.closePayment(ctx, plan, outcome)
+	}
+	if len(plan.Items) > 0 {
+		if err := s.reservation.Release(ctx, plan.Items); err != nil {
 			return false, err
 		}
 	}
-	paymentChanged, err := s.closePayment(ctx, target, outcome)
-	if err != nil {
+	if _, err := s.closePayment(ctx, plan, outcome); err != nil {
 		return false, err
 	}
-	if err := s.orderStore.MarkCancelled(ctx, target.OrderID); err != nil {
+	if err := s.orderStore.MarkCancelled(ctx, plan.OrderID); err != nil {
 		return false, err
 	}
-	return paymentChanged, nil
+	return true, nil
 }
 
 func (s *Service) closePayment(
 	ctx context.Context,
-	target *cancelport.CancelTarget,
+	plan *cancelport.CancellationPlan,
 	outcome cancelport.ProviderCloseOutcome,
 ) (bool, error) {
 	mode := cancelport.CloseModeNormal
@@ -238,7 +213,7 @@ func (s *Service) closePayment(
 		mode = cancelport.CloseModeSettlementPending
 	}
 
-	result, err := s.paymentCloser.CloseForCancellation(ctx, target.OrderID, mode)
+	result, err := s.paymentCloser.CloseForCancellation(ctx, plan.OrderID, mode)
 	if err != nil {
 		return false, err
 	}
@@ -246,13 +221,13 @@ func (s *Service) closePayment(
 		return false, nil
 	}
 	if result.AlreadySettled {
-		if target.Status == cancelport.OrderStatusCancelled {
+		if !plan.NeedsTransition {
 			return false, nil
 		}
 		return false, cancelport.ErrOrderCannotCancel
 	}
 	if outcome == cancelport.ProviderCloseNotNeeded &&
-		target.Status == cancelport.OrderStatusPendingPayment &&
+		plan.NeedsTransition &&
 		result.ProviderCloseRequired {
 		return false, errRetryCancelWithProviderClose
 	}

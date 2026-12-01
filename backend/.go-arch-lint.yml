@@ -22,14 +22,16 @@ components:
       - internal/middleware
       - internal/ratelimit
       - internal/security
+      - internal/transaction
       - internal/webhooksig
       - internal/worker
   ports:
     in:
-      - internal/feature/cart/checkoutport
-      - internal/feature/order/paymentport
-      - internal/feature/order/shippingport
-      - internal/feature/product/catalogport
+      - internal/feature/cart/application/checkoutport
+      - internal/feature/order/application/paymentport
+      - internal/feature/order/application/shippingport
+      - internal/feature/product/application/catalogport
+      - internal/feature/inventory/application/stockport
   outbox:
     in: internal/outbox
   mock_shared:
@@ -50,52 +52,41 @@ components:
   feature_cart:
     in:
       - internal/feature/cart
-      - internal/feature/cart/apperr
-      - internal/feature/cart/controller
-      - internal/feature/cart/dto
+      - internal/feature/cart/application
+      - internal/feature/cart/domain
+      - internal/feature/cart/interface
+      - internal/feature/cart/infrastructure
       - internal/feature/cart/mocks
-      - internal/feature/cart/model
-      - internal/feature/cart/repository
-      - internal/feature/cart/service
   feature_feed:
     in: internal/feature/feed/**
-  inventory_api:
-    in: internal/feature/inventory/stockport
-  inventory_wiring:
-    in: internal/feature/inventory
-  inventory_impl:
+  feature_inventory:
     in:
-      - internal/feature/inventory/apperr
-      - internal/feature/inventory/controller
-      - internal/feature/inventory/dto
+      - internal/feature/inventory
+      - internal/feature/inventory/application
+      - internal/feature/inventory/domain
+      - internal/feature/inventory/interface
+      - internal/feature/inventory/infrastructure
       - internal/feature/inventory/mocks
-      - internal/feature/inventory/model
-      - internal/feature/inventory/repository
-      - internal/feature/inventory/service
   feature_logistics:
     in: internal/feature/logistics/**
   feature_order:
     in:
       - internal/feature/order
-      - internal/feature/order/apperr
-      - internal/feature/order/controller
-      - internal/feature/order/dto
+      - internal/feature/order/application
+      - internal/feature/order/domain
+      - internal/feature/order/interface
+      - internal/feature/order/infrastructure
       - internal/feature/order/mocks
-      - internal/feature/order/model
-      - internal/feature/order/repository
-      - internal/feature/order/service
   feature_payment:
     in: internal/feature/payment/**
   feature_product:
     in:
       - internal/feature/product
-      - internal/feature/product/apperr
-      - internal/feature/product/controller
-      - internal/feature/product/dto
+      - internal/feature/product/application
+      - internal/feature/product/domain
+      - internal/feature/product/interface
+      - internal/feature/product/infrastructure
       - internal/feature/product/mocks
-      - internal/feature/product/model
-      - internal/feature/product/repository
-      - internal/feature/product/service
   feature_shop:
     in: internal/feature/shop/**
   feature_user:
@@ -143,23 +134,15 @@ deps:
   feature_feed:
     mayDependOn:
       - feature_feed
-  inventory_api:
+  feature_inventory:
     mayDependOn:
-      - inventory_impl
-  inventory_wiring:
-    mayDependOn:
-      - inventory_api
-      - inventory_impl
-  inventory_impl:
-    mayDependOn:
-      - inventory_impl
+      - feature_inventory
   feature_logistics:
     mayDependOn:
       - feature_logistics
   feature_order:
     mayDependOn:
       - feature_order
-      - inventory_api
   feature_payment:
     mayDependOn:
       - feature_payment
@@ -167,7 +150,6 @@ deps:
   feature_product:
     mayDependOn:
       - feature_product
-      - inventory_api
   feature_shop:
     mayDependOn:
       - feature_shop

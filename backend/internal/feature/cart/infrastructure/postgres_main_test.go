@@ -1,0 +1,209 @@
+//go:build integration
+
+package infrastructure_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
+	cartinfra "pinshaoshao/internal/feature/cart/infrastructure"
+	inventoryinfra "pinshaoshao/internal/feature/inventory/infrastructure"
+	productinfra "pinshaoshao/internal/feature/product/infrastructure"
+	shopinfra "pinshaoshao/internal/feature/shop/infrastructure"
+	userinfra "pinshaoshao/internal/feature/user/infrastructure"
+	"testing"
+
+	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/feature/cart/domain"
+	productdomain "pinshaoshao/internal/feature/product/domain"
+	shopdomain "pinshaoshao/internal/feature/shop/domain"
+	userdomain "pinshaoshao/internal/feature/user/domain"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+)
+
+var testPool *pgxpool.Pool
+
+func TestMain(m *testing.M) {
+	ctx := context.Background()
+
+	container, err := postgres.Run(
+		ctx,
+		"postgres:16-alpine",
+		postgres.WithDatabase("pinshaoshao_test"),
+		postgres.WithUsername("postgres"),
+		postgres.WithPassword("postgres"),
+		postgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		log.Fatalf("start postgres container: %v", err)
+	}
+
+	dsn := container.MustConnectionString(ctx, "sslmode=disable")
+	if err := migrate(ctx, dsn); err != nil {
+		log.Fatalf("migrate test database: %v", err)
+	}
+
+	testPool, err = pgxpool.New(ctx, dsn)
+	if err != nil {
+		log.Fatalf("connect test database: %v", err)
+	}
+
+	code := m.Run()
+
+	testPool.Close()
+	if err := testcontainers.TerminateContainer(container); err != nil {
+		log.Printf("terminate postgres container: %v", err)
+	}
+	os.Exit(code)
+}
+
+func migrate(ctx context.Context, dsn string) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	if err := goose.SetDialect("postgres"); err != nil {
+		return err
+	}
+	goose.SetLogger(goose.NopLogger())
+	return goose.UpContext(ctx, db, filepath.Join("..", "..", "..", "..", "migrations"))
+}
+
+func resetDatabase(t *testing.T) {
+	t.Helper()
+
+	const query = `TRUNCATE users, sessions, shops, shop_sessions, cart_items,
+products, product_skus, inventory_items RESTART IDENTITY CASCADE`
+	if _, err := testPool.Exec(context.Background(), query); err != nil {
+		t.Fatalf("reset database: %v", err)
+	}
+}
+
+func requireErrorIs(t *testing.T, err, target error) {
+	t.Helper()
+
+	if !errors.Is(err, target) {
+		t.Fatalf("error = %v, want %v", err, target)
+	}
+}
+
+func insertUser(t *testing.T, username string) *userdomain.User {
+	t.Helper()
+
+	user := &userdomain.User{
+		Username:     username,
+		PasswordHash: "test-password-hash",
+	}
+	userRepo := userinfra.NewUserRepository(testPool)
+	if err := userRepo.CreateUser(context.Background(), user); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := userRepo.CreateSession(
+		context.Background(),
+		user,
+		[]byte("test-session-"+username),
+	); err != nil {
+		t.Fatalf("create user session: %v", err)
+	}
+	return user
+}
+
+func insertCatalogSKU(t *testing.T, status productdomain.ProductStatus, enabled bool, totalStock int) (*productdomain.Product, *productdomain.ProductSKU) {
+	t.Helper()
+	ctx := context.Background()
+
+	shop := &shopdomain.Shop{
+		Username:     "shop01",
+		PasswordHash: "test-password-hash",
+		Email:        "shop01@example.com",
+	}
+	shopRepo := shopinfra.NewShopRepository(testPool)
+	if err := shopRepo.CreateShop(ctx, shop); err != nil {
+		t.Fatalf("create shop: %v", err)
+	}
+	if err := shopRepo.CreateSession(ctx, shop, []byte("test-shop-session")); err != nil {
+		t.Fatalf("create shop session: %v", err)
+	}
+
+	productRepository := productinfra.NewProductRepository(testPool)
+	product := &productdomain.Product{
+		ShopID: shop.ID,
+		Name:   "T-shirt",
+		Status: status,
+	}
+	if err := productRepository.CreateProduct(ctx, product); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+
+	skuRepository := productinfra.NewProductSKURepository(testPool)
+	sku := &productdomain.ProductSKU{
+		ProductID:  product.ID,
+		Specs:      map[string]string{"color": "black"},
+		PriceCents: 1999,
+		IsEnabled:  enabled,
+	}
+	if err := database.NewTransactor(testPool).WithinTx(ctx, func(ctx context.Context) error {
+		if err := skuRepository.CreateProductSKU(ctx, sku); err != nil {
+			return err
+		}
+		return inventoryinfra.NewInventoryRepository(testPool).CreateEmptyForSKU(ctx, sku.ID)
+	}); err != nil {
+		t.Fatalf("create sku: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE inventory_items SET total_stock = $1 WHERE sku_id = $2`, totalStock, sku.ID); err != nil {
+		t.Fatalf("set inventory: %v", err)
+	}
+	return product, sku
+}
+
+func newTestCartRepository() *cartinfra.CartRepository {
+	return cartinfra.NewCartRepository(testPool)
+}
+
+func addCartItem(
+	t *testing.T,
+	repository *cartinfra.CartRepository,
+	ctx context.Context,
+	userID int,
+	skuID int,
+	quantity int,
+) (*domain.CartItem, error) {
+	t.Helper()
+
+	item := mustCartItemSnapshot(t, repository, ctx, skuID)
+	return repository.AddItem(ctx, userID, item, quantity)
+}
+
+func mustCartItemSnapshot(
+	t *testing.T,
+	repository *cartinfra.CartRepository,
+	ctx context.Context,
+	skuID int,
+) domain.CartItemSnapshot {
+	t.Helper()
+
+	sku, err := repository.FindCatalogSKU(ctx, skuID)
+	if err != nil {
+		t.Fatalf("find catalog sku: %v", err)
+	}
+	if sku == nil || !sku.AvailableForCart() {
+		t.Fatalf("catalog sku %d is unavailable", skuID)
+	}
+	return domain.CartItemSnapshot{
+		ProductID:      sku.ProductID,
+		SKUID:          sku.SKUID,
+		ProductName:    sku.ProductName,
+		Specs:          sku.Specs,
+		UnitPriceCents: sku.PriceCents,
+	}
+}

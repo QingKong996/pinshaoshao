@@ -11,11 +11,10 @@ import (
 
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/order/paymentport"
-	paymentcontroller "pinshaoshao/internal/feature/payment/controller"
-	"pinshaoshao/internal/feature/payment/gateway/mockpay"
-	paymentrepository "pinshaoshao/internal/feature/payment/repository"
-	paymentservice "pinshaoshao/internal/feature/payment/service"
+	"pinshaoshao/internal/feature/order/application/paymentport"
+	"pinshaoshao/internal/feature/payment/application"
+	"pinshaoshao/internal/feature/payment/infrastructure"
+	"pinshaoshao/internal/feature/payment/interface"
 	"pinshaoshao/internal/outbox"
 	"pinshaoshao/internal/webhooksig"
 
@@ -89,12 +88,12 @@ func ConfigFromEnv() Config {
 }
 
 type Module struct {
-	paymentController      *paymentcontroller.PaymentController
-	opsController          *paymentcontroller.OperationsController
-	webhookHandler         *paymentcontroller.WebhookHandler
-	paymentService         *paymentservice.PaymentService
-	reconcileWorker        *paymentservice.ReconciliationWorker
-	refundWorker           *paymentservice.RefundWorker
+	paymentController      *interfaces.PaymentController
+	opsController          *interfaces.OperationsController
+	webhookHandler         *interfaces.WebhookHandler
+	paymentService         *application.PaymentService
+	reconcileWorker        *interfaces.ReconciliationWorker
+	refundWorker           *interfaces.RefundWorker
 	closeHandler           outbox.Handler
 	duplicateRefundHandler outbox.Handler
 	opsToken               string
@@ -104,7 +103,7 @@ func NewModule(
 	pool *pgxpool.Pool,
 	orders paymentport.Lifecycle,
 	config Config,
-	outboxWriter paymentrepository.PaymentOutboxWriter,
+	outboxWriter infrastructure.PaymentOutboxWriter,
 ) (*Module, error) {
 	config = config.withDefaults()
 	if strings.TrimSpace(config.WebhookSecret) == "" {
@@ -119,7 +118,7 @@ func NewModule(
 	if err := config.validate(); err != nil {
 		return nil, err
 	}
-	gateway, err := mockpay.NewClient(
+	gateway, err := infrastructure.NewMockPayClient(
 		config.GatewayBaseURL,
 		config.GatewayUsername,
 		config.GatewayPassword,
@@ -129,41 +128,41 @@ func NewModule(
 		return nil, err
 	}
 
-	refundRepository := paymentrepository.NewRefundRepository(pool)
-	paymentRepository := paymentrepository.NewPaymentRepository(pool, refundRepository, outboxWriter)
-	paymentService := paymentservice.NewPaymentService(
+	refundRepository := infrastructure.NewRefundRepository(pool)
+	paymentRepository := infrastructure.NewPaymentRepository(pool, refundRepository, outboxWriter)
+	paymentService := application.NewPaymentService(
 		paymentRepository,
 		database.NewTransactor(pool),
-		paymentservice.Config{
+		application.Config{
 			NotifyURL:     config.NotifyURL,
 			ReturnURLBase: config.ReturnURLBase,
 			Gateway:       gateway,
 			Orders:        orders,
 		},
 	)
-	refundProcessor := paymentservice.NewRefundProcessor(refundRepository, gateway)
-	operationsService := paymentservice.NewOperationsService(paymentRepository)
+	refundProcessor := application.NewRefundProcessor(refundRepository, gateway)
+	operationsService := application.NewOperationsService(paymentRepository)
 	return &Module{
-		paymentController: paymentcontroller.NewPaymentController(paymentService),
-		opsController:     paymentcontroller.NewOperationsController(operationsService),
-		webhookHandler: paymentcontroller.NewWebhookHandler(
+		paymentController: interfaces.NewPaymentController(paymentService),
+		opsController:     interfaces.NewOperationsController(operationsService),
+		webhookHandler: interfaces.NewWebhookHandler(
 			paymentService,
 			config.WebhookSecret,
 			config.WebhookTolerance,
 		),
 		paymentService: paymentService,
-		reconcileWorker: paymentservice.NewReconciliationWorker(
+		reconcileWorker: interfaces.NewReconciliationWorker(
 			paymentService,
 			config.ReconciliationInterval,
 			config.ReconciliationBatch,
 		),
-		refundWorker: paymentservice.NewRefundWorker(
+		refundWorker: interfaces.NewRefundWorker(
 			refundProcessor,
 			config.RefundInterval,
 			config.RefundBatch,
 		),
-		closeHandler:           &providerCloseHandler{gateway: gateway},
-		duplicateRefundHandler: &duplicateRefundHandler{gateway: gateway},
+		closeHandler:           infrastructure.NewProviderCloseHandler(gateway),
+		duplicateRefundHandler: infrastructure.NewDuplicateRefundHandler(gateway),
 		opsToken:               config.OpsToken,
 	}, nil
 }
@@ -176,7 +175,7 @@ func (m *Module) PaymentProviderCloser() cancelport.PaymentProviderCloser {
 	return m.paymentService
 }
 
-func (m *Module) SetOrderLifecycle(lifecycle paymentservice.OrderLifecycle) {
+func (m *Module) SetOrderLifecycle(lifecycle application.OrderLifecycle) {
 	m.paymentService.SetOrderLifecycle(lifecycle)
 }
 
@@ -245,21 +244,5 @@ func isAbsoluteHTTPURL(value string) bool {
 }
 
 func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
-	protected := r.Group("/api/v1")
-	protected.Use(authMiddleware)
-	protected.POST("/payments", m.paymentController.Create)
-	protected.GET("/payments/:paymentNo", m.paymentController.Get)
-	protected.POST("/payments/:paymentNo/pay", m.paymentController.Pay)
-	protected.POST("/payments/:paymentNo/close", m.paymentController.Close)
-	protected.GET("/orders/:orderID/payment", m.paymentController.GetForOrder)
-
-	r.POST("/api/v1/payment/webhook", m.webhookHandler.Handle)
-
-	if m.opsToken != "" {
-		internal := r.Group("/internal/payments")
-		internal.Use(paymentcontroller.OpsAuthMiddleware(m.opsToken))
-		internal.POST("/:paymentNo/reconciliation-retry", m.opsController.RetryReconciliation)
-		internal.POST("/:paymentNo/refund-retry", m.opsController.RetryRefund)
-		internal.POST("/:paymentNo/duplicate-refunds/:eventID/retry", m.opsController.RetryDuplicateRefund)
-	}
+	interfaces.Register(r, authMiddleware, m.paymentController, m.webhookHandler, m.opsToken, m.opsController)
 }

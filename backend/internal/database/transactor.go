@@ -12,11 +12,6 @@ type txContextKey struct{}
 
 var ErrTransactionRequired = errors.New("database transaction required")
 
-// TxManager executes callbacks inside a database transaction propagated via context.
-type TxManager interface {
-	WithinTx(ctx context.Context, fn func(context.Context) error) error
-}
-
 type Transactor struct {
 	pool *pgxpool.Pool
 }

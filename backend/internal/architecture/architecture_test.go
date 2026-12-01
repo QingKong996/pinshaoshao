@@ -14,8 +14,15 @@ import (
 )
 
 var (
-	featureImportPattern = regexp.MustCompile(`^pinshaoshao/internal/feature/([^/]+)(?:/([^/]+))?`)
-	tableWritePattern    = regexp.MustCompile(
+	featureImportPattern = regexp.MustCompile(`^pinshaoshao/internal/feature/([^/]+)(?:/(.+))?$`)
+	featurePorts         = map[string]bool{
+		"cart/application/checkoutport":   true,
+		"inventory/application/stockport": true,
+		"order/application/paymentport":   true,
+		"order/application/shippingport":  true,
+		"product/application/catalogport": true,
+	}
+	tableWritePattern = regexp.MustCompile(
 		`\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)`,
 	)
 	rowLockPattern = regexp.MustCompile(
@@ -47,7 +54,7 @@ var (
 	}
 )
 
-func TestFeatureInnerLayersDoNotImportAdapters(t *testing.T) {
+func TestFeatureDependencyBoundaries(t *testing.T) {
 	root := filepath.Join("..", "feature")
 	fileSet := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -62,8 +69,16 @@ func TestFeatureInnerLayersDoNotImportAdapters(t *testing.T) {
 			return err
 		}
 		parts := strings.Split(filepath.ToSlash(relative), "/")
-		if len(parts) < 3 || (parts[1] != "model" && parts[1] != "service") {
-			return nil
+		layer := "module"
+		if len(parts) > 2 {
+			layer = strings.Join(parts[1:len(parts)-1], "/")
+			switch layer {
+			case "application", "domain", "interface", "infrastructure", "mocks":
+			default:
+				if !featurePorts[parts[0]+"/"+layer] {
+					t.Errorf("%s: unexpected feature package %s", path, layer)
+				}
+			}
 		}
 		file, err := parser.ParseFile(fileSet, path, nil, parser.ImportsOnly)
 		if err != nil {
@@ -74,8 +89,8 @@ func TestFeatureInnerLayersDoNotImportAdapters(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if !innerLayerMayImport(parts[0], parts[1], importPath) {
-				t.Errorf("%s: %s must not import %s", fileSet.Position(spec.Pos()), parts[1], importPath)
+			if !featureMayImport(parts[0], layer, importPath) {
+				t.Errorf("%s: %s must not import %s", fileSet.Position(spec.Pos()), layer, importPath)
 			}
 		}
 		return nil
@@ -85,28 +100,52 @@ func TestFeatureInnerLayersDoNotImportAdapters(t *testing.T) {
 	}
 }
 
-func innerLayerMayImport(feature, layer, importPath string) bool {
-	switch {
-	case importPath == "database/sql", importPath == "net/http",
-		strings.HasPrefix(importPath, "github.com/jackc/pgx"),
-		strings.HasPrefix(importPath, "github.com/gin-gonic/gin"),
-		strings.HasPrefix(importPath, "pinshaoshao/internal/http/"),
-		strings.HasPrefix(importPath, "pinshaoshao/internal/middleware"):
+func featureMayImport(feature, layer, importPath string) bool {
+	if strings.HasPrefix(importPath, "pinshaoshao/internal/mock/") {
 		return false
 	}
 	match := featureImportPattern.FindStringSubmatch(importPath)
-	if layer == "model" {
-		return !strings.HasPrefix(importPath, "pinshaoshao/") ||
-			(len(match) > 0 && match[1] == feature && (match[2] == "apperr" || match[2] == "model"))
+	if featurePorts[feature+"/"+layer] {
+		return !strings.Contains(strings.SplitN(importPath, "/", 2)[0], ".")
 	}
-	if len(match) == 0 {
-		return true
+	if len(match) > 0 {
+		if match[1] != feature {
+			return layer != "domain" && featurePorts[match[1]+"/"+match[2]]
+		}
+		switch layer {
+		case "domain":
+			return false
+		case "application":
+			return match[2] == "domain" || featurePorts[match[1]+"/"+match[2]]
+		case "interface", "infrastructure":
+			return match[2] == "application" || match[2] == "domain" || featurePorts[match[1]+"/"+match[2]]
+		default:
+			return match[2] != "mocks"
+		}
 	}
-	switch match[2] {
-	case "", "controller", "dto", "gateway", "repository":
+	if strings.HasPrefix(importPath, "pinshaoshao/internal/feature/") {
 		return false
-	default:
+	}
+	if layer != "domain" && layer != "application" {
 		return true
+	}
+	switch {
+	case importPath == "database/sql", importPath == "net/http",
+		strings.HasPrefix(importPath, "github.com/jackc/pgx"),
+		strings.HasPrefix(importPath, "github.com/gin-gonic/gin"):
+		return false
+	case !strings.HasPrefix(importPath, "pinshaoshao/"):
+		return true
+	case layer == "domain":
+		return importPath == "pinshaoshao/internal/delivery"
+	default:
+		switch importPath {
+		case "pinshaoshao/internal/coordination/cancellation/port", "pinshaoshao/internal/delivery",
+			"pinshaoshao/internal/security", "pinshaoshao/internal/transaction":
+			return true
+		default:
+			return false
+		}
 	}
 }
 

@@ -10,11 +10,10 @@ import (
 	"time"
 
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/logistics/controller"
-	"pinshaoshao/internal/feature/logistics/gateway/mocklogistics"
-	"pinshaoshao/internal/feature/logistics/repository"
-	"pinshaoshao/internal/feature/logistics/service"
-	"pinshaoshao/internal/feature/order/shippingport"
+	"pinshaoshao/internal/feature/logistics/application"
+	"pinshaoshao/internal/feature/logistics/infrastructure"
+	"pinshaoshao/internal/feature/logistics/interface"
+	"pinshaoshao/internal/feature/order/application/shippingport"
 	"pinshaoshao/internal/worker"
 
 	"github.com/gin-gonic/gin"
@@ -75,8 +74,8 @@ func ConfigFromEnv() Config {
 }
 
 type Module struct {
-	shipments *controller.ShipmentController
-	webhook   *controller.WebhookHandler
+	shipments *interfaces.ShipmentController
+	webhook   *interfaces.WebhookHandler
 	dispatch  *worker.Poller
 }
 
@@ -96,7 +95,7 @@ func NewModule(
 		return nil, errInvalidNotifyURL
 	}
 
-	gateway, err := mocklogistics.NewClient(
+	gateway, err := infrastructure.NewMockLogisticsClient(
 		config.GatewayBaseURL,
 		config.GatewayUsername,
 		config.GatewayPassword,
@@ -105,19 +104,19 @@ func NewModule(
 	if err != nil {
 		return nil, err
 	}
-	shipmentRepository := repository.NewShipmentRepository(pool)
-	shipmentService := service.NewShipmentService(
+	shipmentRepository := infrastructure.NewShipmentRepository(pool)
+	shipmentService := application.NewShipmentService(
 		shipmentRepository,
 		orders,
 		database.NewTransactor(pool),
-		service.Config{
+		application.Config{
 			NotifyURL: config.NotifyURL,
 			Gateway:   gateway,
 		},
 	)
 	return &Module{
-		shipments: controller.NewShipmentController(shipmentService),
-		webhook: controller.NewWebhookHandler(
+		shipments: interfaces.NewShipmentController(shipmentService),
+		webhook: interfaces.NewWebhookHandler(
 			shipmentService,
 			config.WebhookSecret,
 			config.WebhookTolerance,
@@ -156,20 +155,11 @@ func (c Config) withDefaults() Config {
 }
 
 func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
-	protected := r.Group("/api/v1")
-	protected.Use(authMiddleware)
-	protected.GET("/shipments", m.shipments.ListForBuyer)
-	protected.GET("/shipments/:shipmentNo", m.shipments.GetForBuyer)
-
-	r.POST("/api/v1/logistics/webhook", m.webhook.Handle)
+	interfaces.Register(r, authMiddleware, m.shipments, m.webhook)
 }
 
 func (m *Module) RegisterMerchant(r *gin.Engine, authMiddleware gin.HandlerFunc) {
-	protected := r.Group("/api/v1/merchant")
-	protected.Use(authMiddleware)
-	protected.POST("/shipments", m.shipments.Ship)
-	protected.GET("/shipments", m.shipments.ListForMerchant)
-	protected.GET("/shipments/:shipmentNo", m.shipments.GetForMerchant)
+	interfaces.RegisterMerchant(r, authMiddleware, m.shipments)
 }
 
 func isAbsoluteHTTPURL(value string) bool {

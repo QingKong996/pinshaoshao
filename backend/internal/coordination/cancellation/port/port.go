@@ -6,13 +6,6 @@ import (
 	"time"
 )
 
-type OrderStatus string
-
-const (
-	OrderStatusPendingPayment OrderStatus = "pending_payment"
-	OrderStatusCancelled      OrderStatus = "cancelled"
-)
-
 var (
 	ErrInvalidOrderID             = errors.New("invalid order id")
 	ErrOrderNotFound              = errors.New("order not found")
@@ -26,11 +19,10 @@ type ReservationItem struct {
 	Quantity int
 }
 
-type CancelTarget struct {
-	OrderID int
-	UserID  int
-	Status  OrderStatus
-	Items   []ReservationItem
+type CancellationPlan struct {
+	OrderID         int
+	NeedsTransition bool
+	Items           []ReservationItem
 }
 
 type ProviderCloseOutcome int
@@ -58,16 +50,16 @@ type CloseResult struct {
 }
 
 type OrderStore interface {
-	LockForCancel(
+	LockCancellation(
 		ctx context.Context,
 		userID int,
 		orderID int,
-	) (*CancelTarget, error)
-	LockDueForCancel(
+	) (*CancellationPlan, error)
+	LockExpiry(
 		ctx context.Context,
 		orderID int,
 		now time.Time,
-	) (*CancelTarget, error)
+	) (*CancellationPlan, error)
 	MarkCancelled(ctx context.Context, orderID int) error
 	ListExpiredOrderIDs(ctx context.Context, now time.Time, limit int) ([]int, error)
 	ScheduleExpiryRetry(ctx context.Context, orderID int, failedAt time.Time) error

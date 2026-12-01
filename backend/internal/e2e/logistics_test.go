@@ -6,12 +6,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	logisticshttp "pinshaoshao/internal/feature/logistics/interface"
+	orderhttp "pinshaoshao/internal/feature/order/interface"
+	paymenthttp "pinshaoshao/internal/feature/payment/interface"
 	"testing"
 	"time"
-
-	logisticsdto "pinshaoshao/internal/feature/logistics/dto"
-	orderdto "pinshaoshao/internal/feature/order/dto"
-	paymentdto "pinshaoshao/internal/feature/payment/dto"
 
 	"github.com/google/uuid"
 )
@@ -22,7 +21,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -32,11 +31,11 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		"shipping_address": "Hangzhou",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -56,7 +55,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		t.Fatalf("checkout pay status = %d, body = %s", response.StatusCode, body)
 	}
 	waitFor(t, 10*time.Second, 50*time.Millisecond, func() bool {
-		var paid orderdto.OrderResponse
+		var paid orderhttp.OrderResponse
 		app.doJSON(
 			t,
 			http.MethodGet,
@@ -70,7 +69,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	})
 
 	subOrderID := order.SubOrders[0].ID
-	var shipment logisticsdto.ShipmentResponse
+	var shipment logisticshttp.ShipmentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -90,7 +89,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	}
 	requireInventoryAfterShipment(t, skuID, 8, 0)
 
-	var replayed logisticsdto.ShipmentResponse
+	var replayed logisticshttp.ShipmentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -108,7 +107,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	}
 	requireInventoryAfterShipment(t, skuID, 8, 0)
 
-	var buyerShipments logisticsdto.BuyerShipmentListResponse
+	var buyerShipments logisticshttp.BuyerShipmentListResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -122,7 +121,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		t.Fatalf("buyer shipments = %+v", buyerShipments)
 	}
 
-	var merchantShipments logisticsdto.ShipmentListResponse
+	var merchantShipments logisticshttp.ShipmentListResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -167,7 +166,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		t.Fatalf("complete shipment status = %d, body = %s", response.StatusCode, body)
 	}
 
-	var delivered logisticsdto.ShipmentResponse
+	var delivered logisticshttp.ShipmentResponse
 	waitFor(t, 10*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -183,7 +182,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		t.Fatalf("delivered shipment = %+v", delivered)
 	}
 
-	var completedOrder orderdto.OrderResponse
+	var completedOrder orderhttp.OrderResponse
 	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -205,7 +204,7 @@ func TestShipmentDispatchWorkerRecoversDeliveredShipment(t *testing.T) {
 	skuID, _ := insertSellableSKUWithPrice(t, 0)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -260,7 +259,7 @@ FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedA
 		return recovered
 	})
 
-	var replayed logisticsdto.ShipmentResponse
+	var replayed logisticshttp.ShipmentResponse
 	app.doJSON(t, http.MethodPost, merchantShipmentsPath, request, http.StatusOK, &replayed)
 	if replayed.Status != "delivered" ||
 		!replayed.ShippedAt.Equal(dispatchedAt) ||
@@ -277,7 +276,7 @@ FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedA
 	}
 	requireInventoryAfterShipment(t, skuID, 8, 0)
 
-	var completed orderdto.OrderResponse
+	var completed orderhttp.OrderResponse
 	orderPath := fmt.Sprintf("/api/v1/orders/%d", order.ID)
 	app.doJSON(t, http.MethodGet, orderPath, nil, http.StatusOK, &completed)
 	if completed.Status != "completed" || completed.SubOrders[0].Status != "completed" {

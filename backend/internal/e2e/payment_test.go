@@ -15,19 +15,21 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	cartinfra "pinshaoshao/internal/feature/cart/infrastructure"
+	orderhttp "pinshaoshao/internal/feature/order/interface"
+	paymenthttp "pinshaoshao/internal/feature/payment/interface"
 	"strings"
 	"testing"
 	"time"
 
 	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
-	cartrepository "pinshaoshao/internal/feature/cart/repository"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
 	logisticsmodule "pinshaoshao/internal/feature/logistics"
 	ordermodule "pinshaoshao/internal/feature/order"
-	orderdto "pinshaoshao/internal/feature/order/dto"
+
 	paymentmodule "pinshaoshao/internal/feature/payment"
-	paymentdto "pinshaoshao/internal/feature/payment/dto"
+
 	productmodule "pinshaoshao/internal/feature/product"
 	"pinshaoshao/internal/http/authctx"
 	mockauth "pinshaoshao/internal/mock/auth"
@@ -171,7 +173,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	skuID, unitPriceCents := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -188,7 +190,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	}
 	requireFrozenStock(t, skuID, 2)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
@@ -198,7 +200,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 		t.Fatalf("created payment = %+v", payment)
 	}
 
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -231,7 +233,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	); err != nil {
 		t.Fatalf("move order into final payment minute: %v", err)
 	}
-	var reopened paymentdto.OrderPaymentResponse
+	var reopened paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments/"+payment.PaymentNo+"/pay", nil, http.StatusOK, &reopened)
 	if reopened.Status != "pending" || reopened.CheckoutURL != session.CheckoutURL {
 		t.Fatalf("reopened checkout = %+v, want existing checkout", reopened)
@@ -251,7 +253,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 		t.Fatalf("checkout redirect = %q, want %q", got, wantCheckoutPath)
 	}
 
-	var settled paymentdto.OrderPaymentResponse
+	var settled paymenthttp.OrderPaymentResponse
 	waitFor(t, 10*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -269,7 +271,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 		t.Fatalf("settled payment = %+v", settled)
 	}
 
-	var paidOrder orderdto.OrderResponse
+	var paidOrder orderhttp.OrderResponse
 	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -307,7 +309,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 		return false
 	})
 
-	var replayed paymentdto.OrderPaymentResponse
+	var replayed paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -327,7 +329,7 @@ func TestBackgroundReconciliationSettlesPaidPaymentWithoutWebhook(t *testing.T) 
 	skuID, _ := insertSellableSKU(t)
 	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -337,11 +339,11 @@ func TestBackgroundReconciliationSettlesPaidPaymentWithoutWebhook(t *testing.T) 
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -358,7 +360,7 @@ func TestBackgroundReconciliationSettlesPaidPaymentWithoutWebhook(t *testing.T) 
 	markMockPaymentPaid(t, providerNo)
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
-	var reconciled orderdto.OrderResponse
+	var reconciled orderhttp.OrderResponse
 	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -377,7 +379,7 @@ func TestBackgroundReconciliationSettlesPaidPaymentWithoutWebhook(t *testing.T) 
 		t.Fatalf("reconciled order = %+v", reconciled)
 	}
 
-	var settled paymentdto.OrderPaymentResponse
+	var settled paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -414,7 +416,7 @@ func TestBackgroundReconciliationSettlesPaidPayment(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -424,11 +426,11 @@ func TestBackgroundReconciliationSettlesPaidPayment(t *testing.T) {
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -475,7 +477,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -486,12 +488,12 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	}, http.StatusCreated, &order)
 	requireFrozenStock(t, skuID, 2)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
 
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -505,7 +507,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	}
 	providerNo := *session.ProviderTransactionID
 
-	var cancelled orderdto.OrderResponse
+	var cancelled orderhttp.OrderResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -521,7 +523,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 	}
 	requireFrozenStock(t, skuID, 0)
 
-	var closed paymentdto.OrderPaymentResponse
+	var closed paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -547,7 +549,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 		t.Fatalf("provider payment = %+v, want closed", providerPayment)
 	}
 
-	var repeated paymentdto.OrderPaymentResponse
+	var repeated paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -560,7 +562,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 		t.Fatalf("repeated payment = %+v, want existing closed payment", repeated)
 	}
 
-	var replayed orderdto.OrderResponse
+	var replayed orderhttp.OrderResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -584,7 +586,7 @@ func TestZeroAmountOrderSkipsThirdPartyPayment(t *testing.T) {
 	}
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -630,7 +632,7 @@ func TestExpiredPaymentIsRefundedAfterSettlementRejected(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -640,12 +642,12 @@ func TestExpiredPaymentIsRefundedAfterSettlementRejected(t *testing.T) {
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
 
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -670,7 +672,7 @@ func TestExpiredPaymentIsRefundedAfterSettlementRejected(t *testing.T) {
 		t.Fatalf("checkout pay status = %d, want 303, body = %s", response.StatusCode, body)
 	}
 
-	var refunded paymentdto.OrderPaymentResponse
+	var refunded paymenthttp.OrderPaymentResponse
 	waitFor(t, 10*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -690,7 +692,7 @@ func TestExpiredPaymentIsRefundedAfterSettlementRejected(t *testing.T) {
 		t.Fatalf("refunded payment = %+v", refunded)
 	}
 
-	var cancelled orderdto.OrderResponse
+	var cancelled orderhttp.OrderResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -712,7 +714,7 @@ func TestLatePaymentRefundsCancelledOrder(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -722,12 +724,12 @@ func TestLatePaymentRefundsCancelledOrder(t *testing.T) {
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
 
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -766,7 +768,7 @@ func TestLatePaymentRefundsCancelledOrder(t *testing.T) {
 		t.Fatalf("checkout pay status = %d, want 303, body = %s", response.StatusCode, body)
 	}
 
-	var refunded paymentdto.OrderPaymentResponse
+	var refunded paymenthttp.OrderPaymentResponse
 	waitFor(t, 10*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -793,7 +795,7 @@ func TestTimelyPaymentSettledAfterOrderTTLClockIsNotRefunded(t *testing.T) {
 	skuID, _ := insertSellableSKU(t)
 	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -803,11 +805,11 @@ func TestTimelyPaymentSettledAfterOrderTTLClockIsNotRefunded(t *testing.T) {
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -839,7 +841,7 @@ WHERE payment_no = $1::uuid AND status = 'pending'`,
 	}
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
-	var settledOrder orderdto.OrderResponse
+	var settledOrder orderhttp.OrderResponse
 	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -858,7 +860,7 @@ WHERE payment_no = $1::uuid AND status = 'pending'`,
 	}
 	requireFrozenStock(t, skuID, 2)
 
-	var settledPayment paymentdto.OrderPaymentResponse
+	var settledPayment paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -878,7 +880,7 @@ func TestCancelOrderSettlesInsteadOfCancellingWhenProviderAlreadyPaid(t *testing
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -888,11 +890,11 @@ func TestCancelOrderSettlesInsteadOfCancellingWhenProviderAlreadyPaid(t *testing
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -912,7 +914,7 @@ func TestCancelOrderSettlesInsteadOfCancellingWhenProviderAlreadyPaid(t *testing
 		nil,
 	)
 
-	var paidOrder orderdto.OrderResponse
+	var paidOrder orderhttp.OrderResponse
 	app.doJSON(
 		t,
 		http.MethodGet,
@@ -933,7 +935,7 @@ func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *t
 	skuID, _ := insertSellableSKU(t)
 	app := startTestAppWithReconciliation(t, buyerID, 25*time.Millisecond)
 
-	var order orderdto.OrderResponse
+	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
 		"checkout_key":     uuid.NewString(),
 		"sku_id":           skuID,
@@ -943,11 +945,11 @@ func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *t
 		"shipping_address": "Shenzhen",
 	}, http.StatusCreated, &order)
 
-	var payment paymentdto.OrderPaymentResponse
+	var payment paymenthttp.OrderPaymentResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/payments", map[string]int{
 		"order_id": order.ID,
 	}, http.StatusCreated, &payment)
-	var session paymentdto.OrderPaymentResponse
+	var session paymenthttp.OrderPaymentResponse
 	app.doJSON(
 		t,
 		http.MethodPost,
@@ -976,7 +978,7 @@ func TestReconcileCancelsPendingOrderWhenProviderClosedAndRecoversMissingTx(t *t
 	)
 	makePaymentReconciliationDue(t, payment.PaymentNo)
 
-	var cancelledOrder orderdto.OrderResponse
+	var cancelledOrder orderhttp.OrderResponse
 	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
 		app.doJSON(
 			t,
@@ -1021,7 +1023,7 @@ func startTestAppWithReconciliation(
 	productModule := productmodule.NewModule(testPool, inventoryModule.Lifecycle())
 	orderModule := ordermodule.NewModule(
 		testPool,
-		cartrepository.NewCartRepository(testPool),
+		cartinfra.NewCartRepository(testPool),
 		productModule.Catalog(),
 		inventoryModule.Reservation(),
 	)
