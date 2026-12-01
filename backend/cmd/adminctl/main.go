@@ -10,12 +10,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	admininfra "pinshaoshao/internal/feature/admin/infrastructure"
 	"strings"
 	"syscall"
 	"time"
 
-	adminrepository "pinshaoshao/internal/feature/admin/repository"
-	adminservice "pinshaoshao/internal/feature/admin/service"
+	adminapplication "pinshaoshao/internal/feature/admin/application"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
@@ -95,8 +95,8 @@ func runRegister(ctx context.Context, args []string) error {
 		return errors.New("passwords do not match")
 	}
 
-	service := adminservice.NewAdminService(
-		adminrepository.NewAdminRepository(pool),
+	service := adminapplication.NewAdminService(
+		admininfra.NewAdminRepository(pool),
 		nil,
 		nil,
 	)

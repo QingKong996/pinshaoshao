@@ -1,0 +1,663 @@
+package application_test
+
+import (
+	"context"
+	"errors"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"pinshaoshao/internal/feature/cart/application/checkoutport"
+	"pinshaoshao/internal/feature/inventory/application/stockport"
+	"pinshaoshao/internal/feature/order/application"
+	"pinshaoshao/internal/feature/order/application/paymentport"
+	"pinshaoshao/internal/feature/order/domain"
+	"pinshaoshao/internal/feature/order/mocks"
+	"pinshaoshao/internal/feature/product/application/catalogport"
+
+	"go.uber.org/mock/gomock"
+)
+
+const testCheckoutKey = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
+
+func newTestService(t *testing.T) (*application.OrderService, *mocks.MockOrderRepository) {
+	t.Helper()
+
+	orderService, repository, _, _, _ := newTestServiceWithCheckout(t)
+	return orderService, repository
+}
+
+func newTestServiceWithCheckout(
+	t *testing.T,
+) (
+	*application.OrderService,
+	*mocks.MockOrderRepository,
+	*fakeCheckout,
+	*fakeCatalog,
+	*fakeReservation,
+) {
+	t.Helper()
+
+	repository := mocks.NewMockOrderRepository(gomock.NewController(t))
+	checkout := &fakeCheckout{}
+	catalog := &fakeCatalog{skus: make(map[int]catalogport.SKU)}
+	reservation := &fakeReservation{}
+	return application.NewOrderService(
+		repository,
+		checkout,
+		catalog,
+		reservation,
+		noopTransactor{},
+	), repository, checkout, catalog, reservation
+}
+
+type noopTransactor struct{}
+
+func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
+type fakeCheckout struct {
+	consume func(context.Context, int, []checkoutport.Selection) ([]checkoutport.Item, error)
+	calls   int
+}
+
+func (f *fakeCheckout) ConsumeSelected(
+	ctx context.Context,
+	userID int,
+	selections []checkoutport.Selection,
+) ([]checkoutport.Item, error) {
+	f.calls++
+	if f.consume == nil {
+		return nil, nil
+	}
+	return f.consume(ctx, userID, selections)
+}
+
+type fakeCatalog struct {
+	skus  map[int]catalogport.SKU
+	locks [][]int64
+}
+
+func (f *fakeCatalog) LockSKUs(
+	_ context.Context,
+	skuIDs []int64,
+) (map[int]catalogport.SKU, error) {
+	f.locks = append(f.locks, skuIDs)
+	return f.skus, nil
+}
+
+type fakeReservation struct {
+	freezeErr error
+	commitErr error
+	frozen    [][]stockport.ReservationItem
+	committed [][]stockport.ReservationItem
+}
+
+func (f *fakeReservation) Freeze(
+	_ context.Context,
+	items []stockport.ReservationItem,
+) error {
+	f.frozen = append(f.frozen, items)
+	return f.freezeErr
+}
+
+func (f *fakeReservation) Release(
+	context.Context,
+	[]stockport.ReservationItem,
+) error {
+	return nil
+}
+
+func (f *fakeReservation) Commit(
+	_ context.Context,
+	items []stockport.ReservationItem,
+) error {
+	f.committed = append(f.committed, items)
+	return f.commitErr
+}
+
+func TestOrderServiceCreateFromCart(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
+	order := &domain.Order{ID: 42}
+
+	checkout.consume = func(
+		_ context.Context,
+		userID int,
+		selections []checkoutport.Selection,
+	) ([]checkoutport.Item, error) {
+		if userID != 7 {
+			t.Fatalf("user ID = %d, want 7", userID)
+		}
+		if len(selections) != 2 ||
+			selections[0].CartItemID != 1 ||
+			selections[1].CartItemID != 2 {
+			t.Fatalf("selections = %+v, want sorted cart item IDs", selections)
+		}
+		return []checkoutport.Item{
+			{SKUID: 5, Quantity: 2},
+			{SKUID: 6, Quantity: 1},
+		}, nil
+	}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {
+			SKUID:       5,
+			ProductID:   10,
+			ProductName: "T-shirt",
+			Specs:       map[string]string{"color": "black"},
+			PriceCents:  1999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
+		6: {
+			SKUID:       6,
+			ProductID:   11,
+			ProductName: "Socks",
+			PriceCents:  2999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
+	}
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim application.CheckoutClaim) (application.CheckoutClaimResult, error) {
+			if claim.CheckoutKey != testCheckoutKey {
+				t.Fatalf("checkout key = %q, want %q", claim.CheckoutKey, testCheckoutKey)
+			}
+			if len(claim.RequestHash) != 64 {
+				t.Fatalf("request hash length = %d, want 64", len(claim.RequestHash))
+			}
+			if claim.ReceiverName != "Alice" ||
+				claim.ReceiverPhone != "+8613800138000" ||
+				claim.ShippingAddress != "Shanghai" {
+				t.Fatalf("receiver = %+v, want trimmed values", claim)
+			}
+			return application.CheckoutClaimResult{
+				OrderID:     42,
+				RequestHash: claim.RequestHash,
+				Created:     true,
+			}, nil
+		})
+	repository.EXPECT().
+		SaveCheckout(ctx, 42, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, draft domain.Order) error {
+			if draft.Status != domain.OrderStatusPendingPayment ||
+				draft.TotalAmountCents != 6997 ||
+				len(draft.SubOrders) != 1 ||
+				len(draft.SubOrders[0].Items) != 2 ||
+				draft.SubOrders[0].Items[0].ProductName != "T-shirt" ||
+				draft.SubOrders[0].Items[1].ProductName != "Socks" {
+				t.Fatalf("draft = %+v", draft)
+			}
+			return nil
+		})
+	repository.EXPECT().Get(ctx, 7, 42).Return(order, nil)
+
+	got, err := orderService.Create(ctx, 7, application.CreateOrderInput{
+		CheckoutKey: strings.ToUpper(testCheckoutKey),
+		Items: []application.CreateOrderItem{
+			{CartItemID: 2, Quantity: 1},
+			{CartItemID: 1, Quantity: 2},
+		},
+		ReceiverName:    "  Alice  ",
+		ReceiverPhone:   "  +8613800138000 ",
+		ShippingAddress: "  Shanghai ",
+	})
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	if got != order {
+		t.Fatalf("order = %p, want %p", got, order)
+	}
+	if len(reservation.frozen) != 1 ||
+		len(reservation.frozen[0]) != 2 ||
+		reservation.frozen[0][0].SKUID != 5 ||
+		reservation.frozen[0][1].SKUID != 6 {
+		t.Fatalf("frozen reservations = %+v", reservation.frozen)
+	}
+	if len(catalog.locks) != 1 || len(catalog.locks[0]) != 2 {
+		t.Fatalf("catalog locks = %+v, want one lookup for two SKUs", catalog.locks)
+	}
+}
+
+func TestOrderServiceCreateIsIdempotentByCheckoutKey(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, checkout, _, _ := newTestServiceWithCheckout(t)
+	order := &domain.Order{ID: 42}
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim application.CheckoutClaim) (application.CheckoutClaimResult, error) {
+			return application.CheckoutClaimResult{
+				OrderID:     42,
+				RequestHash: claim.RequestHash,
+			}, nil
+		})
+	repository.EXPECT().Get(ctx, 7, 42).Return(order, nil)
+
+	got, err := orderService.Create(ctx, 7, application.CreateOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		Items:           []application.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "+8613800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	if got != order || checkout.calls != 0 {
+		t.Fatalf("order/checkout calls = %p/%d, want %p/0", got, checkout.calls, order)
+	}
+}
+
+func TestOrderServiceCreateRejectsCheckoutConflict(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, _, _, _ := newTestServiceWithCheckout(t)
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		Return(application.CheckoutClaimResult{
+			OrderID:     42,
+			RequestHash: "different-request",
+		}, nil)
+
+	_, err := orderService.Create(ctx, 7, application.CreateOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		Items:           []application.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "+8613800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if !errors.Is(err, domain.ErrCheckoutConflict) {
+		t.Fatalf("error = %v, want %v", err, domain.ErrCheckoutConflict)
+	}
+}
+
+func TestOrderServiceCreateRejectsInvalidInput(t *testing.T) {
+	tests := []struct {
+		name  string
+		input application.CreateOrderInput
+	}{
+		{
+			name: "invalid checkout key",
+			input: application.CreateOrderInput{
+				CheckoutKey:     "not-a-uuid",
+				Items:           []application.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
+				ReceiverName:    "Alice",
+				ReceiverPhone:   "13800138000",
+				ShippingAddress: "Shanghai",
+			},
+		},
+		{
+			name: "no items",
+			input: application.CreateOrderInput{
+				CheckoutKey:     testCheckoutKey,
+				ReceiverName:    "Alice",
+				ReceiverPhone:   "13800138000",
+				ShippingAddress: "Shanghai",
+			},
+		},
+		{
+			name: "duplicate cart item",
+			input: application.CreateOrderInput{
+				CheckoutKey: testCheckoutKey,
+				Items: []application.CreateOrderItem{
+					{CartItemID: 1, Quantity: 1},
+					{CartItemID: 1, Quantity: 2},
+				},
+				ReceiverName:    "Alice",
+				ReceiverPhone:   "13800138000",
+				ShippingAddress: "Shanghai",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orderService, _ := newTestService(t)
+			_, err := orderService.Create(context.Background(), 7, tt.input)
+			if !errors.Is(err, domain.ErrInvalidCheckout) {
+				t.Fatalf("error = %v, want %v", err, domain.ErrInvalidCheckout)
+			}
+		})
+	}
+}
+
+func TestOrderServiceCreateDirect(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
+	order := &domain.Order{ID: 42}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {
+			SKUID:       5,
+			ProductID:   10,
+			ProductName: "T-shirt",
+			PriceCents:  1999,
+			ShopID:      3,
+			ShopName:    "Example shop",
+			ShopStatus:  "active",
+			Status:      "on_shelf",
+			Enabled:     true,
+		},
+	}
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim application.CheckoutClaim) (application.CheckoutClaimResult, error) {
+			return application.CheckoutClaimResult{
+				OrderID:     42,
+				RequestHash: claim.RequestHash,
+				Created:     true,
+			}, nil
+		})
+	repository.EXPECT().
+		SaveCheckout(ctx, 42, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, draft domain.Order) error {
+			if draft.TotalAmountCents != 3998 ||
+				len(draft.SubOrders) != 1 ||
+				draft.SubOrders[0].Items[0].Quantity != 2 {
+				t.Fatalf("draft = %+v", draft)
+			}
+			return nil
+		})
+	repository.EXPECT().Get(ctx, 7, 42).Return(order, nil)
+
+	got, err := orderService.CreateDirect(ctx, 7, application.CreateDirectOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		SKUID:           5,
+		Quantity:        2,
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "+8613800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if err != nil {
+		t.Fatalf("create direct order: %v", err)
+	}
+	if got != order || checkout.calls != 0 {
+		t.Fatalf("order/checkout calls = %p/%d, want %p/0", got, checkout.calls, order)
+	}
+	if len(reservation.frozen) != 1 ||
+		reservation.frozen[0][0].SKUID != 5 ||
+		reservation.frozen[0][0].Quantity != 2 {
+		t.Fatalf("frozen reservations = %+v", reservation.frozen)
+	}
+}
+
+func TestOrderServiceCreateRejectsUnavailableCatalog(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
+	checkout.consume = func(
+		context.Context,
+		int,
+		[]checkoutport.Selection,
+	) ([]checkoutport.Item, error) {
+		return []checkoutport.Item{{SKUID: 5, Quantity: 1}}, nil
+	}
+	catalog.skus = map[int]catalogport.SKU{5: {SKUID: 5, Status: "off_shelf"}}
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim application.CheckoutClaim) (application.CheckoutClaimResult, error) {
+			return application.CheckoutClaimResult{
+				OrderID:     42,
+				RequestHash: claim.RequestHash,
+				Created:     true,
+			}, nil
+		})
+	_, err := orderService.Create(ctx, 7, application.CreateOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		Items:           []application.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "+8613800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if !errors.Is(err, domain.ErrProductUnavailable) {
+		t.Fatalf("error = %v, want %v", err, domain.ErrProductUnavailable)
+	}
+	if len(reservation.frozen) != 0 {
+		t.Fatalf("frozen reservations = %+v, want none", reservation.frozen)
+	}
+}
+
+func TestOrderServiceCreateMapsInsufficientStock(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository, checkout, catalog, reservation := newTestServiceWithCheckout(t)
+	checkout.consume = func(
+		context.Context,
+		int,
+		[]checkoutport.Selection,
+	) ([]checkoutport.Item, error) {
+		return []checkoutport.Item{{SKUID: 5, Quantity: 1}}, nil
+	}
+	catalog.skus = map[int]catalogport.SKU{
+		5: {SKUID: 5, Status: "on_shelf", ShopStatus: "active", Enabled: true},
+	}
+	reservation.freezeErr = stockport.ErrInsufficientStock
+
+	repository.EXPECT().
+		ClaimCheckout(ctx, 7, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ int, claim application.CheckoutClaim) (application.CheckoutClaimResult, error) {
+			return application.CheckoutClaimResult{
+				OrderID:     42,
+				RequestHash: claim.RequestHash,
+				Created:     true,
+			}, nil
+		})
+	_, err := orderService.Create(ctx, 7, application.CreateOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		Items:           []application.CreateOrderItem{{CartItemID: 1, Quantity: 1}},
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "+8613800138000",
+		ShippingAddress: "Shanghai",
+	})
+	if !errors.Is(err, domain.ErrInsufficientStock) {
+		t.Fatalf("error = %v, want %v", err, domain.ErrInsufficientStock)
+	}
+}
+
+func TestOrderServiceCreateDirectRejectsInvalidInput(t *testing.T) {
+	valid := application.CreateDirectOrderInput{
+		CheckoutKey:     testCheckoutKey,
+		SKUID:           5,
+		Quantity:        2,
+		ReceiverName:    "Alice",
+		ReceiverPhone:   "13800138000",
+		ShippingAddress: "Shanghai",
+	}
+	tests := []struct {
+		name   string
+		mutate func(*application.CreateDirectOrderInput)
+	}{
+		{
+			name: "invalid checkout key",
+			mutate: func(input *application.CreateDirectOrderInput) {
+				input.CheckoutKey = "not-a-uuid"
+			},
+		},
+		{
+			name: "invalid sku",
+			mutate: func(input *application.CreateDirectOrderInput) {
+				input.SKUID = 0
+			},
+		},
+		{
+			name: "quantity too large",
+			mutate: func(input *application.CreateDirectOrderInput) {
+				input.Quantity = math.MaxInt32 + 1
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := valid
+			tt.mutate(&input)
+			orderService, _ := newTestService(t)
+
+			_, err := orderService.CreateDirect(context.Background(), 7, input)
+			if !errors.Is(err, domain.ErrInvalidCheckout) {
+				t.Fatalf("error = %v, want %v", err, domain.ErrInvalidCheckout)
+			}
+		})
+	}
+}
+
+func TestOrderServiceListAndGet(t *testing.T) {
+	ctx := context.Background()
+	orderService, repository := newTestService(t)
+
+	repository.EXPECT().
+		List(ctx, 7, application.OrderListFilter{Page: 1, PageSize: 10}).
+		Return(&application.OrderListResult{
+			Orders:   []application.OrderSummary{{ID: 3}},
+			Page:     1,
+			PageSize: 10,
+			Total:    1,
+		}, nil)
+	orders, err := orderService.List(ctx, 7, application.OrderListFilter{})
+	if err != nil {
+		t.Fatalf("list orders: %v", err)
+	}
+	if len(orders.Orders) != 1 || orders.Orders[0].ID != 3 {
+		t.Fatalf("orders = %+v, want order 3", orders)
+	}
+
+	if _, err := orderService.List(ctx, 7, application.OrderListFilter{PageSize: 101}); !errors.Is(err, domain.ErrInvalidOrderList) {
+		t.Fatalf("error = %v, want %v", err, domain.ErrInvalidOrderList)
+	}
+	if _, err := orderService.Get(ctx, 7, 0); !errors.Is(err, domain.ErrInvalidOrderID) {
+		t.Fatalf("error = %v, want %v", err, domain.ErrInvalidOrderID)
+	}
+}
+
+func TestOrderServiceSettlePayment(t *testing.T) {
+	ctx := context.Background()
+	paidAt := time.Now().UTC()
+
+	t.Run("marks a pending order paid", func(t *testing.T) {
+		orderService, repository := newTestService(t)
+		repository.EXPECT().
+			LockSettlementTarget(ctx, 8).
+			Return(&domain.Order{
+				ID:        8,
+				Status:    domain.OrderStatusPendingPayment,
+				CreatedAt: paidAt.Add(-time.Minute),
+			}, nil)
+		repository.EXPECT().MarkPaid(ctx, 8, paidAt).Return(nil)
+		repository.EXPECT().MarkSubOrdersAwaitingShipment(ctx, 8).Return(nil)
+
+		status, err := orderService.SettlePayment(ctx, 8, paidAt)
+		if err != nil {
+			t.Fatalf("settle payment: %v", err)
+		}
+		if status != paymentport.OrderStatusPaid {
+			t.Fatalf("status = %s, want paid", status)
+		}
+	})
+
+	t.Run("rejects an expired order", func(t *testing.T) {
+		orderService, repository := newTestService(t)
+		repository.EXPECT().
+			LockSettlementTarget(ctx, 8).
+			Return(&domain.Order{
+				ID:        8,
+				Status:    domain.OrderStatusPendingPayment,
+				CreatedAt: paidAt.Add(-domain.PendingPaymentTTL - time.Second),
+			}, nil)
+
+		_, err := orderService.SettlePayment(ctx, 8, paidAt)
+		var expired *paymentport.OrderExpiredError
+		if !errors.As(err, &expired) || expired.OrderID != 8 {
+			t.Fatalf("error = %v, want expired order 8", err)
+		}
+	})
+
+	t.Run("is idempotent for a paid order", func(t *testing.T) {
+		orderService, repository := newTestService(t)
+		repository.EXPECT().
+			LockSettlementTarget(ctx, 8).
+			Return(&domain.Order{ID: 8, Status: domain.OrderStatusPaid}, nil)
+
+		status, err := orderService.SettlePayment(ctx, 8, paidAt)
+		if err != nil {
+			t.Fatalf("settle payment: %v", err)
+		}
+		if status != paymentport.OrderStatusPaid {
+			t.Fatalf("status = %s, want paid", status)
+		}
+	})
+}
+
+func TestOrderServiceShipSubOrder(t *testing.T) {
+	ctx := context.Background()
+	shippedAt := time.Now().UTC()
+	orderService, repository, _, _, reservation := newTestServiceWithCheckout(t)
+	target := &application.ShipmentTarget{
+		SubOrder: domain.SubOrder{
+			ID:      12,
+			OrderID: 8,
+			ShopID:  4,
+			Status:  domain.SubOrderStatusAwaitingShipment,
+			Items: []domain.OrderItem{
+				{SKUID: 5, ProductName: "Keyboard", Quantity: 2},
+			},
+		},
+	}
+
+	repository.EXPECT().LoadShippingTarget(ctx, 4, 12, false).Return(target, nil)
+	repository.EXPECT().LockOrder(ctx, 8).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 4, 12, true).Return(target, nil)
+	repository.EXPECT().MarkSubOrderShipped(ctx, 12, shippedAt).Return(nil)
+	repository.EXPECT().
+		LoadSubOrderStatusCounts(ctx, 8).
+		Return(domain.SubOrderStatusCounts{Total: 1, Shipped: 1}, nil)
+	repository.EXPECT().SetOrderStatus(ctx, 8, domain.OrderStatusShipped).Return(nil)
+
+	got, transitioned, err := orderService.ShipSubOrder(ctx, 4, 12, shippedAt)
+	if err != nil {
+		t.Fatalf("ship sub-order: %v", err)
+	}
+	if !transitioned || got.Status != string(domain.SubOrderStatusShipped) {
+		t.Fatalf("target/transitioned = %+v/%t, want shipped/true", got, transitioned)
+	}
+	if len(reservation.committed) != 1 ||
+		reservation.committed[0][0].SKUID != 5 ||
+		reservation.committed[0][0].Quantity != 2 {
+		t.Fatalf("committed reservations = %+v", reservation.committed)
+	}
+}
+
+func TestOrderServiceCompleteSubOrder(t *testing.T) {
+	ctx := context.Background()
+	deliveredAt := time.Now().UTC()
+	orderService, repository := newTestService(t)
+	target := &application.ShipmentTarget{
+		SubOrder: domain.SubOrder{
+			ID:      12,
+			OrderID: 8,
+			Status:  domain.SubOrderStatusShipped,
+		},
+	}
+
+	repository.EXPECT().LoadShippingTarget(ctx, 0, 12, false).Return(target, nil)
+	repository.EXPECT().LockOrder(ctx, 8).Return(nil)
+	repository.EXPECT().LoadShippingTarget(ctx, 0, 12, true).Return(target, nil)
+	repository.EXPECT().MarkSubOrderCompleted(ctx, 12, deliveredAt).Return(nil)
+	repository.EXPECT().
+		LoadSubOrderStatusCounts(ctx, 8).
+		Return(domain.SubOrderStatusCounts{Total: 1, Completed: 1}, nil)
+	repository.EXPECT().SetOrderStatus(ctx, 8, domain.OrderStatusCompleted).Return(nil)
+
+	if err := orderService.CompleteSubOrder(ctx, 12, deliveredAt); err != nil {
+		t.Fatalf("complete sub-order: %v", err)
+	}
+}

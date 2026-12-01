@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	adminhttp "pinshaoshao/internal/feature/admin/interface"
+	shophttp "pinshaoshao/internal/feature/shop/interface"
+	userhttp "pinshaoshao/internal/feature/user/interface"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +16,8 @@ import (
 	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
 	adminmodule "pinshaoshao/internal/feature/admin"
-	adminapperr "pinshaoshao/internal/feature/admin/apperr"
-	adminmodel "pinshaoshao/internal/feature/admin/model"
+	admindomain "pinshaoshao/internal/feature/admin/domain"
+
 	cartmodule "pinshaoshao/internal/feature/cart"
 	feedmodule "pinshaoshao/internal/feature/feed"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
@@ -23,11 +26,11 @@ import (
 	paymentmodule "pinshaoshao/internal/feature/payment"
 	productmodule "pinshaoshao/internal/feature/product"
 	shopmodule "pinshaoshao/internal/feature/shop"
-	shopapperr "pinshaoshao/internal/feature/shop/apperr"
-	shopmodel "pinshaoshao/internal/feature/shop/model"
+	shopdomain "pinshaoshao/internal/feature/shop/domain"
+
 	usermodule "pinshaoshao/internal/feature/user"
-	userapperr "pinshaoshao/internal/feature/user/apperr"
-	usermodel "pinshaoshao/internal/feature/user/model"
+	userdomain "pinshaoshao/internal/feature/user/domain"
+
 	"pinshaoshao/internal/http/httpx"
 	mockauth "pinshaoshao/internal/mock/auth"
 	mocklogisticsmodule "pinshaoshao/internal/mock/logistics"
@@ -40,20 +43,20 @@ import (
 
 type invalidUserSession struct{}
 
-func (invalidUserSession) Authenticate(context.Context, string) (*usermodel.User, error) {
-	return nil, userapperr.ErrInvalidSession
+func (invalidUserSession) Authenticate(context.Context, string) (*userdomain.User, error) {
+	return nil, userdomain.ErrInvalidSession
 }
 
 type invalidShopSession struct{}
 
-func (invalidShopSession) Authenticate(context.Context, string) (*shopmodel.Shop, error) {
-	return nil, shopapperr.ErrInvalidShopSession
+func (invalidShopSession) Authenticate(context.Context, string) (*shopdomain.Shop, error) {
+	return nil, shopdomain.ErrInvalidShopSession
 }
 
 type invalidAdminSession struct{}
 
-func (invalidAdminSession) Authenticate(context.Context, string) (*adminmodel.Admin, error) {
-	return nil, adminapperr.ErrInvalidSession
+func (invalidAdminSession) Authenticate(context.Context, string) (*admindomain.Admin, error) {
+	return nil, admindomain.ErrInvalidSession
 }
 
 type routeCase struct {
@@ -68,69 +71,69 @@ type routeCase struct {
 var routeCases = []routeCase{
 	{method: http.MethodPost, pattern: "/api/v1/login", requestPath: "/api/v1/login", public: true},
 	{method: http.MethodPost, pattern: "/api/v1/register", requestPath: "/api/v1/register", public: true},
-	{method: http.MethodPost, pattern: "/api/v1/logout", requestPath: "/api/v1/logout", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/cart", requestPath: "/api/v1/cart", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/cart/items", requestPath: "/api/v1/cart/items", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/cart/items/:itemID", requestPath: "/api/v1/cart/items/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodDelete, pattern: "/api/v1/cart/items/:itemID", requestPath: "/api/v1/cart/items/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/addresses", requestPath: "/api/v1/addresses", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/addresses", requestPath: "/api/v1/addresses", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPut, pattern: "/api/v1/addresses/:addressID", requestPath: "/api/v1/addresses/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodDelete, pattern: "/api/v1/addresses/:addressID", requestPath: "/api/v1/addresses/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/addresses/:addressID/default", requestPath: "/api/v1/addresses/1/default", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/orders", requestPath: "/api/v1/orders", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/orders/direct", requestPath: "/api/v1/orders/direct", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/orders", requestPath: "/api/v1/orders", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/orders/:orderID", requestPath: "/api/v1/orders/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/orders/:orderID/payment", requestPath: "/api/v1/orders/1/payment", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/orders/:orderID/cancel", requestPath: "/api/v1/orders/1/cancel", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/orders", requestPath: "/api/v1/merchant/orders", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/orders/:subOrderID", requestPath: "/api/v1/merchant/orders/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/orders/:subOrderID/receiver", requestPath: "/api/v1/merchant/orders/1/receiver", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/payments", requestPath: "/api/v1/payments", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/payments/:paymentNo", requestPath: "/api/v1/payments/1", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/payments/:paymentNo/pay", requestPath: "/api/v1/payments/1/pay", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/payments/:paymentNo/close", requestPath: "/api/v1/payments/1/close", authError: userapperr.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/logout", requestPath: "/api/v1/logout", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/cart", requestPath: "/api/v1/cart", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/cart/items", requestPath: "/api/v1/cart/items", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/cart/items/:itemID", requestPath: "/api/v1/cart/items/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodDelete, pattern: "/api/v1/cart/items/:itemID", requestPath: "/api/v1/cart/items/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/addresses", requestPath: "/api/v1/addresses", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/addresses", requestPath: "/api/v1/addresses", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPut, pattern: "/api/v1/addresses/:addressID", requestPath: "/api/v1/addresses/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodDelete, pattern: "/api/v1/addresses/:addressID", requestPath: "/api/v1/addresses/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/addresses/:addressID/default", requestPath: "/api/v1/addresses/1/default", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/orders", requestPath: "/api/v1/orders", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/orders/direct", requestPath: "/api/v1/orders/direct", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/orders", requestPath: "/api/v1/orders", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/orders/:orderID", requestPath: "/api/v1/orders/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/orders/:orderID/payment", requestPath: "/api/v1/orders/1/payment", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/orders/:orderID/cancel", requestPath: "/api/v1/orders/1/cancel", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/orders", requestPath: "/api/v1/merchant/orders", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/orders/:subOrderID", requestPath: "/api/v1/merchant/orders/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/orders/:subOrderID/receiver", requestPath: "/api/v1/merchant/orders/1/receiver", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/payments", requestPath: "/api/v1/payments", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/payments/:paymentNo", requestPath: "/api/v1/payments/1", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/payments/:paymentNo/pay", requestPath: "/api/v1/payments/1/pay", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/payments/:paymentNo/close", requestPath: "/api/v1/payments/1/close", authError: userdomain.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/api/v1/payment/webhook", requestPath: "/api/v1/payment/webhook", public: true, publicCode: http.StatusUnauthorized},
-	{method: http.MethodGet, pattern: "/api/v1/shipments", requestPath: "/api/v1/shipments", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/shipments/:shipmentNo", requestPath: "/api/v1/shipments/1", authError: userapperr.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/shipments", requestPath: "/api/v1/shipments", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/shipments/:shipmentNo", requestPath: "/api/v1/shipments/1", authError: userdomain.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/api/v1/logistics/webhook", requestPath: "/api/v1/logistics/webhook", public: true, publicCode: http.StatusUnauthorized},
-	{method: http.MethodPost, pattern: "/api/v1/merchant/shipments", requestPath: "/api/v1/merchant/shipments", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/shipments", requestPath: "/api/v1/merchant/shipments", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/shipments/:shipmentNo", requestPath: "/api/v1/merchant/shipments/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/feed", requestPath: "/api/v1/feed", authError: userapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/products/:productID", requestPath: "/api/v1/products/1", authError: userapperr.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/merchant/shipments", requestPath: "/api/v1/merchant/shipments", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/shipments", requestPath: "/api/v1/merchant/shipments", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/shipments/:shipmentNo", requestPath: "/api/v1/merchant/shipments/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/feed", requestPath: "/api/v1/feed", authError: userdomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/products/:productID", requestPath: "/api/v1/products/1", authError: userdomain.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/api/v1/merchant/login", requestPath: "/api/v1/merchant/login", public: true},
 	{method: http.MethodPost, pattern: "/api/v1/merchant/register", requestPath: "/api/v1/merchant/register", public: true},
-	{method: http.MethodPost, pattern: "/api/v1/merchant/logout", requestPath: "/api/v1/merchant/logout", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/shop", requestPath: "/api/v1/merchant/shop", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/merchant/shop", requestPath: "/api/v1/merchant/shop", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/categories", requestPath: "/api/v1/merchant/categories", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/merchant/categories", requestPath: "/api/v1/merchant/categories", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/merchant/categories/:categoryID", requestPath: "/api/v1/merchant/categories/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodDelete, pattern: "/api/v1/merchant/categories/:categoryID", requestPath: "/api/v1/merchant/categories/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/products", requestPath: "/api/v1/merchant/products", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/merchant/products", requestPath: "/api/v1/merchant/products", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodDelete, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPost, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID/skus/:skuID", requestPath: "/api/v1/merchant/products/1/skus/2", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodDelete, pattern: "/api/v1/merchant/products/:productID/skus/:skuID", requestPath: "/api/v1/merchant/products/1/skus/2", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/inventory", requestPath: "/api/v1/merchant/inventory", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/merchant/inventory/:skuID", requestPath: "/api/v1/merchant/inventory/2", authError: shopapperr.ErrInvalidShopSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/merchant/dashboard", requestPath: "/api/v1/merchant/dashboard", authError: shopapperr.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/merchant/logout", requestPath: "/api/v1/merchant/logout", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/shop", requestPath: "/api/v1/merchant/shop", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/shop", requestPath: "/api/v1/merchant/shop", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/categories", requestPath: "/api/v1/merchant/categories", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/merchant/categories", requestPath: "/api/v1/merchant/categories", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/categories/:categoryID", requestPath: "/api/v1/merchant/categories/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodDelete, pattern: "/api/v1/merchant/categories/:categoryID", requestPath: "/api/v1/merchant/categories/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/products", requestPath: "/api/v1/merchant/products", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/merchant/products", requestPath: "/api/v1/merchant/products", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodDelete, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID/skus/:skuID", requestPath: "/api/v1/merchant/products/1/skus/2", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodDelete, pattern: "/api/v1/merchant/products/:productID/skus/:skuID", requestPath: "/api/v1/merchant/products/1/skus/2", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/inventory", requestPath: "/api/v1/merchant/inventory", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/inventory/:skuID", requestPath: "/api/v1/merchant/inventory/2", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/merchant/dashboard", requestPath: "/api/v1/merchant/dashboard", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodPost, pattern: "/api/v1/admin/login", requestPath: "/api/v1/admin/login", public: true},
-	{method: http.MethodPost, pattern: "/api/v1/admin/logout", requestPath: "/api/v1/admin/logout", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/users", requestPath: "/api/v1/admin/users", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/admin/users/:userID/status", requestPath: "/api/v1/admin/users/1/status", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/shops", requestPath: "/api/v1/admin/shops", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID", requestPath: "/api/v1/admin/shops/1", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodPatch, pattern: "/api/v1/admin/shops/:shopID/status", requestPath: "/api/v1/admin/shops/1/status", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/categories", requestPath: "/api/v1/admin/shops/1/categories", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/products", requestPath: "/api/v1/admin/shops/1/products", authError: adminapperr.ErrInvalidSession.Error()},
-	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/inventory", requestPath: "/api/v1/admin/shops/1/inventory", authError: adminapperr.ErrInvalidSession.Error()},
+	{method: http.MethodPost, pattern: "/api/v1/admin/logout", requestPath: "/api/v1/admin/logout", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/users", requestPath: "/api/v1/admin/users", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/admin/users/:userID/status", requestPath: "/api/v1/admin/users/1/status", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops", requestPath: "/api/v1/admin/shops", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID", requestPath: "/api/v1/admin/shops/1", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/admin/shops/:shopID/status", requestPath: "/api/v1/admin/shops/1/status", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/categories", requestPath: "/api/v1/admin/shops/1/categories", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/products", requestPath: "/api/v1/admin/shops/1/products", authError: admindomain.ErrInvalidSession.Error()},
+	{method: http.MethodGet, pattern: "/api/v1/admin/shops/:shopID/inventory", requestPath: "/api/v1/admin/shops/1/inventory", authError: admindomain.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/login", requestPath: "/mockpay/api/v1/auth/login", public: true},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/auth/logout", requestPath: "/mockpay/api/v1/auth/logout", authError: mockauth.ErrInvalidSession.Error()},
 	{method: http.MethodPost, pattern: "/mockpay/api/v1/payments", requestPath: "/mockpay/api/v1/payments", authError: mockauth.ErrInvalidSession.Error()},
@@ -243,9 +246,9 @@ func newTestRouter(t *testing.T) *gin.Engine {
 		Admin:             adminmodule.NewModule(nil, nil, nil),
 		MockPayment:       mockPaymentModule,
 		MockLogistics:     mockLogisticsModule,
-		UserAuth:          usermodule.AuthMiddleware(invalidUserSession{}),
-		ShopAuth:          shopmodule.AuthMiddleware(invalidShopSession{}),
-		AdminAuth:         adminmodule.AuthMiddleware(invalidAdminSession{}),
+		UserAuth:          userhttp.AuthMiddleware(invalidUserSession{}),
+		ShopAuth:          shophttp.AuthMiddleware(invalidShopSession{}),
+		AdminAuth:         adminhttp.AuthMiddleware(invalidAdminSession{}),
 		MockPaymentAuth:   invalidMockSessionMiddleware(),
 		MockLogisticsAuth: invalidMockSessionMiddleware(),
 	})
