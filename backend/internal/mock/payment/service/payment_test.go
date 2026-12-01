@@ -151,6 +151,51 @@ func TestNormalizeCreateInputAcceptsBoundaries(t *testing.T) {
 	}
 }
 
+func TestCreatePaymentUsesEarlierAbsoluteExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	absoluteExpiry := now.Add(10 * time.Minute)
+	repository := &createPaymentRepository{}
+	paymentService := NewPaymentService(repository, allowAllNotifyURLs{})
+	paymentService.now = func() time.Time { return now }
+
+	payment, created, err := paymentService.Create(
+		context.Background(),
+		CreatePaymentInput{
+			MerchantOrderNo: "order-1",
+			AmountCents:     100,
+			Subject:         "Order",
+			NotifyURL:       "http://localhost:8080/webhook",
+			ExpiresIn:       30 * time.Minute,
+			ExpiresAt:       &absoluteExpiry,
+		},
+	)
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	if !created || !payment.ExpiresAt.Equal(absoluteExpiry) {
+		t.Fatalf("payment = %+v, want expiry %s", payment, absoluteExpiry)
+	}
+}
+
+func TestCreatePaymentRejectsExpiredAbsoluteExpiry(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	absoluteExpiry := now.Add(-time.Second)
+	paymentService := NewPaymentService(&createPaymentRepository{}, allowAllNotifyURLs{})
+	paymentService.now = func() time.Time { return now }
+
+	_, _, err := paymentService.Create(context.Background(), CreatePaymentInput{
+		MerchantOrderNo: "order-1",
+		AmountCents:     100,
+		Subject:         "Order",
+		NotifyURL:       "http://localhost:8080/webhook",
+		ExpiresIn:       30 * time.Minute,
+		ExpiresAt:       &absoluteExpiry,
+	})
+	if !errors.Is(err, model.ErrInvalidPaymentInput) {
+		t.Fatalf("error = %v, want invalid payment input", err)
+	}
+}
+
 func TestCreatePaymentRejectsDisallowedNotifyURL(t *testing.T) {
 	policy, err := webhookpolicy.NewAllowlist(
 		"https://allowed.example/api/v1/payment/webhook",
@@ -176,6 +221,53 @@ func TestCreatePaymentRejectsDisallowedNotifyURL(t *testing.T) {
 			t.Fatalf("notify URL %q error = %v, want invalid payment input", notifyURL, err)
 		}
 	}
+}
+
+type createPaymentRepository struct {
+	payment *model.Payment
+}
+
+func (r *createPaymentRepository) Create(
+	_ context.Context,
+	payment *model.Payment,
+) (*model.Payment, bool, error) {
+	r.payment = payment
+	return payment, true, nil
+}
+
+func (r *createPaymentRepository) Get(context.Context, string) (*model.Payment, error) {
+	panic("unexpected Get call")
+}
+
+func (r *createPaymentRepository) GetByMerchantOrderNo(
+	context.Context,
+	string,
+) (*model.Payment, error) {
+	panic("unexpected GetByMerchantOrderNo call")
+}
+
+func (r *createPaymentRepository) Pay(
+	context.Context,
+	string,
+	time.Time,
+) (*model.Payment, error) {
+	panic("unexpected Pay call")
+}
+
+func (r *createPaymentRepository) Close(
+	context.Context,
+	string,
+	time.Time,
+) (*model.Payment, error) {
+	panic("unexpected Close call")
+}
+
+func (r *createPaymentRepository) CloseExpired(
+	context.Context,
+	time.Time,
+	int,
+) ([]model.Payment, error) {
+	panic("unexpected CloseExpired call")
 }
 
 type expiredPaymentRepository struct {

@@ -191,6 +191,8 @@ func (s *PaymentService) recordReconciliationFailure(
 	reconciliationErr error,
 ) error {
 	var recordErr error
+	manualRetry := target.ManualRetry &&
+		target.Attempts <= reconciliationAlertThreshold
 	switch {
 	case isMissingLocalRecordError(reconciliationErr):
 		recordErr = s.repository.StopReconciliation(
@@ -198,7 +200,9 @@ func (s *PaymentService) recordReconciliationFailure(
 			target.PaymentNo,
 			reconciliationErr.Error(),
 		)
-	case !target.CreatedAt.IsZero() && time.Since(target.CreatedAt) >= reconciliationMaxAge:
+	case !manualRetry &&
+		!target.CreatedAt.IsZero() &&
+		time.Since(target.CreatedAt) >= reconciliationMaxAge:
 		slog.ErrorContext(
 			ctx,
 			"payment reconciliation stopped after max age",

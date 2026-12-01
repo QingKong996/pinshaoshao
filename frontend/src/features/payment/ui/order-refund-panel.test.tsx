@@ -119,4 +119,49 @@ describe("OrderRefundPanel", () => {
       vi.useRealTimers()
     }
   })
+
+  it("stops polling when provider reconciliation is stopped", async () => {
+    vi.useFakeTimers()
+    const response = vi.fn(() => ({
+      ...basePayment,
+      status: "closed",
+      paid_at: null,
+      awaiting_provider_result: false,
+    }))
+    server.use(
+      http.get("*/api/v1/orders/7/payment", () =>
+        HttpResponse.json(response()),
+      ),
+    )
+    const { queryClient, unmount } = renderWithProviders(
+      <OrderRefundPanel orderID={7} />,
+    )
+    const waitForPayment = (predicate: () => boolean) => {
+      if (predicate()) return Promise.resolve()
+      return new Promise<void>((resolve) => {
+        const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+          if (!predicate()) return
+          unsubscribe()
+          resolve()
+        })
+      })
+    }
+    const paymentKey = ["payment", "order", 7]
+
+    try {
+      await act(async () => {
+        await waitForPayment(
+          () => queryClient.getQueryState(paymentKey)?.status === "success",
+        )
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      await act(async () => vi.advanceTimersByTimeAsync(10_000))
+
+      expect(screen.queryByText("Refund")).not.toBeInTheDocument()
+      expect(response).toHaveBeenCalledTimes(1)
+    } finally {
+      unmount()
+      vi.useRealTimers()
+    }
+  })
 })

@@ -387,6 +387,48 @@ describe("OrderPaymentPanel", () => {
     expect(await screen.findByText("Order cancelled")).toBeInTheDocument()
   })
 
+  it("cancels an expired order when no payment can be created", async () => {
+    const user = userEvent.setup()
+    const onOrderCancelled = vi.fn()
+    const cancelOrder = vi.fn()
+
+    server.use(
+      http.post("*/api/v1/payments", () =>
+        HttpResponse.json(
+          { error: "order is not payable" },
+          { status: 409 },
+        ),
+      ),
+      http.post("*/api/v1/orders/7/cancel", () => {
+        cancelOrder()
+        return HttpResponse.json({})
+      }),
+    )
+
+    renderWithProviders(
+      <OrderPaymentPanel
+        {...panelProps}
+        expiresAt={new Date(Date.now() - 1_000).toISOString()}
+        onOrderCancelled={onOrderCancelled}
+      />,
+    )
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Close payment and cancel order",
+      }),
+    )
+    await user.click(
+      screen.getByRole("button", { name: "Close and cancel order" }),
+    )
+
+    await waitFor(() => {
+      expect(cancelOrder).toHaveBeenCalledOnce()
+      expect(onOrderCancelled).toHaveBeenCalledOnce()
+    })
+    expect(await screen.findByText("Order cancelled")).toBeInTheDocument()
+  })
+
   it("shows when a payment can no longer be closed", async () => {
     const user = userEvent.setup()
 

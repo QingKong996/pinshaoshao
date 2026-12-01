@@ -79,13 +79,14 @@ func providerRequestError(err error) error {
 }
 
 type createPaymentRequest struct {
-	MerchantOrderNo  string `json:"merchant_order_no"`
-	AmountCents      int64  `json:"amount_cents"`
-	Currency         string `json:"currency"`
-	Subject          string `json:"subject"`
-	NotifyURL        string `json:"notify_url"`
-	ReturnURL        string `json:"return_url,omitempty"`
-	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty"`
+	MerchantOrderNo  string     `json:"merchant_order_no"`
+	AmountCents      int64      `json:"amount_cents"`
+	Currency         string     `json:"currency"`
+	Subject          string     `json:"subject"`
+	NotifyURL        string     `json:"notify_url"`
+	ReturnURL        string     `json:"return_url,omitempty"`
+	ExpiresInSeconds int        `json:"expires_in_seconds,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 }
 
 type paymentResponse struct {
@@ -103,6 +104,11 @@ func (c *Client) CreatePayment(
 	ctx context.Context,
 	input model.ProviderPaymentRequest,
 ) (*model.ProviderPaymentResult, error) {
+	var expiresAt *time.Time
+	if !input.ExpiresAt.IsZero() {
+		value := input.ExpiresAt.UTC()
+		expiresAt = &value
+	}
 	payload, err := json.Marshal(createPaymentRequest{
 		MerchantOrderNo:  input.MerchantOrderNo,
 		AmountCents:      input.AmountCents,
@@ -111,6 +117,7 @@ func (c *Client) CreatePayment(
 		NotifyURL:        input.NotifyURL,
 		ReturnURL:        input.ReturnURL,
 		ExpiresInSeconds: int(input.ExpiresIn.Seconds()),
+		ExpiresAt:        expiresAt,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode mock payment request: %w", err)

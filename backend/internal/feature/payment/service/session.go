@@ -124,6 +124,12 @@ func (s *PaymentService) Pay(
 	if err := validateProviderResult(payment, result); err != nil {
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
+	if payment.ProviderTransactionID == nil &&
+		result.Status == providerPendingStatus &&
+		(result.ExpiresAt.IsZero() || result.ExpiresAt.After(payment.OrderExpiresAt)) {
+		s.closeOrphanProviderPayment(ctx, normalized, result.PaymentNo)
+		return nil, fmt.Errorf("service.PayPayment: %w", apperr.ErrOrderNotPayable)
+	}
 
 	switch result.Status {
 	case providerPaidStatus:
@@ -192,6 +198,7 @@ func (s *PaymentService) openProviderSession(
 		NotifyURL:       s.notifyURL,
 		ReturnURL:       s.returnURL(payment.OrderID),
 		ExpiresIn:       remaining,
+		ExpiresAt:       payment.OrderExpiresAt,
 	})
 }
 

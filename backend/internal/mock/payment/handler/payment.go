@@ -53,6 +53,7 @@ func (h *PaymentHandler) Create(ctx *gin.Context) {
 		NotifyURL:       request.NotifyURL,
 		ReturnURL:       request.ReturnURL,
 		ExpiresIn:       time.Duration(request.ExpiresInSeconds) * time.Second,
+		ExpiresAt:       request.ExpiresAt,
 	})
 	if err != nil {
 		writeMockPaymentError(ctx, "create mock payment", err)

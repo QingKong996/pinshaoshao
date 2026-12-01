@@ -46,6 +46,7 @@ type CreatePaymentInput struct {
 	NotifyURL       string
 	ReturnURL       string
 	ExpiresIn       time.Duration
+	ExpiresAt       *time.Time
 }
 
 type NotifyURLPolicy interface {
@@ -79,6 +80,13 @@ func (s *PaymentService) Create(ctx context.Context, input CreatePaymentInput) (
 	}
 
 	now := s.now().UTC()
+	expiresAt := now.Add(normalized.ExpiresIn)
+	if normalized.ExpiresAt != nil && normalized.ExpiresAt.Before(expiresAt) {
+		expiresAt = *normalized.ExpiresAt
+	}
+	if !expiresAt.After(now) {
+		return nil, false, model.ErrInvalidPaymentInput
+	}
 	payment := &model.Payment{
 		PaymentNo:       uuid.NewString(),
 		MerchantOrderNo: normalized.MerchantOrderNo,
@@ -89,7 +97,7 @@ func (s *PaymentService) Create(ctx context.Context, input CreatePaymentInput) (
 		Subject:         normalized.Subject,
 		NotifyURL:       normalized.NotifyURL,
 		ReturnURL:       normalized.ReturnURL,
-		ExpiresAt:       now.Add(normalized.ExpiresIn),
+		ExpiresAt:       expiresAt,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
@@ -213,6 +221,10 @@ func normalizeCreateInput(input CreatePaymentInput) (CreatePaymentInput, string,
 	}
 	if input.ExpiresIn < minPaymentTTL || input.ExpiresIn > maxPaymentTTL {
 		return CreatePaymentInput{}, "", model.ErrInvalidPaymentInput
+	}
+	if input.ExpiresAt != nil {
+		value := input.ExpiresAt.UTC()
+		input.ExpiresAt = &value
 	}
 
 	payload := struct {

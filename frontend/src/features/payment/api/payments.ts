@@ -34,3 +34,7 @@ export async function closeOrderPayment(paymentNo: string) {
   )
   return data
 }
+
+export async function cancelOrderForPayment(orderID: number) {
+  await buyerApiClient.post(`/orders/${orderID}/cancel`)
+}

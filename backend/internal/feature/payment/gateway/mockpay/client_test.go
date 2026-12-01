@@ -85,6 +85,7 @@ func TestClientGetPaymentOmitsSensitiveProviderFailureDetails(t *testing.T) {
 func TestClientCreatePayment(t *testing.T) {
 	const merchantNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
 	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+	expiresAt := time.Now().Add(20 * time.Minute).UTC()
 
 	var received createPaymentRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +129,7 @@ func TestClientCreatePayment(t *testing.T) {
 		NotifyURL:       "http://localhost:8080/api/v1/payment/webhook",
 		ReturnURL:       "http://localhost:5173/orders/7",
 		ExpiresIn:       20 * time.Minute,
+		ExpiresAt:       expiresAt,
 	})
 	if err != nil {
 		t.Fatalf("create payment: %v", err)
@@ -135,7 +137,9 @@ func TestClientCreatePayment(t *testing.T) {
 	if received.MerchantOrderNo != merchantNo ||
 		received.AmountCents != 3998 ||
 		received.NotifyURL != "http://localhost:8080/api/v1/payment/webhook" ||
-		received.ExpiresInSeconds != 1200 {
+		received.ExpiresInSeconds != 1200 ||
+		received.ExpiresAt == nil ||
+		!received.ExpiresAt.Equal(expiresAt) {
 		t.Fatalf("request = %+v", received)
 	}
 	if result.PaymentNo != providerNo ||

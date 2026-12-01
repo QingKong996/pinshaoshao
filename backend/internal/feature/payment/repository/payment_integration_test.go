@@ -210,6 +210,60 @@ func TestPaymentRepositoryPersistsClosedReconciliation(t *testing.T) {
 	}
 }
 
+func TestPaymentRepositoryStoppedReconciliationIsNotAwaitingProviderResult(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	orderID := insertOrder(t, userID, 3998)
+	repository := newPaymentRepository()
+
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), orderID, 3998)
+	if err != nil {
+		t.Fatalf("create pending payment: %v", err)
+	}
+	if err := repository.SetProviderTransaction(
+		ctx,
+		payment.PaymentNo,
+		uuid.NewString(),
+	); err != nil {
+		t.Fatalf("set provider transaction: %v", err)
+	}
+	if err := repository.StopReconciliation(
+		ctx,
+		payment.PaymentNo,
+		apperr.ErrPaymentProviderUnavailable.Error(),
+	); err != nil {
+		t.Fatalf("stop reconciliation: %v", err)
+	}
+
+	stopped, err := repository.GetForOrder(ctx, userID, orderID)
+	if err != nil {
+		t.Fatalf("get stopped payment: %v", err)
+	}
+	if stopped.AwaitingProviderResult {
+		t.Fatal("stopped reconciliation must not be awaiting provider result")
+	}
+
+	if err := repository.ResumeReconciliation(ctx, payment.PaymentNo); err != nil {
+		t.Fatalf("resume reconciliation: %v", err)
+	}
+	resumed, err := repository.GetForOrder(ctx, userID, orderID)
+	if err != nil {
+		t.Fatalf("get resumed payment: %v", err)
+	}
+	if !resumed.AwaitingProviderResult {
+		t.Fatal("resumed reconciliation must be awaiting provider result")
+	}
+
+	target, err := repository.ClaimDueReconciliation(ctx, time.Minute)
+	if err != nil {
+		t.Fatalf("claim resumed reconciliation: %v", err)
+	}
+	if target == nil || !target.ManualRetry || target.Attempts != 1 {
+		t.Fatalf("resumed reconciliation target = %+v", target)
+	}
+}
+
 func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	resetPaymentDatabase(t)
 	ctx := context.Background()
