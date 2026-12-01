@@ -211,7 +211,7 @@ func (c *AdminController) ListShopProducts(ctx *gin.Context) {
 		return
 	}
 
-	items := make([]dto.ProductResponse, 0, len(page.Items))
+	items := make([]dto.AdminProductResponse, 0, len(page.Items))
 	for _, product := range page.Items {
 		items = append(items, newProductResponse(product))
 	}
@@ -240,7 +240,7 @@ func (c *AdminController) ListShopInventory(ctx *gin.Context) {
 		return
 	}
 
-	items := make([]dto.InventoryItemResponse, 0, len(page.Items))
+	items := make([]dto.AdminInventoryItemResponse, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, newInventoryItemResponse(item))
 	}
@@ -309,8 +309,8 @@ func newCategoryResponse(category model.Category) dto.CategoryResponse {
 	}
 }
 
-func newProductResponse(product model.Product) dto.ProductResponse {
-	return dto.ProductResponse{
+func newProductResponse(product model.Product) dto.AdminProductResponse {
+	return dto.AdminProductResponse{
 		ID:             product.ID,
 		Name:           product.Name,
 		Description:    product.Description,
@@ -327,8 +327,8 @@ func newProductResponse(product model.Product) dto.ProductResponse {
 	}
 }
 
-func newInventoryItemResponse(item model.InventoryItem) dto.InventoryItemResponse {
-	return dto.InventoryItemResponse{
+func newInventoryItemResponse(item model.InventoryItem) dto.AdminInventoryItemResponse {
+	return dto.AdminInventoryItemResponse{
 		SKUID:          item.SKUID,
 		ProductID:      item.ProductID,
 		ProductName:    item.ProductName,

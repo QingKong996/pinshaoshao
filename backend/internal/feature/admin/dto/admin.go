@@ -63,7 +63,7 @@ type CategoryResponse struct {
 	UpdatedAt    time.Time `json:"updated_at" example:"2026-11-09T12:00:00Z"`
 }
 
-type ProductResponse struct {
+type AdminProductResponse struct {
 	ID             int       `json:"id" example:"1"`
 	Name           string    `json:"name" example:"纯棉T恤"`
 	Description    string    `json:"description" example:"柔软透气的纯棉T恤"`
@@ -79,7 +79,7 @@ type ProductResponse struct {
 	UpdatedAt      time.Time `json:"updated_at" example:"2026-11-09T12:00:00Z"`
 }
 
-type InventoryItemResponse struct {
+type AdminInventoryItemResponse struct {
 	SKUID          int               `json:"sku_id" example:"5"`
 	ProductID      int               `json:"product_id" example:"1"`
 	ProductName    string            `json:"product_name" example:"纯棉T恤"`
