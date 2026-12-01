@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -555,6 +556,100 @@ func TestPaymentServicePayCreatesProviderSession(t *testing.T) {
 	}
 }
 
+func TestPaymentServicePayReopensProviderSessionInFinalMinute(t *testing.T) {
+	for _, testCase := range []struct {
+		name       string
+		providerNo *string
+		attempted  bool
+		lookupNo   string
+		lookupErr  error
+		wantErr    error
+	}{
+		{name: "known provider transaction", providerNo: stringPointer(testProviderNo), attempted: true},
+		{name: "provider create response was lost", attempted: true},
+		{name: "provider payment does not exist", attempted: true, lookupErr: apperr.ErrPaymentProviderNotFound, wantErr: apperr.ErrOrderNotPayable},
+		{name: "no prior provider attempt", wantErr: apperr.ErrOrderNotPayable},
+		{name: "lookup returns a different transaction", providerNo: stringPointer(testProviderNo), attempted: true, lookupNo: testEventID, wantErr: apperr.ErrPaymentProviderInvalid},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			payment := &model.Payment{
+				ID:                    1,
+				PaymentNo:             testPaymentNo,
+				OrderID:               7,
+				ProviderTransactionID: testCase.providerNo,
+				Status:                model.PaymentStatusPending,
+				AmountCents:           3998,
+			}
+			if testCase.attempted {
+				attemptedAt := time.Now().Add(-time.Minute)
+				payment.ProviderCreateAttemptedAt = &attemptedAt
+			}
+			const checkoutURL = "http://localhost:8080/mockpay/checkout/" + testProviderNo
+			lookupNo := testCase.lookupNo
+			if lookupNo == "" {
+				lookupNo = testProviderNo
+			}
+			var lookupCalls int
+			lookup := func() (*model.ProviderPaymentResult, error) {
+				lookupCalls++
+				return &model.ProviderPaymentResult{
+					PaymentNo:   lookupNo,
+					MerchantNo:  testPaymentNo,
+					Status:      "pending",
+					AmountCents: 3998,
+					Currency:    model.CurrencyCNY,
+					CheckoutURL: checkoutURL,
+				}, testCase.lookupErr
+			}
+			repository := &repositoryStub{
+				getByPaymentNo: func(context.Context, string, bool) (*model.Payment, error) { return payment, nil },
+				getForUser:     func(context.Context, int, string) (*model.Payment, error) { return payment, nil },
+				markProviderCreateAttempt: func(context.Context, int64, time.Time) error {
+					t.Fatal("must not mark a new provider attempt in the final minute")
+					return nil
+				},
+			}
+			paymentService := service.NewPaymentService(repository, noopTransactor{}, service.Config{
+				Orders: &orderLifecycleStub{lock: func(context.Context, int, int) (*paymentport.Order, error) {
+					return &paymentport.Order{
+						Status:    paymentport.OrderStatusPendingPayment,
+						ExpiresAt: time.Now().Add(30 * time.Second),
+					}, nil
+				}},
+				Gateway: gatewayStub{
+					create: func(context.Context, model.ProviderPaymentRequest) (*model.ProviderPaymentResult, error) {
+						t.Fatal("must not create a provider session in the final minute")
+						return nil, nil
+					},
+					get: func(_ context.Context, providerNo string) (*model.ProviderPaymentResult, error) {
+						if testCase.providerNo == nil || providerNo != *testCase.providerNo {
+							t.Fatalf("unexpected provider lookup: %q", providerNo)
+						}
+						return lookup()
+					},
+					getByMerchantNo: func(_ context.Context, merchantNo string) (*model.ProviderPaymentResult, error) {
+						if testCase.providerNo != nil || merchantNo != testPaymentNo {
+							t.Fatalf("unexpected merchant lookup: %q", merchantNo)
+						}
+						return lookup()
+					},
+				},
+			})
+
+			session, err := paymentService.Pay(context.Background(), 3, testPaymentNo)
+			if !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("pay error = %v, want %v", err, testCase.wantErr)
+			}
+			if err == nil && (session == nil || session.CheckoutURL != checkoutURL) {
+				t.Fatalf("session = %+v, want existing checkout URL", session)
+			}
+			if (testCase.attempted && lookupCalls != 1) || (!testCase.attempted && lookupCalls != 0) {
+				t.Fatalf("provider lookups = %d, prior attempt = %v", lookupCalls, testCase.attempted)
+			}
+		})
+	}
+}
+
 func TestPaymentServicePaySettlesPaidProviderImmediately(t *testing.T) {
 	ctx := context.Background()
 	paidAt := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
@@ -756,6 +851,40 @@ func TestPaymentServiceHandlePaidCallbackRejectsInvalidCallback(t *testing.T) {
 	}
 }
 
+func TestPaymentServiceHandleLatePaidCallbackRejectsMismatchedAmountBeforeExpiry(t *testing.T) {
+	callback := validPaidCallback()
+	payment := &model.Payment{
+		ID:          1,
+		OrderID:     7,
+		PaymentNo:   testPaymentNo,
+		Status:      model.PaymentStatusPending,
+		AmountCents: callback.AmountCents + 1,
+	}
+	repository := &repositoryStub{
+		getByPaymentNo: func(context.Context, string, bool) (*model.Payment, error) { return payment, nil },
+		prepareLatePayment: func(context.Context, string, string) error {
+			t.Fatal("must not bind the provider transaction for a mismatched amount")
+			return nil
+		},
+	}
+	settleCalls := 0
+	paymentService := service.NewPaymentService(repository, noopTransactor{}, service.Config{
+		Orders: &orderLifecycleStub{settle: func(context.Context, int, time.Time) (paymentport.OrderStatus, error) {
+			settleCalls++
+			return "", &paymentport.OrderExpiredError{OrderID: payment.OrderID}
+		}},
+		OrderExpirer: orderExpirerStub{expire: func(context.Context, int) error {
+			t.Fatal("must not expire the order for a mismatched amount")
+			return nil
+		}},
+	})
+
+	_, err := paymentService.HandlePaidCallback(context.Background(), callback)
+	if !errors.Is(err, apperr.ErrPaymentConflict) || settleCalls != 0 {
+		t.Fatalf("settlement calls/error = %d/%v, want 0/%v", settleCalls, err, apperr.ErrPaymentConflict)
+	}
+}
+
 func TestPaymentServiceHandleExpiredPaidCallbackUsesLatePaymentFlow(t *testing.T) {
 	ctx := context.Background()
 	payment := &model.Payment{
@@ -870,25 +999,30 @@ func TestPaymentServiceCloseCancelsOrderAndReloadsPayment(t *testing.T) {
 	}
 }
 
-func TestPaymentServiceCloseMapsOrderCancellationConflict(t *testing.T) {
+func TestPaymentServiceCloseMapsOrderCancellationErrors(t *testing.T) {
 	repository := &repositoryStub{
 		getForUser: func(context.Context, int, string) (*model.Payment, error) {
 			return &model.Payment{PaymentNo: testPaymentNo, OrderID: 7, Status: model.PaymentStatusPending}, nil
 		},
 	}
-	paymentService := service.NewPaymentService(
-		repository,
-		noopTransactor{},
-		service.Config{
-			OrderCanceller: orderCancellerStub{cancel: func(context.Context, int, int) error {
-				return cancelport.ErrOrderCannotCancel
-			}},
-		},
-	)
-
-	_, err := paymentService.Close(context.Background(), 3, testPaymentNo)
-	if !errors.Is(err, apperr.ErrPaymentConflict) {
-		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentConflict)
+	for _, testCase := range []struct {
+		cancelErr error
+		wantErr   error
+	}{
+		{cancelport.ErrOrderCannotCancel, apperr.ErrPaymentConflict},
+		{cancelport.ErrPaymentProviderUnavailable, apperr.ErrPaymentProviderUnavailable},
+	} {
+		t.Run(testCase.wantErr.Error(), func(t *testing.T) {
+			paymentService := service.NewPaymentService(repository, noopTransactor{}, service.Config{
+				OrderCanceller: orderCancellerStub{cancel: func(context.Context, int, int) error {
+					return fmt.Errorf("cancellation failed: %w", testCase.cancelErr)
+				}},
+			})
+			_, err := paymentService.Close(context.Background(), 3, testPaymentNo)
+			if !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("error = %v, want %v", err, testCase.wantErr)
+			}
+		})
 	}
 }
 

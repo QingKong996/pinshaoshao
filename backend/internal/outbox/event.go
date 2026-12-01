@@ -18,6 +18,7 @@ type Event struct {
 	AggregateID   int64
 	Payload       json.RawMessage
 	Attempts      int
+	RetryBase     int
 }
 
 type Handler interface {

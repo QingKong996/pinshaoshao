@@ -8,7 +8,10 @@ export const paymentQueryKeys = {
   orderPayment: (orderID: number) => ["payment", "order", orderID] as const,
 }
 
-export function useOrderPayment(orderID: number) {
+export function useOrderPayment(
+  orderID: number,
+  { enabled = true, trackRefund = false } = {},
+) {
   return useQuery({
     queryKey: paymentQueryKeys.orderPayment(orderID),
     queryFn: async () => {
@@ -21,9 +24,12 @@ export function useOrderPayment(orderID: number) {
         throw error
       }
     },
-    enabled: Number.isInteger(orderID) && orderID > 0,
+    enabled: enabled && Number.isInteger(orderID) && orderID > 0,
+    refetchOnMount: trackRefund ? "always" : true,
     refetchInterval: (query) =>
-      query.state.data?.refund?.status === "pending"
+      trackRefund &&
+      (query.state.data?.awaiting_provider_result ||
+        query.state.data?.refund?.status === "pending")
         ? REFUND_POLL_INTERVAL_MS
         : false,
   })

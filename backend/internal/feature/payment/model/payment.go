@@ -28,6 +28,7 @@ type Payment struct {
 	Provider                  string
 	ProviderTransactionID     *string
 	ProviderCreateAttemptedAt *time.Time
+	AwaitingProviderResult    bool
 	Status                    PaymentStatus
 	AmountCents               int64
 	OrderExpiresAt            time.Time

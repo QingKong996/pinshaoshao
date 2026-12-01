@@ -22,7 +22,7 @@ function orderResponse(status: OrderStatus) {
     receiver_name: "E2E Buyer",
     receiver_phone: "13800000000",
     shipping_address: "E2E Street 1",
-    expires_at: "2026-11-24T12:30:00Z",
+    expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     paid_at: paid ? "2026-11-24T12:05:00Z" : null,
     created_at: "2026-11-24T12:00:00Z",
     updated_at: "2026-11-24T12:05:00Z",

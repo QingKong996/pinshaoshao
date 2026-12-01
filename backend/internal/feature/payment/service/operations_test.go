@@ -11,8 +11,10 @@ import (
 )
 
 type operationsRepositoryStub struct {
-	resumedPaymentNo string
-	retriedPaymentNo string
+	resumedPaymentNo   string
+	retriedPaymentNo   string
+	duplicatePaymentNo string
+	duplicateEventID   int64
 }
 
 func (s *operationsRepositoryStub) ResumeReconciliation(
@@ -31,6 +33,12 @@ func (s *operationsRepositoryStub) RetryRefundForPayment(
 	return nil
 }
 
+func (s *operationsRepositoryStub) RetryDuplicateRefund(_ context.Context, paymentNo string, eventID int64) error {
+	s.duplicatePaymentNo = paymentNo
+	s.duplicateEventID = eventID
+	return nil
+}
+
 func TestOperationsServiceNormalizesPaymentNo(t *testing.T) {
 	repository := &operationsRepositoryStub{}
 	operations := service.NewOperationsService(repository)
@@ -42,8 +50,14 @@ func TestOperationsServiceNormalizesPaymentNo(t *testing.T) {
 	if err := operations.RetryRefund(context.Background(), input); err != nil {
 		t.Fatalf("retry refund: %v", err)
 	}
+	if err := operations.RetryDuplicateRefund(context.Background(), input, 42); err != nil {
+		t.Fatalf("retry duplicate refund: %v", err)
+	}
 	if repository.resumedPaymentNo != testPaymentNo || repository.retriedPaymentNo != testPaymentNo {
 		t.Fatalf("payment numbers = %q/%q", repository.resumedPaymentNo, repository.retriedPaymentNo)
+	}
+	if repository.duplicatePaymentNo != testPaymentNo || repository.duplicateEventID != 42 {
+		t.Fatalf("duplicate refund target = %q/%d", repository.duplicatePaymentNo, repository.duplicateEventID)
 	}
 }
 

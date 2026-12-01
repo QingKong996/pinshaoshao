@@ -194,16 +194,17 @@ func (c *PaymentController) Close(ctx *gin.Context) {
 
 func newOrderPaymentResponse(payment *model.Payment, checkoutURL string) dto.OrderPaymentResponse {
 	response := dto.OrderPaymentResponse{
-		PaymentNo:             payment.PaymentNo,
-		OrderID:               payment.OrderID,
-		Provider:              payment.Provider,
-		ProviderTransactionID: payment.ProviderTransactionID,
-		Status:                string(payment.Status),
-		AmountCents:           payment.AmountCents,
-		CheckoutURL:           checkoutURL,
-		PaidAt:                payment.PaidAt,
-		CreatedAt:             payment.CreatedAt,
-		UpdatedAt:             payment.UpdatedAt,
+		PaymentNo:              payment.PaymentNo,
+		OrderID:                payment.OrderID,
+		Provider:               payment.Provider,
+		ProviderTransactionID:  payment.ProviderTransactionID,
+		Status:                 string(payment.Status),
+		AmountCents:            payment.AmountCents,
+		CheckoutURL:            checkoutURL,
+		AwaitingProviderResult: payment.AwaitingProviderResult && payment.Status != model.PaymentStatusSucceeded,
+		PaidAt:                 payment.PaidAt,
+		CreatedAt:              payment.CreatedAt,
+		UpdatedAt:              payment.UpdatedAt,
 	}
 	if payment.Refund != nil {
 		response.Refund = &dto.PaymentRefundResponse{
@@ -227,6 +228,8 @@ func writePaymentError(ctx *gin.Context, operation string, err error) {
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidOrderID.Error()})
 	case errors.Is(err, apperr.ErrInvalidPaymentNo):
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidPaymentNo.Error()})
+	case errors.Is(err, apperr.ErrInvalidRefundEventID):
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidRefundEventID.Error()})
 	case errors.Is(err, apperr.ErrInvalidCallback):
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: apperr.ErrInvalidCallback.Error()})
 	case errors.Is(err, apperr.ErrInvalidWebhookSignature),

@@ -40,6 +40,7 @@ func validateProviderResult(
 	providerPaymentNo, err := parseUUID(result.PaymentNo)
 	status := strings.ToLower(strings.TrimSpace(result.Status))
 	if err != nil ||
+		(payment.ProviderTransactionID != nil && providerPaymentNo != *payment.ProviderTransactionID) ||
 		strings.TrimSpace(result.MerchantNo) != payment.PaymentNo ||
 		result.AmountCents != payment.AmountCents ||
 		strings.ToUpper(strings.TrimSpace(result.Currency)) != model.CurrencyCNY {

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import {
   CheckCircle2,
   CreditCard,
@@ -23,6 +23,9 @@ import {
   describeStartPaymentError,
 } from "../model/errors"
 import { useClosePayment, useStartPayment } from "../model/mutations"
+import { useOrderPayment } from "../model/queries"
+
+const MIN_CHECKOUT_CREATE_MS = 60_000
 
 type OrderPaymentPanelProps = {
   orderID: number
@@ -37,6 +40,69 @@ type OrderPaymentPanelProps = {
 
 function openCheckout(checkoutURL: string) {
   window.location.assign(checkoutURL)
+}
+
+function PayNowButton({
+  orderID,
+  expiresAt,
+  busy,
+  preparing,
+  onPay,
+}: {
+  orderID: number
+  expiresAt: string
+  busy: boolean
+  preparing: boolean
+  onPay: () => void
+}) {
+  const { t } = useTranslation("payment")
+  const [now, setNow] = useState(Date.now)
+  const deadline = Date.parse(expiresAt)
+  const remaining = deadline - now
+  const needsExistingCheckout = remaining < MIN_CHECKOUT_CREATE_MS
+  const paymentQuery = useOrderPayment(orderID, {
+    enabled: remaining > 0 && needsExistingCheckout,
+  })
+
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return
+    const scheduledAt = Date.now()
+    const timers = [deadline - MIN_CHECKOUT_CREATE_MS, deadline].map(
+      (boundary) =>
+        window.setTimeout(
+          () => setNow(Date.now()),
+          Math.max(0, boundary - scheduledAt),
+        ),
+    )
+    return () => timers.forEach((timer) => window.clearTimeout(timer))
+  }, [deadline])
+
+  const payment = paymentQuery.data
+  const canPay =
+    remaining > 0 &&
+    payment?.status !== "closed" &&
+    (!needsExistingCheckout ||
+      payment?.status === "succeeded" ||
+      payment?.awaiting_provider_result === true ||
+      paymentQuery.isError)
+
+  return (
+    <Button
+      type="button"
+      size="lg"
+      className="w-full"
+      disabled={busy || !canPay}
+      aria-busy={preparing}
+      onClick={onPay}
+    >
+      {preparing ? (
+        <LoaderCircle className="animate-spin" aria-hidden />
+      ) : (
+        <CreditCard aria-hidden />
+      )}
+      {preparing ? t("panel.preparing") : t("panel.payNow")}
+    </Button>
+  )
 }
 
 export function OrderPaymentPanel({
@@ -165,23 +231,14 @@ export function OrderPaymentPanel({
               </p>
             </div>
 
-            <Button
-              type="button"
-              size="lg"
-              className="w-full"
-              disabled={busy}
-              aria-busy={startPayment.isPending}
-              onClick={() => void handlePay()}
-            >
-              {startPayment.isPending ? (
-                <LoaderCircle className="animate-spin" aria-hidden />
-              ) : (
-                <CreditCard aria-hidden />
-              )}
-              {startPayment.isPending
-                ? t("panel.preparing")
-                : t("panel.payNow")}
-            </Button>
+            <PayNowButton
+              key={expiresAt}
+              orderID={orderID}
+              expiresAt={expiresAt}
+              busy={busy}
+              preparing={startPayment.isPending}
+              onPay={() => void handlePay()}
+            />
 
             <Button
               type="button"

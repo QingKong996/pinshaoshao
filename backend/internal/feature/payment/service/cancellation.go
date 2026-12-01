@@ -228,8 +228,6 @@ func (s *PaymentService) closeOrphanProviderPayment(
 		"close provider payment after local conflict",
 		"payment_no",
 		paymentNo,
-		"provider_transaction_id",
-		providerTransactionID,
 		"error",
 		closeErr,
 	)
@@ -242,8 +240,6 @@ func (s *PaymentService) closeOrphanProviderPayment(
 			"enqueue provider close after local conflict",
 			"payment_no",
 			paymentNo,
-			"provider_transaction_id",
-			providerTransactionID,
 			"error",
 			enqueueErr,
 		)

@@ -2,6 +2,7 @@ package payment_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,7 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 			wantPaths: []string{
 				"/internal/payments/:paymentNo/reconciliation-retry",
 				"/internal/payments/:paymentNo/refund-retry",
+				"/internal/payments/:paymentNo/duplicate-refunds/:eventID/retry",
 			},
 		},
 	} {
@@ -58,13 +60,10 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 					gotPaths = append(gotPaths, route.Path)
 				}
 			}
-			if len(gotPaths) != len(testCase.wantPaths) {
+			slices.Sort(gotPaths)
+			slices.Sort(testCase.wantPaths)
+			if !slices.Equal(gotPaths, testCase.wantPaths) {
 				t.Fatalf("ops routes = %v, want %v", gotPaths, testCase.wantPaths)
-			}
-			for index := range testCase.wantPaths {
-				if gotPaths[index] != testCase.wantPaths[index] {
-					t.Fatalf("ops routes = %v, want %v", gotPaths, testCase.wantPaths)
-				}
 			}
 		})
 	}

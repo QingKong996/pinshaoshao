@@ -38,7 +38,7 @@ SET status = 'processing',
 FROM due
 WHERE events.id = due.id
 RETURNING events.id, events.event_key, events.topic, events.aggregate_type,
-          events.aggregate_id, events.payload, events.attempts`
+          events.aggregate_id, events.payload, events.attempts, events.retry_base`
 
 	rows, err := r.pool.Query(ctx, query, limit, int(lease.Seconds()))
 	if err != nil {
@@ -57,6 +57,7 @@ RETURNING events.id, events.event_key, events.topic, events.aggregate_type,
 			&event.AggregateID,
 			&event.Payload,
 			&event.Attempts,
+			&event.RetryBase,
 		); err != nil {
 			return nil, fmt.Errorf("scan outbox event: %w", err)
 		}
@@ -92,7 +93,7 @@ func (r *Repository) MarkFailed(
 	permanent bool,
 ) error {
 	const query = `UPDATE outbox_events
-SET status = CASE WHEN $2 OR attempts >= $3 THEN 'dead' ELSE 'pending' END,
+SET status = CASE WHEN $2 OR attempts - retry_base >= $3 THEN 'dead' ELSE 'pending' END,
     available_at = $4,
     locked_until = NULL,
     last_error = $5,

@@ -24,7 +24,6 @@ const (
 	paymentPathPrefix          = "/mockpay/api/v1/payments/"
 	merchantOrderPaymentPrefix = "/mockpay/api/v1/payments/by-merchant-order/"
 	maxResponseBytes           = 64 << 10
-	maxErrorBodyBytes          = 512
 )
 
 type Client struct {
@@ -66,12 +65,17 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func providerErrorBody(body []byte) string {
-	value := strings.Join(strings.Fields(string(body)), " ")
-	if len(value) <= maxErrorBodyBytes {
-		return value
+func providerRequestError(err error) error {
+	switch {
+	case errors.Is(err, sessionclient.ErrLoginFailed):
+		return fmt.Errorf("%w: authentication failed", apperr.ErrPaymentProviderUnavailable)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", apperr.ErrPaymentProviderUnavailable, context.DeadlineExceeded)
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%w: %w", apperr.ErrPaymentProviderUnavailable, context.Canceled)
+	default:
+		return fmt.Errorf("%w: request failed", apperr.ErrPaymentProviderUnavailable)
 	}
-	return strings.ToValidUTF8(value[:maxErrorBodyBytes], "") + "..."
 }
 
 type createPaymentRequest struct {
@@ -84,7 +88,7 @@ type createPaymentRequest struct {
 	ExpiresInSeconds int    `json:"expires_in_seconds,omitempty"`
 }
 
-type createPaymentResponse struct {
+type paymentResponse struct {
 	PaymentNo       string     `json:"payment_no"`
 	MerchantOrderNo string     `json:"merchant_order_no"`
 	Status          string     `json:"status"`
@@ -92,15 +96,6 @@ type createPaymentResponse struct {
 	Currency        string     `json:"currency"`
 	CheckoutURL     string     `json:"checkout_url"`
 	ExpiresAt       time.Time  `json:"expires_at"`
-	PaidAt          *time.Time `json:"paid_at"`
-}
-
-type getPaymentResponse struct {
-	PaymentNo       string     `json:"payment_no"`
-	MerchantOrderNo string     `json:"merchant_order_no"`
-	Status          string     `json:"status"`
-	AmountCents     int64      `json:"amount_cents"`
-	Currency        string     `json:"currency"`
 	PaidAt          *time.Time `json:"paid_at"`
 }
 
@@ -136,47 +131,42 @@ func (c *Client) CreatePayment(
 		return request, nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, providerRequestError(err)
 	}
 	defer response.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, fmt.Errorf("read payment response: %w", providerRequestError(err))
 	}
 	if response.StatusCode == http.StatusConflict {
 		return nil, apperr.ErrPaymentConflict
 	}
 	if response.StatusCode == http.StatusBadRequest {
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderInvalid,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderInvalid, response.StatusCode)
 	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderUnavailable,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderUnavailable, response.StatusCode)
 	}
 
-	var result createPaymentResponse
+	payment, err := c.decodePayment(body)
+	if err != nil {
+		return nil, err
+	}
+	if payment.CheckoutURL == "" && payment.Status != "paid" && payment.Status != "closed" {
+		return nil, apperr.ErrPaymentProviderInvalid
+	}
+	return payment, nil
+}
+
+func (c *Client) decodePayment(body []byte) (*model.ProviderPaymentResult, error) {
+	var result paymentResponse
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("%w: decode response: %v", apperr.ErrPaymentProviderInvalid, err)
+		return nil, fmt.Errorf("%w: decode payment response", apperr.ErrPaymentProviderInvalid)
 	}
 	var checkoutURL string
 	if strings.TrimSpace(result.CheckoutURL) != "" {
-		resolved, err := c.resolveCheckoutURL(result.CheckoutURL)
-		if err != nil {
-			return nil, apperr.ErrPaymentProviderInvalid
-		}
-		checkoutURL = resolved
-	} else if result.Status != "paid" && result.Status != "closed" {
-		return nil, apperr.ErrPaymentProviderInvalid
+		checkoutURL, _ = c.resolveCheckoutURL(result.CheckoutURL)
 	}
 	payment := &model.ProviderPaymentResult{
 		PaymentNo:   result.PaymentNo,
@@ -236,54 +226,24 @@ func (c *Client) getPayment(
 		return request, nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, providerRequestError(err)
 	}
 	defer response.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, fmt.Errorf("read payment response: %w", providerRequestError(err))
 	}
 	switch response.StatusCode {
 	case http.StatusOK:
+		return c.decodePayment(body)
 	case http.StatusNotFound:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderNotFound,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderNotFound, response.StatusCode)
 	case http.StatusBadRequest:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderInvalid,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderInvalid, response.StatusCode)
 	default:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderUnavailable,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderUnavailable, response.StatusCode)
 	}
-
-	var result getPaymentResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("%w: decode response: %v", apperr.ErrPaymentProviderInvalid, err)
-	}
-	payment := &model.ProviderPaymentResult{
-		PaymentNo:   result.PaymentNo,
-		MerchantNo:  result.MerchantOrderNo,
-		Status:      result.Status,
-		AmountCents: result.AmountCents,
-		Currency:    result.Currency,
-	}
-	if result.PaidAt != nil {
-		payment.PaidAt = result.PaidAt.UTC()
-	}
-	return payment, nil
 }
 
 func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) error {
@@ -304,45 +264,24 @@ func (c *Client) ClosePayment(ctx context.Context, providerPaymentNo string) err
 		return request, nil
 	})
 	if err != nil {
-		return fmt.Errorf("%w: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return providerRequestError(err)
 	}
 	defer response.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
+	if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes)); err != nil {
+		return fmt.Errorf("read payment response: %w", providerRequestError(err))
 	}
 	switch response.StatusCode {
 	case http.StatusOK:
 		return nil
 	case http.StatusConflict:
-		return fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentConflict,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return fmt.Errorf("%w: status %d", apperr.ErrPaymentConflict, response.StatusCode)
 	case http.StatusNotFound:
-		return fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderNotFound,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderNotFound, response.StatusCode)
 	case http.StatusBadRequest:
-		return fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderInvalid,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderInvalid, response.StatusCode)
 	default:
-		return fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderUnavailable,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderUnavailable, response.StatusCode)
 	}
 }
 
@@ -399,49 +338,29 @@ func (c *Client) RefundPayment(
 		return request, nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, providerRequestError(err)
 	}
 	defer response.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %v", apperr.ErrPaymentProviderUnavailable, err)
+		return nil, fmt.Errorf("read refund response: %w", providerRequestError(err))
 	}
 	switch response.StatusCode {
 	case http.StatusOK, http.StatusCreated:
 	case http.StatusConflict:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentConflict,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentConflict, response.StatusCode)
 	case http.StatusNotFound:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderNotFound,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderNotFound, response.StatusCode)
 	case http.StatusBadRequest:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderInvalid,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderInvalid, response.StatusCode)
 	default:
-		return nil, fmt.Errorf(
-			"%w: status %d: %s",
-			apperr.ErrPaymentProviderUnavailable,
-			response.StatusCode,
-			providerErrorBody(body),
-		)
+		return nil, fmt.Errorf("%w: status %d", apperr.ErrPaymentProviderUnavailable, response.StatusCode)
 	}
 
 	var result refundPaymentResponse
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("%w: decode response: %v", apperr.ErrPaymentProviderInvalid, err)
+		return nil, fmt.Errorf("%w: decode refund response", apperr.ErrPaymentProviderInvalid)
 	}
 	if result.RefundNo != input.RefundNo ||
 		result.PaymentNo != providerPaymentNo ||

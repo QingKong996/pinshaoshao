@@ -24,7 +24,8 @@ func (s *PaymentService) HandlePaidCallback(
 	if request.EventType != eventTypePaymentPaid {
 		return nil, fmt.Errorf("service.HandlePaidCallback: %w", apperr.ErrInvalidCallback)
 	}
-	if _, err := parseUUID(request.ProviderTransactionID); err != nil {
+	providerTransactionID, err := parseUUID(request.ProviderTransactionID)
+	if err != nil {
 		return nil, fmt.Errorf("service.HandlePaidCallback: %w", apperr.ErrInvalidCallback)
 	}
 	paymentNo, err := parseUUID(request.PaymentNo)
@@ -37,7 +38,7 @@ func (s *PaymentService) HandlePaidCallback(
 		return nil, fmt.Errorf("service.HandlePaidCallback: %w", apperr.ErrInvalidCallback)
 	}
 	request.PaymentNo = paymentNo
-	request.ProviderTransactionID = strings.ToLower(strings.TrimSpace(request.ProviderTransactionID))
+	request.ProviderTransactionID = providerTransactionID
 	request.PaidAt = request.PaidAt.UTC()
 
 	payment, err := s.settlePaid(ctx, request)
@@ -50,8 +51,6 @@ func (s *PaymentService) HandlePaidCallback(
 				"payment_callback_conflict",
 				"payment_no",
 				request.PaymentNo,
-				"provider_transaction_id",
-				request.ProviderTransactionID,
 				"amount_cents",
 				request.AmountCents,
 				"error",
@@ -69,10 +68,8 @@ func (s *PaymentService) HandlePaidCallback(
 			"payment_duplicate_refund_scheduled",
 			"payment_no",
 			request.PaymentNo,
-			"settled_provider_transaction_id",
-			*payment.ProviderTransactionID,
-			"duplicate_provider_transaction_id",
-			request.ProviderTransactionID,
+			"refund_no",
+			model.NewDuplicateRefund(payment, request.ProviderTransactionID).RefundNo,
 		)
 	}
 	return payment, nil
@@ -173,6 +170,9 @@ func (s *PaymentService) settlePaidOnce(
 		if err != nil {
 			return err
 		}
+		if payment.AmountCents != request.AmountCents {
+			return apperr.ErrPaymentConflict
+		}
 		orderID := payment.OrderID
 		orderStatus, err := s.orders.SettlePayment(ctx, orderID, request.PaidAt)
 		if err != nil {
@@ -183,10 +183,7 @@ func (s *PaymentService) settlePaidOnce(
 		if err != nil {
 			return err
 		}
-		if payment.OrderID != orderID {
-			return apperr.ErrPaymentConflict
-		}
-		if payment.AmountCents != request.AmountCents {
+		if payment.OrderID != orderID || payment.AmountCents != request.AmountCents {
 			return apperr.ErrPaymentConflict
 		}
 		if payment.Status == model.PaymentStatusSucceeded {

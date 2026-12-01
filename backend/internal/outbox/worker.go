@@ -117,7 +117,7 @@ func (w *Worker) handle(ctx context.Context, event Event) {
 }
 
 func (w *Worker) fail(ctx context.Context, event Event, err error, permanent bool) {
-	availableAt := time.Now().Add(backoff(event.Attempts))
+	availableAt := time.Now().Add(backoff(event.Attempts - event.RetryBase))
 	if markErr := w.repository.MarkFailed(
 		ctx,
 		event.ID,
