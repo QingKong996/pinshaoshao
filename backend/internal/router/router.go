@@ -27,10 +27,12 @@ type Modules struct {
 	Order             MerchantModule
 	Payment           Module
 	Logistics         MerchantModule
+	Admin             Module
 	MockPayment       Module
 	MockLogistics     Module
 	UserAuth          gin.HandlerFunc
 	ShopAuth          gin.HandlerFunc
+	AdminAuth         gin.HandlerFunc
 	MockPaymentAuth   gin.HandlerFunc
 	MockLogisticsAuth gin.HandlerFunc
 }
@@ -40,6 +42,7 @@ var publicAPIRoutes = map[string]struct{}{
 	"POST /api/v1/register":          {},
 	"POST /api/v1/merchant/login":    {},
 	"POST /api/v1/merchant/register": {},
+	"POST /api/v1/admin/login":       {},
 	"POST /api/v1/payment/webhook":   {},
 	"POST /api/v1/logistics/webhook": {},
 }
@@ -74,6 +77,7 @@ func Register(r *gin.Engine, modules Modules) {
 	modules.Payment.Register(r, modules.UserAuth)
 	modules.Logistics.Register(r, modules.UserAuth)
 	modules.Logistics.RegisterMerchant(r, modules.ShopAuth)
+	modules.Admin.Register(r, modules.AdminAuth)
 	if modules.MockPayment != nil {
 		modules.MockPayment.Register(r, modules.MockPaymentAuth)
 	}

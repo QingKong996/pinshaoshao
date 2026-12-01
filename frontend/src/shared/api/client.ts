@@ -80,7 +80,7 @@ export function createApiClient(options: ApiClientOptions): AxiosInstance {
   return client
 }
 
-export type AuthScope = "buyer" | "merchant"
+export type AuthScope = "buyer" | "merchant" | "admin"
 
 type TokenProvider = () => string | null | undefined
 type UnauthorizedListener = (token: string) => void
@@ -131,5 +131,11 @@ export const buyerApiClient = createApiClient({
 export const merchantApiClient = createApiClient({
   baseURL: API_BASE_URL,
   getToken: () => tokenProviders.merchant?.(),
+  onUnauthorized: notifyUnauthorized,
+})
+
+export const adminApiClient = createApiClient({
+  baseURL: API_BASE_URL,
+  getToken: () => tokenProviders.admin?.(),
   onUnauthorized: notifyUnauthorized,
 })

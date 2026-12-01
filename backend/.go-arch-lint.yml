@@ -45,6 +45,8 @@ components:
 
   feature_address:
     in: internal/feature/address/**
+  feature_admin:
+    in: internal/feature/admin/**
   feature_cart:
     in:
       - internal/feature/cart
@@ -132,6 +134,9 @@ deps:
   feature_address:
     mayDependOn:
       - feature_address
+  feature_admin:
+    mayDependOn:
+      - feature_admin
   feature_cart:
     mayDependOn:
       - feature_cart

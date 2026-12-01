@@ -142,3 +142,18 @@ func (mr *MockShopRepositoryMockRecorder) UpdateShopProfile(ctx, shop any) *gomo
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateShopProfile", reflect.TypeOf((*MockShopRepository)(nil).UpdateShopProfile), ctx, shop)
 }
+
+// UpdateShopStatus mocks base method.
+func (m *MockShopRepository) UpdateShopStatus(ctx context.Context, shopID int, status model.ShopStatus) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateShopStatus", ctx, shopID, status)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateShopStatus indicates an expected call of UpdateShopStatus.
+func (mr *MockShopRepositoryMockRecorder) UpdateShopStatus(ctx, shopID, status any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateShopStatus", reflect.TypeOf((*MockShopRepository)(nil).UpdateShopStatus), ctx, shopID, status)
+}

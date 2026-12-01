@@ -1,4 +1,10 @@
-import { createBrowserRouter } from "react-router"
+import { createBrowserRouter, Navigate } from "react-router"
+import {
+  AdminLoginPage,
+  AdminShopDetailPage,
+  AdminShopsPage,
+  AdminUsersPage,
+} from "@/features/admin"
 import { AddressBookPage, AddressSignedOut } from "@/features/address"
 import {
   MerchantSignInPage,
@@ -10,6 +16,15 @@ import { CartPage, CartSignedOut } from "@/features/cart"
 import { MerchantShipmentsPage } from "@/features/logistics"
 import { MerchantDashboardPage } from "@/features/merchant-dashboard"
 import { OrderListPage, OrderSignedOut } from "@/features/order"
+import {
+  ADMIN_CONSOLE_BASE_PATH,
+  ADMIN_CONSOLE_HOME_PATH,
+  ADMIN_CONSOLE_PATHS,
+} from "./admin-navigation"
+import {
+  AdminConsoleLayout,
+  type AdminConsoleRouteHandle,
+} from "./layouts/admin-console-layout"
 import {
   BuyerSessionLayout,
   RequireBuyerSession,
@@ -132,6 +147,59 @@ export const router = createBrowserRouter([
       {
         path: "/merchant/signup",
         element: <MerchantSignUpPage redirectTo={MERCHANT_CONSOLE_HOME_PATH} />,
+      },
+      {
+        path: ADMIN_CONSOLE_PATHS.login,
+        element: <AdminLoginPage />,
+      },
+      {
+        path: ADMIN_CONSOLE_BASE_PATH,
+        element: <AdminConsoleLayout />,
+        children: [
+          {
+            index: true,
+            element: <Navigate to={ADMIN_CONSOLE_HOME_PATH} replace />,
+          },
+          {
+            path: "users",
+            element: <AdminUsersPage />,
+            handle: {
+              breadcrumbs: [
+                {
+                  to: ADMIN_CONSOLE_PATHS.users,
+                  labelKey: "admin:nav.users",
+                },
+              ],
+            } satisfies AdminConsoleRouteHandle,
+          },
+          {
+            path: "shops",
+            element: <AdminShopsPage />,
+            handle: {
+              breadcrumbs: [
+                {
+                  to: ADMIN_CONSOLE_PATHS.shops,
+                  labelKey: "admin:nav.shops",
+                },
+              ],
+            } satisfies AdminConsoleRouteHandle,
+          },
+          {
+            path: "shops/:shopID",
+            element: <AdminShopDetailPage />,
+            handle: {
+              breadcrumbs: [
+                {
+                  to: ADMIN_CONSOLE_PATHS.shops,
+                  labelKey: "admin:nav.shops",
+                },
+                {
+                  labelKey: "admin:nav.shopDetail",
+                },
+              ],
+            } satisfies AdminConsoleRouteHandle,
+          },
+        ],
       },
       {
         path: MERCHANT_CONSOLE_BASE_PATH,

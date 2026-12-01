@@ -23,6 +23,8 @@ var (
 	)
 	upsertPattern      = regexp.MustCompile(`\bDO\s+UPDATE\b`)
 	featureTableOwners = map[string]string{
+		"admin_sessions":       "admin",
+		"admins":               "admin",
 		"user_addresses":       "address",
 		"cart_items":           "cart",
 		"inventory_items":      "inventory",

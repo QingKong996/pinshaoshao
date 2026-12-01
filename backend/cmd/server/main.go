@@ -12,6 +12,7 @@ import (
 	"pinshaoshao/internal/coordination/cancellation"
 	"pinshaoshao/internal/database"
 	addressmodule "pinshaoshao/internal/feature/address"
+	adminmodule "pinshaoshao/internal/feature/admin"
 	cartmodule "pinshaoshao/internal/feature/cart"
 	feedmodule "pinshaoshao/internal/feature/feed"
 	inventorymodule "pinshaoshao/internal/feature/inventory"
@@ -158,6 +159,11 @@ func main() {
 
 	userModule := usermodule.NewModule(pool)
 	shopModule := shopmodule.NewModule(pool)
+	adminModule := adminmodule.NewModule(
+		pool,
+		userModule.AdminStatusManager(),
+		shopModule.AdminStatusManager(),
+	)
 	inventoryModule := inventorymodule.NewModule(pool)
 	productModule := productmodule.NewModule(pool, inventoryModule.Lifecycle())
 	cartModule := cartmodule.NewModule(pool)
@@ -252,12 +258,17 @@ func main() {
 		Order:     orderModule,
 		Payment:   paymentModule,
 		Logistics: logisticsModule,
+		Admin:     adminModule,
 		UserAuth: userModule.AuthMiddlewareWithGuards(
 			ratelimit.UserMiddleware(rateLimiter),
 			ratelimit.UnauthenticatedGuard(rateLimiter),
 		),
 		ShopAuth: shopModule.AuthMiddlewareWithGuards(
 			ratelimit.ShopMiddleware(rateLimiter),
+			ratelimit.UnauthenticatedGuard(rateLimiter),
+		),
+		AdminAuth: adminModule.AuthMiddlewareWithGuards(
+			ratelimit.AdminMiddleware(rateLimiter),
 			ratelimit.UnauthenticatedGuard(rateLimiter),
 		),
 	}

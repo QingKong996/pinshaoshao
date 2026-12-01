@@ -42,6 +42,10 @@ func (m *Module) AuthMiddleware() gin.HandlerFunc {
 	return AuthMiddleware(m.service)
 }
 
+func (m *Module) AdminStatusManager() *userservice.UserService {
+	return m.service
+}
+
 // AuthMiddlewareWithGuards protects user routes with authentication and guards.
 func (m *Module) AuthMiddlewareWithGuards(
 	guard gin.HandlerFunc,

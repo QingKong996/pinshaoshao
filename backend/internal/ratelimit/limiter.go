@@ -14,8 +14,9 @@ import (
 type Role string
 
 const (
-	RoleUser Role = "user"
-	RoleShop Role = "shop"
+	RoleUser  Role = "user"
+	RoleShop  Role = "shop"
+	RoleAdmin Role = "admin"
 )
 
 type Layer int
@@ -108,7 +109,7 @@ func (l *RedisLimiter) Acquire(ctx context.Context, principal Principal) (DualWi
 	if principal.ID <= 0 {
 		return DualWindowDecision{}, fmt.Errorf("rate limit principal ID must be positive")
 	}
-	if principal.Role != RoleUser && principal.Role != RoleShop {
+	if principal.Role != RoleUser && principal.Role != RoleShop && principal.Role != RoleAdmin {
 		return DualWindowDecision{}, fmt.Errorf("unsupported rate limit role %q", principal.Role)
 	}
 	if principal.Method == "" || principal.Route == "" {

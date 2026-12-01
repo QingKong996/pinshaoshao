@@ -1,0 +1,223 @@
+{
+  "title": "Admin console",
+  "sidebarDescription": "Admin console navigation",
+  "sidebarToggle": "Open navigation",
+  "nav": {
+    "users": "Users",
+    "shops": "Merchants",
+    "shopDetail": "Merchant detail"
+  },
+  "documentTitle": {
+    "login": "Admin sign in · {{brand}}",
+    "users": "Users · Admin console · {{brand}}",
+    "shops": "Merchants · Admin console · {{brand}}",
+    "shopDetail": "{{name}} · Admin console · {{brand}}"
+  },
+  "login": {
+    "title": "Admin sign in",
+    "description": "Sign in with your administrator account.",
+    "fields": {
+      "username": "Username",
+      "password": "Password"
+    },
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "status": "Signing in",
+    "errors": {
+      "invalidForm": "Check your username and password.",
+      "invalidCredentials": "Incorrect username or password."
+    },
+    "validation": {
+      "usernameRequired": "Enter your username.",
+      "usernameLength": "The username must be between {{min}} and {{max}} characters.",
+      "passwordRequired": "Enter your password.",
+      "passwordLength": "The password must be between {{min}} and {{max}} characters."
+    }
+  },
+  "common": {
+    "loadError": "Could not load data",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "actionError": "The action could not be completed",
+    "allStatuses": "All statuses",
+    "uncategorized": "Uncategorized",
+    "noDescription": "No shop description.",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as {{username}}"
+  },
+  "errors": {
+    "unknown": "Something went wrong. Please try again later.",
+    "network": "Cannot reach the server. Check your connection and try again.",
+    "server": "Something went wrong on the server. Please try again later.",
+    "unauthorized": "Your session has expired. Please sign in again.",
+    "notFound": "The resource does not exist or was deleted.",
+    "invalidQuery": "The request was invalid. Refresh the page and try again."
+  },
+  "status": {
+    "active": "Active",
+    "banned": "Banned"
+  },
+  "productStatus": {
+    "on_shelf": "On shelf",
+    "off_shelf": "Off shelf"
+  },
+  "users": {
+    "title": "Users",
+    "searchPlaceholder": "Search username or email",
+    "actions": {
+      "ban": "Ban",
+      "unban": "Unban"
+    },
+    "table": {
+      "user": "User",
+      "email": "Email",
+      "status": "Status",
+      "createdAt": "Created",
+      "actions": "Actions"
+    },
+    "empty": {
+      "title": "No users yet",
+      "description": "Registered users will appear here.",
+      "filtered": "No users match the current filters."
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "Ban “{{username}}”?",
+        "description": "This user will be signed out and unable to sign in until unbanned.",
+        "confirm": "Ban"
+      },
+      "activate": {
+        "title": "Unban “{{username}}”?",
+        "description": "This user will be able to sign in again.",
+        "confirm": "Unban"
+      }
+    }
+  },
+  "shops": {
+    "title": "Merchants",
+    "searchPlaceholder": "Search shop, username, or email",
+    "actions": {
+      "view": "View",
+      "ban": "Ban",
+      "unban": "Unban"
+    },
+    "table": {
+      "shop": "Shop",
+      "email": "Email",
+      "status": "Status",
+      "products": "Products",
+      "onShelfProducts": "{{count}} on shelf",
+      "skus": "SKUs",
+      "createdAt": "Created",
+      "actions": "Actions"
+    },
+    "empty": {
+      "title": "No merchants yet",
+      "description": "Registered merchants will appear here.",
+      "filtered": "No merchants match the current filters."
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "Ban “{{name}}”?",
+        "description": "This merchant will be signed out and unable to access the merchant console until unbanned.",
+        "confirm": "Ban"
+      },
+      "activate": {
+        "title": "Unban “{{name}}”?",
+        "description": "This merchant will be able to access the merchant console again.",
+        "confirm": "Unban"
+      }
+    }
+  },
+  "shopDetail": {
+    "back": "Back to merchants",
+    "stats": {
+      "products": "Products",
+      "onShelf": "On shelf",
+      "skus": "SKUs"
+    },
+    "meta": {
+      "username": "Username",
+      "shopName": "Shop name",
+      "email": "Email",
+      "status": "Status",
+      "createdAt": "Created",
+      "updatedAt": "Updated"
+    },
+    "tabs": {
+      "products": "Products",
+      "categories": "Categories",
+      "inventory": "Inventory"
+    },
+    "statusDialog": {
+      "ban": {
+        "title": "Ban “{{name}}”?",
+        "description": "This merchant will be signed out and unable to access the merchant console until unbanned.",
+        "confirm": "Ban"
+      },
+      "activate": {
+        "title": "Unban “{{name}}”?",
+        "description": "This merchant will be able to access the merchant console again.",
+        "confirm": "Unban"
+      }
+    }
+  },
+  "products": {
+    "searchPlaceholder": "Search product name or description",
+    "filters": {
+      "allCategories": "All categories"
+    },
+    "table": {
+      "product": "Product",
+      "category": "Category",
+      "status": "Status",
+      "skus": "SKUs",
+      "price": "Price",
+      "totalStock": "Total",
+      "availableStock": "Available",
+      "createdAt": "Created"
+    },
+    "empty": {
+      "title": "No products yet",
+      "description": "This merchant has not created any products.",
+      "filtered": "No products match the current filters."
+    }
+  },
+  "categories": {
+    "searchPlaceholder": "Search category name",
+    "count": "Categories: {{count}}",
+    "table": {
+      "name": "Category",
+      "productCount": "Products",
+      "createdAt": "Created",
+      "updatedAt": "Updated"
+    },
+    "empty": {
+      "title": "No categories yet",
+      "description": "This merchant has not created any categories.",
+      "filtered": "No categories match your search."
+    }
+  },
+  "inventory": {
+    "searchPlaceholder": "Search product or specs",
+    "table": {
+      "product": "Product",
+      "specs": "Specs",
+      "category": "Category",
+      "price": "Price",
+      "totalStock": "Total",
+      "frozenStock": "Frozen",
+      "availableStock": "Available",
+      "status": "Status",
+      "updatedAt": "Updated"
+    },
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "defaultSpecs": "Default",
+    "empty": {
+      "title": "No inventory records yet",
+      "description": "SKU inventory will appear here after the merchant adds SKUs.",
+      "filtered": "No inventory records match the current filters."
+    }
+  }
+}

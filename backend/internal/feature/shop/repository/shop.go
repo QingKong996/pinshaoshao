@@ -130,6 +130,16 @@ func (r *ShopRepository) DeleteSessionByTokenHash(ctx context.Context, tokenHash
 	return nil
 }
 
+func (r *ShopRepository) UpdateShopStatus(ctx context.Context, shopID int, status model.ShopStatus) (bool, error) {
+	const query = `UPDATE shops SET status = $1, updated_at = now() WHERE id = $2`
+
+	tag, err := r.pool.Exec(ctx, query, status, shopID)
+	if err != nil {
+		return false, fmt.Errorf("repository.UpdateShopStatus: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func scanShop(row pgx.Row) (*model.Shop, error) {
 	var shop model.Shop
 

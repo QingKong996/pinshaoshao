@@ -8,6 +8,7 @@ import {
   resolveInitialLanguage,
   SUPPORTED_LANGUAGES,
 } from "@/shared/i18n/config"
+import enAdmin from "./locales/en/admin.json"
 import enAuth from "./locales/en/auth.json"
 import enAddress from "./locales/en/address.json"
 import enCart from "./locales/en/cart.json"
@@ -18,6 +19,7 @@ import enHome from "./locales/en/home.json"
 import enLogistics from "./locales/en/logistics.json"
 import enOrder from "./locales/en/order.json"
 import enPayment from "./locales/en/payment.json"
+import zhCNAdmin from "./locales/zh-CN/admin.json"
 import zhCNAuth from "./locales/zh-CN/auth.json"
 import zhCNAddress from "./locales/zh-CN/address.json"
 import zhCNCart from "./locales/zh-CN/cart.json"
@@ -34,6 +36,7 @@ import { mockPaymentResources } from "@/mock/payment"
 
 export const NAMESPACES = [
   "common",
+  "admin",
   "address",
   "home",
   "auth",
@@ -50,6 +53,7 @@ export const NAMESPACES = [
 export const resources = {
   "zh-CN": {
     common: zhCNCommon,
+    admin: zhCNAdmin,
     address: zhCNAddress,
     home: zhCNHome,
     auth: zhCNAuth,
@@ -64,6 +68,7 @@ export const resources = {
   },
   en: {
     common: enCommon,
+    admin: enAdmin,
     address: enAddress,
     home: enHome,
     auth: enAuth,
