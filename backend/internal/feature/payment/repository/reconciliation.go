@@ -43,11 +43,12 @@ claimed AS (
     WHERE p.id = due.id
     RETURNING p.payment_no, p.order_id, COALESCE(p.provider_transaction_id, '') AS provider_transaction_id,
               p.provider_create_attempted_at, p.status, p.amount_cents,
-              p.reconciliation_attempts, p.created_at
+              p.reconciliation_attempts, p.reconciliation_manual_retry, p.created_at
 )
 SELECT c.payment_no::text, c.order_id, o.user_id, o.status::text,
        c.provider_transaction_id, c.provider_create_attempted_at,
-       c.status::text, c.amount_cents, c.reconciliation_attempts, c.created_at
+       c.status::text, c.amount_cents, c.reconciliation_attempts,
+       c.reconciliation_manual_retry, c.created_at
 FROM claimed c
 JOIN orders o ON o.id = c.order_id`
 
@@ -95,11 +96,12 @@ claimed AS (
     WHERE p.id = due.id
     RETURNING p.payment_no, p.order_id, COALESCE(p.provider_transaction_id, '') AS provider_transaction_id,
               p.provider_create_attempted_at, p.status, p.amount_cents,
-              p.reconciliation_attempts, p.created_at
+              p.reconciliation_attempts, p.reconciliation_manual_retry, p.created_at
 )
 SELECT c.payment_no::text, c.order_id, o.user_id, o.status::text,
        c.provider_transaction_id, c.provider_create_attempted_at,
-       c.status::text, c.amount_cents, c.reconciliation_attempts, c.created_at
+       c.status::text, c.amount_cents, c.reconciliation_attempts,
+       c.reconciliation_manual_retry, c.created_at
 FROM claimed c
 JOIN orders o ON o.id = c.order_id`
 
@@ -150,6 +152,7 @@ SET reconciliation_last_error = CASE
         ELSE reconciliation_last_error
     END,
     reconciliation_stopped_at = COALESCE(reconciliation_stopped_at, now()),
+    reconciliation_manual_retry = FALSE,
     updated_at = now()
 WHERE payment_no = $1::uuid`
 
@@ -172,6 +175,7 @@ func (r *PaymentRepository) ResumeReconciliation(
 SET reconciliation_stopped_at = NULL,
     reconciliation_next_at = now(),
     reconciliation_attempts = 0,
+    reconciliation_manual_retry = TRUE,
     reconciliation_last_error = NULL,
     updated_at = now()
 WHERE payment_no = $1::uuid
@@ -222,6 +226,7 @@ func scanReconciliationTarget(row rowScanner) (*model.ReconciliationTarget, erro
 		&status,
 		&target.AmountCents,
 		&target.Attempts,
+		&target.ManualRetry,
 		&target.CreatedAt,
 	); err != nil {
 		return nil, err

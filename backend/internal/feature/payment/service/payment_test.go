@@ -508,6 +508,7 @@ func TestPaymentServicePayCreatesProviderSession(t *testing.T) {
 			AmountCents: 3998,
 			Currency:    model.CurrencyCNY,
 			CheckoutURL: "http://localhost:8080/mockpay/checkout/" + testProviderNo,
+			ExpiresAt:   expiresAt,
 		}, nil
 	}}
 	orders := &orderLifecycleStub{
@@ -544,6 +545,9 @@ func TestPaymentServicePayCreatesProviderSession(t *testing.T) {
 	}
 	if gatewayInput.ExpiresIn <= 19*time.Minute || gatewayInput.ExpiresIn > 20*time.Minute {
 		t.Fatalf("gateway expiry = %s, want remaining order window", gatewayInput.ExpiresIn)
+	}
+	if !gatewayInput.ExpiresAt.Equal(expiresAt) {
+		t.Fatalf("gateway absolute expiry = %s, want %s", gatewayInput.ExpiresAt, expiresAt)
 	}
 	if markAttempted != 1 ||
 		session.Payment != updated ||
@@ -599,6 +603,7 @@ func TestPaymentServicePayReopensProviderSessionInFinalMinute(t *testing.T) {
 					AmountCents: 3998,
 					Currency:    model.CurrencyCNY,
 					CheckoutURL: checkoutURL,
+					ExpiresAt:   time.Now().Add(20 * time.Second),
 				}, testCase.lookupErr
 			}
 			repository := &repositoryStub{
@@ -780,6 +785,70 @@ func TestPaymentServicePayRejectsMismatchedProviderResponse(t *testing.T) {
 	_, err := paymentService.Pay(context.Background(), 3, testPaymentNo)
 	if !errors.Is(err, apperr.ErrPaymentProviderInvalid) {
 		t.Fatalf("error = %v, want %v", err, apperr.ErrPaymentProviderInvalid)
+	}
+}
+
+func TestPaymentServicePayRejectsProviderExpiryAfterOrder(t *testing.T) {
+	payment := &model.Payment{
+		ID:          1,
+		PaymentNo:   testPaymentNo,
+		OrderID:     7,
+		Status:      model.PaymentStatusPending,
+		AmountCents: 3998,
+	}
+	orderExpiresAt := time.Now().Add(20 * time.Minute)
+	var closedProviderNo string
+	repository := &repositoryStub{
+		getByPaymentNo: func(
+			context.Context,
+			string,
+			bool,
+		) (*model.Payment, error) {
+			return payment, nil
+		},
+	}
+	orders := &orderLifecycleStub{
+		lock: func(context.Context, int, int) (*paymentport.Order, error) {
+			return &paymentport.Order{
+				ID:               7,
+				Status:           paymentport.OrderStatusPendingPayment,
+				TotalAmountCents: 3998,
+				ExpiresAt:        orderExpiresAt,
+			}, nil
+		},
+	}
+	gateway := gatewayStub{
+		create: func(
+			context.Context,
+			model.ProviderPaymentRequest,
+		) (*model.ProviderPaymentResult, error) {
+			return &model.ProviderPaymentResult{
+				PaymentNo:   testProviderNo,
+				MerchantNo:  testPaymentNo,
+				Status:      "pending",
+				AmountCents: 3998,
+				Currency:    model.CurrencyCNY,
+				CheckoutURL: "http://localhost:8080/mockpay/checkout/" + testProviderNo,
+				ExpiresAt:   orderExpiresAt.Add(time.Second),
+			}, nil
+		},
+		closePayment: func(_ context.Context, providerNo string) error {
+			closedProviderNo = providerNo
+			return nil
+		},
+	}
+	paymentService := service.NewPaymentService(
+		repository,
+		noopTransactor{},
+		service.Config{Gateway: gateway, Orders: orders},
+	)
+
+	_, err := paymentService.Pay(context.Background(), 3, testPaymentNo)
+	if !errors.Is(err, apperr.ErrOrderNotPayable) {
+		t.Fatalf("error = %v, want %v", err, apperr.ErrOrderNotPayable)
+	}
+	if closedProviderNo != testProviderNo {
+		t.Fatalf("closed provider payment = %q, want %q", closedProviderNo, testProviderNo)
 	}
 }
 
@@ -1226,6 +1295,62 @@ func TestPaymentServiceReconcileOrderSchedulesPendingPayment(t *testing.T) {
 	}
 	if changed || rescheduleCalls != 1 {
 		t.Fatalf("changed/reschedule calls = %t/%d, want false/1", changed, rescheduleCalls)
+	}
+}
+
+func TestPaymentServiceReconcileOrderAllowsManualRetryAfterMaxAge(t *testing.T) {
+	target := reconciliationTarget()
+	target.CreatedAt = time.Now().Add(-8 * 24 * time.Hour)
+	target.ManualRetry = true
+	target.Attempts = 1
+
+	rescheduleCalls := 0
+	stopCalls := 0
+	repository := &repositoryStub{
+		claimForOrder: func(
+			context.Context,
+			int,
+			int,
+			time.Duration,
+		) (*model.ReconciliationTarget, error) {
+			return target, nil
+		},
+		reschedule: func(
+			_ context.Context,
+			paymentNo string,
+			nextAt time.Time,
+			lastError string,
+		) error {
+			rescheduleCalls++
+			if paymentNo != testPaymentNo || !nextAt.After(time.Now()) ||
+				lastError != apperr.ErrPaymentProviderUnavailable.Error() {
+				t.Fatalf("reschedule arguments = %q/%s/%q", paymentNo, nextAt, lastError)
+			}
+			return nil
+		},
+		stop: func(context.Context, string, string) error {
+			stopCalls++
+			return nil
+		},
+	}
+	gateway := gatewayStub{get: func(
+		context.Context,
+		string,
+	) (*model.ProviderPaymentResult, error) {
+		return nil, apperr.ErrPaymentProviderUnavailable
+	}}
+	paymentService := service.NewPaymentService(
+		repository,
+		noopTransactor{},
+		service.Config{Gateway: gateway},
+	)
+
+	_, err := paymentService.ReconcileOrder(context.Background(), 3, 7)
+	if !errors.Is(err, apperr.ErrPaymentProviderUnavailable) {
+		t.Fatalf("reconcile error = %v, want provider unavailable", err)
+	}
+	if rescheduleCalls != 1 || stopCalls != 0 {
+		t.Fatalf("reschedule/stop calls = %d/%d, want 1/0", rescheduleCalls, stopCalls)
 	}
 }
 

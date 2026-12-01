@@ -80,7 +80,8 @@ func TestPaymentHandlerCreate(t *testing.T) {
 			"amount_cents":3998,
 			"subject":"T-shirt",
 			"notify_url":"http://localhost:8080/webhook",
-			"expires_in_seconds":1800
+			"expires_in_seconds":1800,
+			"expires_at":"2026-12-01T12:00:00Z"
 		}`),
 		)
 		request.Header.Set("Content-Type", "application/json")
@@ -103,6 +104,15 @@ func TestPaymentHandlerCreate(t *testing.T) {
 	}
 	if paymentService.createInput.ExpiresIn != 30*time.Minute {
 		t.Fatalf("expires in = %s, want 30m", paymentService.createInput.ExpiresIn)
+	}
+	wantExpiresAt := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	if paymentService.createInput.ExpiresAt == nil ||
+		!paymentService.createInput.ExpiresAt.Equal(wantExpiresAt) {
+		t.Fatalf(
+			"expires at = %v, want %s",
+			paymentService.createInput.ExpiresAt,
+			wantExpiresAt,
+		)
 	}
 
 	paymentService.created = false

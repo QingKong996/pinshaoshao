@@ -131,6 +131,7 @@ type ProviderPaymentRequest struct {
 	NotifyURL       string
 	ReturnURL       string
 	ExpiresIn       time.Duration
+	ExpiresAt       time.Time
 }
 
 type ProviderPaymentResult struct {
@@ -154,6 +155,7 @@ type ReconciliationTarget struct {
 	Status                    PaymentStatus
 	AmountCents               int64
 	Attempts                  int
+	ManualRetry               bool
 	CreatedAt                 time.Time
 }
 

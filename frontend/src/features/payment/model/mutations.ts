@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { ApiError } from "@/shared/api/client"
 import {
+  cancelOrderForPayment,
   closeOrderPayment,
   createOrderPayment,
   payOrderPayment,
@@ -15,6 +17,7 @@ export type StartPaymentOutcome =
 export type ClosePaymentOutcome =
   | { kind: "settled"; payment: OrderPayment }
   | { kind: "closed"; payment: OrderPayment }
+  | { kind: "cancelled" }
 
 function invalidateOrderPayment(queryClient: QueryClient, orderID: number) {
   void queryClient.invalidateQueries({
@@ -54,7 +57,16 @@ export function useClosePayment() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (orderID: number): Promise<ClosePaymentOutcome> => {
-      const payment = await createOrderPayment(orderID)
+      let payment: OrderPayment
+      try {
+        payment = await createOrderPayment(orderID)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          await cancelOrderForPayment(orderID)
+          return { kind: "cancelled" }
+        }
+        throw error
+      }
       const finalPayment =
         payment.status === "pending"
           ? await closeOrderPayment(payment.payment_no)

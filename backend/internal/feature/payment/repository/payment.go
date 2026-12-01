@@ -20,7 +20,7 @@ const paymentColumns = `id, payment_no::text, order_id, provider, provider_trans
 provider_create_attempted_at, status::text, amount_cents, paid_at, created_at, updated_at,
 (status IN ('pending', 'closed')
  AND (provider_transaction_id IS NOT NULL OR provider_create_attempted_at IS NOT NULL)
- AND (reconciliation_stopped_at IS NULL OR reconciliation_last_error IS NOT NULL)) AS awaiting_provider_result`
+ AND reconciliation_stopped_at IS NULL) AS awaiting_provider_result`
 
 type PaymentOutboxWriter interface {
 	Enqueue(ctx context.Context, event outbox.Event) error
@@ -258,6 +258,7 @@ SET provider_transaction_id = $2,
     status = 'succeeded',
     paid_at = $3,
     reconciliation_stopped_at = COALESCE(reconciliation_stopped_at, now()),
+    reconciliation_manual_retry = FALSE,
     reconciliation_last_error = NULL,
     updated_at = now()
 WHERE id = $1 AND status IN ('pending', 'closed')`
@@ -401,6 +402,10 @@ SET status = 'closed',
         WHEN $3 THEN COALESCE(reconciliation_stopped_at, now())
         ELSE reconciliation_stopped_at
     END,
+    reconciliation_manual_retry = CASE
+        WHEN $3 THEN FALSE
+        ELSE reconciliation_manual_retry
+    END,
     reconciliation_last_error = CASE
         WHEN $3 THEN NULL
         ELSE reconciliation_last_error
@@ -428,6 +433,7 @@ SET provider_transaction_id = $2,
     reconciliation_stopped_at = NULL,
     reconciliation_next_at = now(),
     reconciliation_attempts = 0,
+    reconciliation_manual_retry = FALSE,
     reconciliation_last_error = NULL,
     updated_at = now()
 WHERE payment_no = $1::uuid

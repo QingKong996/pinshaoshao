@@ -7,13 +7,14 @@ import (
 )
 
 type CreatePaymentRequest struct {
-	MerchantOrderNo  string `json:"merchant_order_no" binding:"required,max=64" example:"order-20261124-001"`
-	AmountCents      int64  `json:"amount_cents" binding:"required,min=1" example:"3998"`
-	Currency         string `json:"currency" binding:"omitempty,len=3" example:"CNY"`
-	Subject          string `json:"subject" binding:"required,max=200" example:"T-shirt order"`
-	NotifyURL        string `json:"notify_url" binding:"required,url,max=2048" example:"http://localhost:8080/api/v1/payment/webhook"`
-	ReturnURL        string `json:"return_url" binding:"omitempty,url,max=2048" example:"http://localhost:5173/orders/1"`
-	ExpiresInSeconds int    `json:"expires_in_seconds" binding:"omitempty,min=60,max=86400" example:"1800"`
+	MerchantOrderNo  string     `json:"merchant_order_no" binding:"required,max=64" example:"order-20261124-001"`
+	AmountCents      int64      `json:"amount_cents" binding:"required,min=1" example:"3998"`
+	Currency         string     `json:"currency" binding:"omitempty,len=3" example:"CNY"`
+	Subject          string     `json:"subject" binding:"required,max=200" example:"T-shirt order"`
+	NotifyURL        string     `json:"notify_url" binding:"required,url,max=2048" example:"http://localhost:8080/api/v1/payment/webhook"`
+	ReturnURL        string     `json:"return_url" binding:"omitempty,url,max=2048" example:"http://localhost:5173/orders/1"`
+	ExpiresInSeconds int        `json:"expires_in_seconds" binding:"omitempty,min=60,max=86400" example:"1800"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 }
 
 type PaymentResponse struct {
