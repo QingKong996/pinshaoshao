@@ -168,7 +168,7 @@ func (s *PaymentService) closePendingProviderAfterLocalClose(
 	err := s.gateway.ClosePayment(closeCtx, providerTransactionID)
 	cancel()
 	switch {
-	case err == nil, errors.Is(err, apperr.ErrPaymentProviderNotFound):
+	case err == nil:
 		changed, closeErr := s.handleProviderClosed(
 			ctx,
 			target.UserID,

@@ -22,6 +22,7 @@ export type OrderPayment = {
   status: PaymentStatus
   amount_cents: number
   checkout_url?: string
+  awaiting_provider_result: boolean
   paid_at: string | null
   created_at: string
   updated_at: string

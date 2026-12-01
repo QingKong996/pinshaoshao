@@ -117,20 +117,7 @@ func (s *PaymentService) Pay(
 		return &PaymentSession{Payment: payment}, nil
 	}
 
-	if time.Until(payment.OrderExpiresAt) < minProviderPaymentTTL {
-		return nil, fmt.Errorf("service.PayPayment: %w", apperr.ErrOrderNotPayable)
-	}
-
-	providerExpiresIn := time.Until(payment.OrderExpiresAt)
-	result, err := s.gateway.CreatePayment(ctx, model.ProviderPaymentRequest{
-		MerchantOrderNo: payment.PaymentNo,
-		AmountCents:     payment.AmountCents,
-		Currency:        model.CurrencyCNY,
-		Subject:         fmt.Sprintf("Order #%d", payment.OrderID),
-		NotifyURL:       s.notifyURL,
-		ReturnURL:       s.returnURL(payment.OrderID),
-		ExpiresIn:       providerExpiresIn,
-	})
+	result, err := s.openProviderSession(ctx, payment)
 	if err != nil {
 		return nil, fmt.Errorf("service.PayPayment: %w", err)
 	}
@@ -174,6 +161,38 @@ func (s *PaymentService) Pay(
 		Payment:     updated,
 		CheckoutURL: result.CheckoutURL,
 	}, nil
+}
+
+func (s *PaymentService) openProviderSession(
+	ctx context.Context,
+	payment *model.Payment,
+) (*model.ProviderPaymentResult, error) {
+	remaining := time.Until(payment.OrderExpiresAt)
+	if remaining <= 0 {
+		return nil, apperr.ErrOrderNotPayable
+	}
+	if payment.ProviderTransactionID != nil {
+		return s.gateway.GetPayment(ctx, *payment.ProviderTransactionID)
+	}
+	if remaining < minProviderPaymentTTL {
+		if payment.ProviderCreateAttemptedAt == nil {
+			return nil, apperr.ErrOrderNotPayable
+		}
+		result, err := s.gateway.GetPaymentByMerchantNo(ctx, payment.PaymentNo)
+		if errors.Is(err, apperr.ErrPaymentProviderNotFound) {
+			return nil, apperr.ErrOrderNotPayable
+		}
+		return result, err
+	}
+	return s.gateway.CreatePayment(ctx, model.ProviderPaymentRequest{
+		MerchantOrderNo: payment.PaymentNo,
+		AmountCents:     payment.AmountCents,
+		Currency:        model.CurrencyCNY,
+		Subject:         fmt.Sprintf("Order #%d", payment.OrderID),
+		NotifyURL:       s.notifyURL,
+		ReturnURL:       s.returnURL(payment.OrderID),
+		ExpiresIn:       remaining,
+	})
 }
 
 func (s *PaymentService) lockPaymentForProvider(
@@ -221,7 +240,10 @@ func (s *PaymentService) lockPaymentForProvider(
 		default:
 			return apperr.ErrOrderNotPayable
 		}
-		if payment.ProviderCreateAttemptedAt == nil {
+		if payment.ProviderCreateAttemptedAt == nil && payment.ProviderTransactionID == nil {
+			if time.Until(payment.OrderExpiresAt) < minProviderPaymentTTL {
+				return apperr.ErrOrderNotPayable
+			}
 			if err := s.repository.MarkProviderCreateAttempted(
 				ctx,
 				payment.ID,
@@ -261,10 +283,14 @@ func (s *PaymentService) Close(
 		return nil, fmt.Errorf("service.ClosePayment: %w", apperr.ErrInternalServer)
 	}
 	if err := s.orderCanceller.CancelForPayment(ctx, userID, payment.OrderID); err != nil {
-		if errors.Is(err, cancelport.ErrOrderCannotCancel) {
+		switch {
+		case errors.Is(err, cancelport.ErrOrderCannotCancel):
 			return nil, fmt.Errorf("service.ClosePayment: %w", apperr.ErrPaymentConflict)
+		case errors.Is(err, cancelport.ErrPaymentProviderUnavailable):
+			return nil, fmt.Errorf("service.ClosePayment: %w: %w", apperr.ErrPaymentProviderUnavailable, err)
+		default:
+			return nil, fmt.Errorf("service.ClosePayment: %w", err)
 		}
-		return nil, fmt.Errorf("service.ClosePayment: %w", err)
 	}
 
 	closed, err := s.repository.GetForUser(ctx, userID, normalized)

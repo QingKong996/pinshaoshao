@@ -177,12 +177,16 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 	if len(first) != 1 || first[0].Attempts != 1 {
 		t.Fatalf("first claim = %+v, want one attempt", first)
 	}
+	var availableAt time.Time
+	if err := testPool.QueryRow(ctx, `SELECT now()`).Scan(&availableAt); err != nil {
+		t.Fatalf("read database time: %v", err)
+	}
 	if err := repository.MarkFailed(
 		ctx,
 		first[0].ID,
 		first[0].Attempts,
 		2,
-		time.Now(),
+		availableAt,
 		"temporary",
 		false,
 	); err != nil {
@@ -201,7 +205,7 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 		second[0].ID,
 		second[0].Attempts,
 		2,
-		time.Now(),
+		availableAt,
 		"permanent",
 		false,
 	); err != nil {

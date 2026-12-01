@@ -166,6 +166,10 @@ func TestPaymentRepositoryPersistsClosedReconciliation(t *testing.T) {
 	}, true); err != nil {
 		t.Fatalf("save closed payment: %v", err)
 	}
+	closed, err := repository.GetForOrder(ctx, userID, orderID)
+	if err != nil || closed.AwaitingProviderResult {
+		t.Fatalf("closed payment without provider attempt = %+v/%v", closed, err)
+	}
 
 	providerTransactionID := uuid.NewString()
 	if err := repository.PrepareLatePayment(
@@ -175,10 +179,14 @@ func TestPaymentRepositoryPersistsClosedReconciliation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("prepare late payment: %v", err)
 	}
+	awaiting, err := repository.GetForOrder(ctx, userID, orderID)
+	if err != nil || !awaiting.AwaitingProviderResult || awaiting.Refund != nil {
+		t.Fatalf("payment awaiting late settlement = %+v/%v", awaiting, err)
+	}
 	if err := repository.RescheduleReconciliation(
 		ctx,
 		payment.PaymentNo,
-		time.Now().UTC().Add(-time.Second),
+		databasePast(t),
 		"",
 	); err != nil {
 		t.Fatalf("reschedule reconciliation: %v", err)
@@ -232,7 +240,7 @@ func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	if err := refundRepository.Reschedule(
 		ctx,
 		claimed.RefundNo,
-		time.Now().UTC().Add(-time.Second),
+		databasePast(t),
 		"temporary error",
 	); err != nil {
 		t.Fatalf("reschedule refund: %v", err)
@@ -299,6 +307,71 @@ func TestPaymentRepositoryEnqueuesDuplicateRefund(t *testing.T) {
 	if event.PaymentNo != payment.PaymentNo || event.RefundNo != refund.RefundNo {
 		t.Fatalf("duplicate refund event = %+v", event)
 	}
+}
+
+func TestPaymentRepositoryRetriesDeadDuplicateRefundWithOriginalPayload(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	repository := newPaymentRepository()
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), insertOrder(t, userID, 3998), 3998)
+	if err != nil {
+		t.Fatalf("create pending payment: %v", err)
+	}
+	otherPayment, err := repository.CreatePending(ctx, uuid.NewString(), insertOrder(t, userID, 3998), 3998)
+	if err != nil {
+		t.Fatalf("create another payment: %v", err)
+	}
+	if err := repository.EnqueueDuplicateRefund(ctx, model.NewDuplicateRefund(payment, uuid.NewString())); err != nil {
+		t.Fatalf("enqueue duplicate refund: %v", err)
+	}
+	outboxRepository := outbox.NewRepository(testPool)
+	claim := func() outbox.Event {
+		t.Helper()
+		events, err := outboxRepository.Claim(ctx, 1, time.Minute)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("claim one event = %+v/%v", events, err)
+		}
+		return events[0]
+	}
+	before := claim()
+	nextAt := databasePast(t)
+	if err := outboxRepository.MarkFailed(ctx, before.ID, before.Attempts, 1, nextAt, "retry budget exhausted", false); err != nil {
+		t.Fatalf("dead-letter event: %v", err)
+	}
+	if err := repository.RetryDuplicateRefund(ctx, otherPayment.PaymentNo, before.ID); !errors.Is(err, apperr.ErrRefundNotFound) {
+		t.Fatalf("retry on the wrong payment = %v", err)
+	}
+	if err := repository.RetryDuplicateRefund(ctx, payment.PaymentNo, before.ID); err != nil {
+		t.Fatalf("retry duplicate refund: %v", err)
+	}
+	firstRetry := claim()
+	if firstRetry.ID != before.ID || firstRetry.Key != before.Key || string(firstRetry.Payload) != string(before.Payload) ||
+		firstRetry.Attempts != before.Attempts+1 || firstRetry.RetryBase != before.Attempts {
+		t.Fatalf("retry did not retain identity and reset the retry budget: %+v", firstRetry)
+	}
+	if err := outboxRepository.MarkPublished(ctx, before.ID, before.Attempts); err != nil {
+		t.Fatalf("complete stale claim: %v", err)
+	}
+	if err := outboxRepository.MarkFailed(ctx, firstRetry.ID, firstRetry.Attempts, 2, nextAt, "temporary", false); err != nil {
+		t.Fatalf("fail the first retry: %v", err)
+	}
+	secondRetry := claim()
+	if err := outboxRepository.MarkPublished(ctx, secondRetry.ID, secondRetry.Attempts); err != nil {
+		t.Fatalf("publish retried event: %v", err)
+	}
+	if err := repository.RetryDuplicateRefund(ctx, payment.PaymentNo, secondRetry.ID); !errors.Is(err, apperr.ErrPaymentConflict) {
+		t.Fatalf("retry published refund = %v", err)
+	}
+}
+
+func databasePast(t *testing.T) time.Time {
+	t.Helper()
+	var timestamp time.Time
+	if err := testPool.QueryRow(context.Background(), `SELECT now() - interval '1 second'`).Scan(&timestamp); err != nil {
+		t.Fatalf("read database time: %v", err)
+	}
+	return timestamp
 }
 
 func newPaymentRepository() *paymentrepository.PaymentRepository {

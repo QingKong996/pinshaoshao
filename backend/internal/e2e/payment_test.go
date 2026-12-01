@@ -209,6 +209,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	)
 	if session.PaymentNo != payment.PaymentNo ||
 		session.Status != "pending" ||
+		!session.AwaitingProviderResult ||
 		session.ProviderTransactionID == nil ||
 		*session.ProviderTransactionID == "" ||
 		session.CheckoutURL == "" {
@@ -222,6 +223,18 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	wantCheckoutPath := "/mockpay/checkout/" + providerNo
 	if checkoutURL.Path != wantCheckoutPath {
 		t.Fatalf("checkout path = %q, want %q", checkoutURL.Path, wantCheckoutPath)
+	}
+
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE orders SET created_at = $2 WHERE id = $1`,
+		order.ID, time.Now().Add(-29*time.Minute-30*time.Second).UTC(),
+	); err != nil {
+		t.Fatalf("move order into final payment minute: %v", err)
+	}
+	var reopened paymentdto.OrderPaymentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/payments/"+payment.PaymentNo+"/pay", nil, http.StatusOK, &reopened)
+	if reopened.Status != "pending" || reopened.CheckoutURL != session.CheckoutURL {
+		t.Fatalf("reopened checkout = %+v, want existing checkout", reopened)
 	}
 
 	response, body := app.do(t, http.MethodGet, session.CheckoutURL, nil, "")
@@ -252,7 +265,7 @@ func TestPaymentHTTPFlow(t *testing.T) {
 	})
 	if settled.ProviderTransactionID == nil ||
 		*settled.ProviderTransactionID != providerNo ||
-		settled.PaidAt == nil {
+		settled.PaidAt == nil || settled.AwaitingProviderResult {
 		t.Fatalf("settled payment = %+v", settled)
 	}
 
@@ -517,7 +530,7 @@ func TestOrderCancellationClosesPaymentAndReleasesStock(t *testing.T) {
 		http.StatusOK,
 		&closed,
 	)
-	if closed.Status != "closed" {
+	if closed.Status != "closed" || closed.AwaitingProviderResult {
 		t.Fatalf("closed payment = %+v", closed)
 	}
 

@@ -11,6 +11,7 @@ var (
 	ErrStaleWebhookSignature      = errors.New("webhook signature timestamp is outside the allowed window")
 	ErrPaymentNotFound            = errors.New("payment not found")
 	ErrRefundNotFound             = errors.New("refund not found")
+	ErrInvalidRefundEventID       = errors.New("invalid refund event id")
 	ErrOrderNotFound              = errors.New("order not found")
 	ErrOrderNotPayable            = errors.New("order is not payable")
 	ErrPaymentClosed              = errors.New("payment is closed")

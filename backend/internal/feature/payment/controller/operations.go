@@ -6,8 +6,10 @@ import (
 	"crypto/subtle"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"pinshaoshao/internal/feature/payment/apperr"
 	"pinshaoshao/internal/http/httpx"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +20,7 @@ const opsUnauthorizedMessage = "unauthorized"
 type OperationsService interface {
 	RetryReconciliation(ctx context.Context, paymentNo string) error
 	RetryRefund(ctx context.Context, paymentNo string) error
+	RetryDuplicateRefund(ctx context.Context, paymentNo string, eventID int64) error
 }
 
 type OperationsController struct {
@@ -74,6 +77,21 @@ func (c *OperationsController) RetryRefund(ctx *gin.Context) {
 		"payment_no",
 		paymentNo,
 	)
+	ctx.Status(http.StatusAccepted)
+}
+
+func (c *OperationsController) RetryDuplicateRefund(ctx *gin.Context) {
+	eventID, err := strconv.ParseInt(ctx.Param("eventID"), 10, 64)
+	if err != nil || eventID <= 0 {
+		writePaymentError(ctx, "retry duplicate payment refund", apperr.ErrInvalidRefundEventID)
+		return
+	}
+	paymentNo := ctx.Param("paymentNo")
+	if err := c.service.RetryDuplicateRefund(ctx.Request.Context(), paymentNo, eventID); err != nil {
+		writePaymentError(ctx, "retry duplicate payment refund", err)
+		return
+	}
+	slog.InfoContext(ctx.Request.Context(), "duplicate payment refund retry scheduled", "payment_no", paymentNo, "event_id", eventID)
 	ctx.Status(http.StatusAccepted)
 }
 

@@ -17,10 +17,14 @@ import (
 )
 
 const paymentColumns = `id, payment_no::text, order_id, provider, provider_transaction_id,
-provider_create_attempted_at, status::text, amount_cents, paid_at, created_at, updated_at`
+provider_create_attempted_at, status::text, amount_cents, paid_at, created_at, updated_at,
+(status IN ('pending', 'closed')
+ AND (provider_transaction_id IS NOT NULL OR provider_create_attempted_at IS NOT NULL)
+ AND (reconciliation_stopped_at IS NULL OR reconciliation_last_error IS NOT NULL)) AS awaiting_provider_result`
 
 type PaymentOutboxWriter interface {
 	Enqueue(ctx context.Context, event outbox.Event) error
+	RetryDead(ctx context.Context, eventID int64, topic string, aggregateID int64) error
 }
 
 type PaymentRepository struct {
@@ -509,6 +513,7 @@ func scanPayment(row rowScanner) (*model.Payment, error) {
 		&payment.PaidAt,
 		&payment.CreatedAt,
 		&payment.UpdatedAt,
+		&payment.AwaitingProviderResult,
 	); err != nil {
 		return nil, err
 	}

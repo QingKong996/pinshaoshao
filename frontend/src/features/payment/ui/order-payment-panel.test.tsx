@@ -11,6 +11,7 @@ const pendingPayment = {
   order_id: 7,
   provider: "mockpay",
   provider_transaction_id: null,
+  awaiting_provider_result: false,
   status: "pending",
   amount_cents: 3998,
   paid_at: null,
@@ -22,7 +23,7 @@ const panelProps = {
   orderID: 7,
   orderStatus: "pending_payment" as const,
   amountCents: 3998,
-  expiresAt: "2026-11-24T12:30:00Z",
+  expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
   paidAt: null,
 }
 
@@ -36,6 +37,50 @@ describe("OrderPaymentPanel", () => {
   afterEach(() => {
     unregisterToken?.()
   })
+
+  it.each([
+    ["has an active checkout", true, true],
+    ["has no active checkout", false, false],
+  ] as const)(
+    "sets final-minute payment availability when the order %s",
+    async (_name, awaitingProvider, enabled) => {
+      server.use(
+        http.get("*/api/v1/orders/7/payment", () =>
+          HttpResponse.json({
+            ...pendingPayment,
+            awaiting_provider_result: awaitingProvider,
+          }),
+        ),
+      )
+      const { queryClient } = renderWithProviders(
+        <OrderPaymentPanel
+          {...panelProps}
+          expiresAt={new Date(Date.now() + 30_000).toISOString()}
+        />,
+      )
+      await waitFor(() => {
+        expect(queryClient.getQueryState(["payment", "order", 7])?.status).toBe("success")
+        const button = screen.getByRole("button", { name: "Pay now" })
+        if (enabled) {
+          expect(button).toBeEnabled()
+        } else {
+          expect(button).toBeDisabled()
+        }
+      })
+    },
+  )
+
+  it("disables payment after the order deadline", () => {
+    renderWithProviders(
+      <OrderPaymentPanel
+        {...panelProps}
+        expiresAt={new Date(Date.now() - 1_000).toISOString()}
+      />,
+    )
+
+    expect(screen.getByRole("button", { name: "Pay now" })).toBeDisabled()
+  })
+
   it("creates a payment and opens the provider checkout", async () => {
     const user = userEvent.setup()
     const onCheckout = vi.fn()

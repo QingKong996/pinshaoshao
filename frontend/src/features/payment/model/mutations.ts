@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import {
   closeOrderPayment,
   createOrderPayment,
@@ -6,6 +6,7 @@ import {
 } from "../api/payments"
 import type { OrderPayment } from "../types"
 import { CheckoutUnavailableError, PaymentClosedError } from "./errors"
+import { paymentQueryKeys } from "./queries"
 
 export type StartPaymentOutcome =
   | { kind: "settled"; payment: OrderPayment }
@@ -15,7 +16,14 @@ export type ClosePaymentOutcome =
   | { kind: "settled"; payment: OrderPayment }
   | { kind: "closed"; payment: OrderPayment }
 
+function invalidateOrderPayment(queryClient: QueryClient, orderID: number) {
+  void queryClient.invalidateQueries({
+    queryKey: paymentQueryKeys.orderPayment(orderID),
+  })
+}
+
 export function useStartPayment() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (orderID: number): Promise<StartPaymentOutcome> => {
       const payment = await createOrderPayment(orderID)
@@ -37,10 +45,13 @@ export function useStartPayment() {
       }
       return { kind: "redirect", payment: session, checkoutURL }
     },
+    onSettled: (_outcome, _error, orderID) =>
+      invalidateOrderPayment(queryClient, orderID),
   })
 }
 
 export function useClosePayment() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (orderID: number): Promise<ClosePaymentOutcome> => {
       const payment = await createOrderPayment(orderID)
@@ -53,5 +64,7 @@ export function useClosePayment() {
         ? { kind: "settled", payment: finalPayment }
         : { kind: "closed", payment: finalPayment }
     },
+    onSettled: (_outcome, _error, orderID) =>
+      invalidateOrderPayment(queryClient, orderID),
   })
 }

@@ -23,7 +23,7 @@ function refundBadgeVariant(status: RefundStatus) {
 
 export function OrderRefundPanel({ orderID }: { orderID: number }) {
   const { t } = useTranslation("payment")
-  const paymentQuery = useOrderPayment(orderID)
+  const paymentQuery = useOrderPayment(orderID, { trackRefund: true })
   const refund = paymentQuery.data?.refund
 
   if (!refund) {

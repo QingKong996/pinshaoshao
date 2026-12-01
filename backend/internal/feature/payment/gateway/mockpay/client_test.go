@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +27,58 @@ func TestNewClientRejectsCleartextRemoteGateway(t *testing.T) {
 	}
 	if _, err := NewClient("https://payments.example.com", testUsername, testPassword, nil); err != nil {
 		t.Fatalf("HTTPS gateway: %v", err)
+	}
+}
+
+type paymentRoundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (transport paymentRoundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
+func TestClientGetPaymentOmitsSensitiveProviderFailureDetails(t *testing.T) {
+	const providerNo = "8ad23f19-24f5-48b8-bbc7-243e1f1e0a98"
+	for _, testCase := range []struct {
+		name string
+		fail paymentRoundTripperFunc
+	}{
+		{
+			name: "transport error",
+			fail: func(request *http.Request) (*http.Response, error) {
+				return nil, errors.New("could not reach " + request.URL.String())
+			},
+		},
+		{
+			name: "error response body",
+			fail: func(request *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusBadGateway,
+					Body:       io.NopCloser(strings.NewReader(request.URL.String())),
+				}, nil
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			client, err := NewClient("http://localhost:8080", testUsername, testPassword, &http.Client{
+				Transport: paymentRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+					if request.URL.Path == loginPath {
+						body, err := json.Marshal(map[string]string{"token": testToken})
+						if err != nil {
+							return nil, err
+						}
+						return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+					}
+					return testCase.fail(request)
+				}),
+			})
+			if err != nil {
+				t.Fatalf("create client: %v", err)
+			}
+			_, err = client.GetPayment(context.Background(), providerNo)
+			if !errors.Is(err, apperr.ErrPaymentProviderUnavailable) || strings.Contains(err.Error(), providerNo) {
+				t.Fatalf("expected a redacted provider failure, got %v", err)
+			}
+		})
 	}
 }
 

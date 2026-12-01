@@ -260,5 +260,6 @@ func (m *Module) Register(r *gin.Engine, authMiddleware gin.HandlerFunc) {
 		internal.Use(paymentcontroller.OpsAuthMiddleware(m.opsToken))
 		internal.POST("/:paymentNo/reconciliation-retry", m.opsController.RetryReconciliation)
 		internal.POST("/:paymentNo/refund-retry", m.opsController.RetryRefund)
+		internal.POST("/:paymentNo/duplicate-refunds/:eventID/retry", m.opsController.RetryDuplicateRefund)
 	}
 }

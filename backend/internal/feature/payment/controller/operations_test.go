@@ -15,8 +15,9 @@ import (
 const operationsTestPaymentNo = "4f2614df-f674-4b5e-a9e4-3fc5e7f62013"
 
 type operationsServiceStub struct {
-	retryReconciliation func(context.Context, string) error
-	retryRefund         func(context.Context, string) error
+	retryReconciliation  func(context.Context, string) error
+	retryRefund          func(context.Context, string) error
+	retryDuplicateRefund func(context.Context, string, int64) error
 }
 
 func (s operationsServiceStub) RetryReconciliation(
@@ -31,6 +32,10 @@ func (s operationsServiceStub) RetryRefund(
 	paymentNo string,
 ) error {
 	return s.retryRefund(ctx, paymentNo)
+}
+
+func (s operationsServiceStub) RetryDuplicateRefund(ctx context.Context, paymentNo string, eventID int64) error {
+	return s.retryDuplicateRefund(ctx, paymentNo, eventID)
 }
 
 func TestOperationsRoutesRequireConfiguredToken(t *testing.T) {
@@ -119,6 +124,37 @@ func TestOperationsRoutesMapRecoveryErrors(t *testing.T) {
 	}
 }
 
+func TestOperationsRoutesRetryDuplicateRefund(t *testing.T) {
+	var calls int
+	router := newOperationsTestRouter(operationsServiceStub{
+		retryDuplicateRefund: func(_ context.Context, paymentNo string, eventID int64) error {
+			calls++
+			if paymentNo != operationsTestPaymentNo || eventID != 42 {
+				t.Fatalf("retry target = %q/%d", paymentNo, eventID)
+			}
+			return nil
+		},
+	}, "ops-secret")
+	path := "/internal/payments/" + operationsTestPaymentNo + "/duplicate-refunds/"
+	for _, testCase := range []struct {
+		suffix        string
+		authorization string
+		wantStatus    int
+	}{
+		{"42/retry", "", http.StatusUnauthorized},
+		{"0/retry", "Bearer ops-secret", http.StatusBadRequest},
+		{"42/retry", "Bearer ops-secret", http.StatusAccepted},
+	} {
+		rec := doOperationsRequest(router, path+testCase.suffix, testCase.authorization)
+		if rec.Code != testCase.wantStatus {
+			t.Fatalf("status = %d, want %d, body = %s", rec.Code, testCase.wantStatus, rec.Body.String())
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("retry calls = %d, want 1", calls)
+	}
+}
+
 func newOperationsTestRouter(service OperationsService, token string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -127,6 +163,7 @@ func newOperationsTestRouter(service OperationsService, token string) *gin.Engin
 	controller := NewOperationsController(service)
 	operations.POST("/:paymentNo/reconciliation-retry", controller.RetryReconciliation)
 	operations.POST("/:paymentNo/refund-retry", controller.RetryRefund)
+	operations.POST("/:paymentNo/duplicate-refunds/:eventID/retry", controller.RetryDuplicateRefund)
 	return router
 }
 
