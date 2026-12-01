@@ -6,6 +6,7 @@ import (
 	inventorycontroller "pinshaoshao/internal/feature/inventory/controller"
 	inventoryrepository "pinshaoshao/internal/feature/inventory/repository"
 	inventoryservice "pinshaoshao/internal/feature/inventory/service"
+	"pinshaoshao/internal/feature/inventory/stockport"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,8 +15,8 @@ import (
 // Module wires the inventory feature and owns its routes.
 type Module struct {
 	controller  *inventorycontroller.InventoryController
-	lifecycle   Lifecycle
-	reservation Reservation
+	lifecycle   stockport.Lifecycle
+	reservation stockport.Reservation
 }
 
 // NewModule builds the inventory feature from its dependencies.
@@ -33,12 +34,12 @@ func NewModule(pool *pgxpool.Pool) *Module {
 }
 
 // Lifecycle returns the inventory operations used by catalog writes.
-func (m *Module) Lifecycle() Lifecycle {
+func (m *Module) Lifecycle() stockport.Lifecycle {
 	return m.lifecycle
 }
 
 // Reservation returns the stock operations used by order placement and cancellation.
-func (m *Module) Reservation() Reservation {
+func (m *Module) Reservation() stockport.Reservation {
 	return m.reservation
 }
 

@@ -2,7 +2,7 @@ package product
 
 import (
 	"pinshaoshao/internal/database"
-	inventoryfeature "pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	"pinshaoshao/internal/feature/product/catalogport"
 	productcontroller "pinshaoshao/internal/feature/product/controller"
 	productrepository "pinshaoshao/internal/feature/product/repository"
@@ -21,7 +21,7 @@ type Module struct {
 }
 
 // NewModule builds the product feature from its dependencies.
-func NewModule(pool *pgxpool.Pool, inventoryLifecycle inventoryfeature.Lifecycle) *Module {
+func NewModule(pool *pgxpool.Pool, inventoryLifecycle stockport.Lifecycle) *Module {
 	productRepository := productrepository.NewProductRepository(pool)
 	categoryRepository := productrepository.NewProductCategoryRepository(pool)
 	skuRepository := productrepository.NewProductSKURepository(pool)

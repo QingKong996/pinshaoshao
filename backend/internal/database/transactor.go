@@ -2,12 +2,15 @@ package database
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type txContextKey struct{}
+
+var ErrTransactionRequired = errors.New("database transaction required")
 
 // TxManager executes callbacks inside a database transaction propagated via context.
 type TxManager interface {
@@ -37,4 +40,11 @@ func Conn(ctx context.Context, pool *pgxpool.Pool) DBTX {
 		return tx
 	}
 	return pool
+}
+
+func RequireTx(ctx context.Context) (DBTX, error) {
+	if tx, ok := ctx.Value(txContextKey{}).(pgx.Tx); ok {
+		return tx, nil
+	}
+	return nil, ErrTransactionRequired
 }

@@ -9,7 +9,6 @@ import (
 	ordermodel "pinshaoshao/internal/feature/order/model"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
 	productmodel "pinshaoshao/internal/feature/product/model"
-	productrepository "pinshaoshao/internal/feature/product/repository"
 
 	"github.com/google/uuid"
 )
@@ -136,13 +135,7 @@ func TestProductRepositoryLocksCatalogSKUs(t *testing.T) {
 		10,
 	)
 
-	catalog, err := productrepository.NewProductSKURepository(testPool).LockSKUs(
-		ctx,
-		[]int64{int64(available.ID), int64(unavailable.ID), 999999},
-	)
-	if err != nil {
-		t.Fatalf("lock catalog SKUs: %v", err)
-	}
+	catalog := lockCatalogSKUs(t, ctx, []int64{int64(available.ID), int64(unavailable.ID), 999999})
 	if len(catalog) != 2 {
 		t.Fatalf("catalog size = %d, want 2", len(catalog))
 	}

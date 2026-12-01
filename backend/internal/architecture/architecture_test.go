@@ -14,7 +14,8 @@ import (
 )
 
 var (
-	tableWritePattern = regexp.MustCompile(
+	featureImportPattern = regexp.MustCompile(`^pinshaoshao/internal/feature/([^/]+)(?:/([^/]+))?`)
+	tableWritePattern    = regexp.MustCompile(
 		`\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)`,
 	)
 	rowLockPattern = regexp.MustCompile(
@@ -25,6 +26,7 @@ var (
 		"user_addresses":       "address",
 		"cart_items":           "cart",
 		"inventory_items":      "inventory",
+		"shipment_dispatches":  "logistics",
 		"shipments":            "logistics",
 		"shipment_events":      "logistics",
 		"orders":               "order",
@@ -42,6 +44,69 @@ var (
 		"sessions":             "user",
 	}
 )
+
+func TestFeatureInnerLayersDoNotImportAdapters(t *testing.T) {
+	root := filepath.Join("..", "feature")
+	fileSet := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(filepath.ToSlash(relative), "/")
+		if len(parts) < 3 || (parts[1] != "model" && parts[1] != "service") {
+			return nil
+		}
+		file, err := parser.ParseFile(fileSet, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, spec := range file.Imports {
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			if !innerLayerMayImport(parts[0], parts[1], importPath) {
+				t.Errorf("%s: %s must not import %s", fileSet.Position(spec.Pos()), parts[1], importPath)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("inspect feature imports: %v", err)
+	}
+}
+
+func innerLayerMayImport(feature, layer, importPath string) bool {
+	switch {
+	case importPath == "database/sql", importPath == "net/http",
+		strings.HasPrefix(importPath, "github.com/jackc/pgx"),
+		strings.HasPrefix(importPath, "github.com/gin-gonic/gin"),
+		strings.HasPrefix(importPath, "pinshaoshao/internal/http/"),
+		strings.HasPrefix(importPath, "pinshaoshao/internal/middleware"):
+		return false
+	}
+	match := featureImportPattern.FindStringSubmatch(importPath)
+	if layer == "model" {
+		return !strings.HasPrefix(importPath, "pinshaoshao/") ||
+			(len(match) > 0 && match[1] == feature && (match[2] == "apperr" || match[2] == "model"))
+	}
+	if len(match) == 0 {
+		return true
+	}
+	switch match[2] {
+	case "", "controller", "dto", "gateway", "repository":
+		return false
+	default:
+		return true
+	}
+}
 
 func TestModulesWriteOnlyOwnedTables(t *testing.T) {
 	backendRoot, err := filepath.Abs(filepath.Join("..", ".."))

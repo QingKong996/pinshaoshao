@@ -18,22 +18,30 @@ func (r *OrderRepository) LockPaymentTarget(
 	userID int,
 	orderID int,
 ) (*ordermodel.PaymentTarget, error) {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at
 FROM orders
 WHERE id = $1 AND user_id = $2
 FOR UPDATE`
-	return scanPaymentTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID, userID))
+	return scanPaymentTarget(tx.QueryRow(ctx, query, orderID, userID))
 }
 
 func (r *OrderRepository) LockSettlementTarget(
 	ctx context.Context,
 	orderID int,
 ) (*ordermodel.PaymentTarget, error) {
+	tx, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	const query = `SELECT id, user_id, status::text, total_amount_cents, created_at
 FROM orders
 WHERE id = $1
 FOR UPDATE`
-	return scanPaymentTarget(database.Conn(ctx, r.pool).QueryRow(ctx, query, orderID))
+	return scanPaymentTarget(tx.QueryRow(ctx, query, orderID))
 }
 
 func scanPaymentTarget(row pgx.Row) (*ordermodel.PaymentTarget, error) {

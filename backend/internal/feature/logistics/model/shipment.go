@@ -154,6 +154,12 @@ type ProviderShipmentRequest struct {
 	NotifyURL       string
 }
 
+type Dispatch struct {
+	SubOrderID int
+	ShopID     int
+	Request    ProviderShipmentRequest
+}
+
 type ProviderShipmentResult struct {
 	ShipmentNo      string
 	MerchantNo      string

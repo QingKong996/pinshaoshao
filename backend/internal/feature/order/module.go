@@ -6,7 +6,7 @@ import (
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/cart/checkoutport"
-	inventoryfeature "pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	ordercontroller "pinshaoshao/internal/feature/order/controller"
 	"pinshaoshao/internal/feature/order/paymentport"
 	orderrepository "pinshaoshao/internal/feature/order/repository"
@@ -36,7 +36,7 @@ func NewModule(
 	pool *pgxpool.Pool,
 	checkout checkoutport.Checkout,
 	catalog catalogport.Catalog,
-	reservation inventoryfeature.Reservation,
+	reservation stockport.Reservation,
 ) *Module {
 	orderRepository := orderrepository.NewOrderRepository(pool)
 	orderService := orderservice.NewOrderService(

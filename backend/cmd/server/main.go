@@ -238,6 +238,8 @@ func main() {
 	defer cancellationWorker.Stop()
 	paymentModule.StartBackgroundWorkers(appCtx)
 	defer paymentModule.StopBackgroundWorkers()
+	logisticsModule.StartBackgroundWorkers(appCtx)
+	defer logisticsModule.StopBackgroundWorkers()
 
 	modules := router.Modules{
 		User:      userModule,

@@ -1046,12 +1046,13 @@ func startTestAppWithReconciliation(
 		testPool,
 		orderModule.ShippingLifecycle(),
 		logisticsmodule.Config{
-			GatewayBaseURL:  baseURL,
-			WebhookSecret:   testWebhookSecret,
-			NotifyURL:       baseURL + "/api/v1/logistics/webhook",
-			HTTPClient:      &http.Client{Timeout: 5 * time.Second},
-			GatewayUsername: testMockUsername,
-			GatewayPassword: testMockPassword,
+			GatewayBaseURL:   baseURL,
+			WebhookSecret:    testWebhookSecret,
+			NotifyURL:        baseURL + "/api/v1/logistics/webhook",
+			HTTPClient:       &http.Client{Timeout: 5 * time.Second},
+			GatewayUsername:  testMockUsername,
+			GatewayPassword:  testMockPassword,
+			DispatchInterval: 25 * time.Millisecond,
 		},
 	)
 	if err != nil {
@@ -1105,12 +1106,14 @@ func startTestAppWithReconciliation(
 	cancellationWorker := cancellation.NewExpiryWorker(cancellationService, time.Minute, 100)
 	cancellationWorker.Start(workerCtx)
 	paymentModule.StartBackgroundWorkers(workerCtx)
+	logisticsModule.StartBackgroundWorkers(workerCtx)
 	mockPaymentModule.Start(workerCtx)
 	mockLogisticsModule.Start(workerCtx)
 	t.Cleanup(func() {
 		stopWorkers()
 		cancellationWorker.Stop()
 		paymentModule.StopBackgroundWorkers()
+		logisticsModule.StopBackgroundWorkers()
 		outboxWorker.Stop()
 		mockPaymentModule.Stop()
 		mockLogisticsModule.Stop()

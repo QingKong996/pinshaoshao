@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"pinshaoshao/internal/database"
-	"pinshaoshao/internal/feature/inventory"
+	"pinshaoshao/internal/feature/inventory/stockport"
 	"pinshaoshao/internal/feature/product/apperr"
 	"pinshaoshao/internal/feature/product/model"
 	"strings"
@@ -46,14 +46,14 @@ type ProductSKURepository interface {
 type ProductSKUService struct {
 	productRepository ProductReader
 	skuRepository     ProductSKURepository
-	inventory         inventory.Lifecycle
+	inventory         stockport.Lifecycle
 	transactor        database.TxManager
 }
 
 func NewProductSKUService(
 	productRepository ProductReader,
 	skuRepository ProductSKURepository,
-	inventoryLifecycle inventory.Lifecycle,
+	inventoryLifecycle stockport.Lifecycle,
 	transactor database.TxManager,
 ) *ProductSKUService {
 	return &ProductSKUService{
@@ -191,9 +191,9 @@ func (s *ProductSKUService) Delete(ctx context.Context, shopID int, productID in
 		}
 		if err := s.inventory.DeleteEmptyForSKU(ctx, productID, skuID); err != nil {
 			switch {
-			case errors.Is(err, inventory.ErrInventoryNotEmpty):
+			case errors.Is(err, stockport.ErrInventoryNotEmpty):
 				return apperr.ErrProductSKUHasInventory
-			case errors.Is(err, inventory.ErrInventoryItemNotFound):
+			case errors.Is(err, stockport.ErrInventoryItemNotFound):
 				return apperr.ErrProductSKUNotFound
 			default:
 				return err

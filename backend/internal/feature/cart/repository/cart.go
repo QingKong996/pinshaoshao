@@ -178,7 +178,10 @@ func (r *CartRepository) ConsumeSelected(
 	userID int,
 	selections []checkoutport.Selection,
 ) ([]checkoutport.Item, error) {
-	db := database.Conn(ctx, r.pool)
+	db, err := database.RequireTx(ctx)
+	if err != nil {
+		return nil, err
+	}
 	itemIDs := make([]int64, 0, len(selections))
 	quantities := make(map[int]int, len(selections))
 	for _, selection := range selections {

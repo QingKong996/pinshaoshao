@@ -6,19 +6,20 @@ import (
 
 	cancelport "pinshaoshao/internal/coordination/cancellation/port"
 	"pinshaoshao/internal/feature/inventory/apperr"
+	"pinshaoshao/internal/feature/inventory/stockport"
 )
 
 type cancellationReservation struct {
-	reservation Reservation
+	reservation stockport.Reservation
 }
 
 func (r cancellationReservation) Release(
 	ctx context.Context,
 	items []cancelport.ReservationItem,
 ) error {
-	reservationItems := make([]ReservationItem, 0, len(items))
+	reservationItems := make([]stockport.ReservationItem, 0, len(items))
 	for _, item := range items {
-		reservationItems = append(reservationItems, ReservationItem{
+		reservationItems = append(reservationItems, stockport.ReservationItem{
 			SKUID:    item.SKUID,
 			Quantity: item.Quantity,
 		})
