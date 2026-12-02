@@ -2,21 +2,15 @@ import { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { formatDateTimeSeconds, formatPriceRange } from "@/shared/lib/format"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
-import { Card } from "@/shared/ui/card"
+import { PaginatedTableCard } from "@/shared/ui/paginated-table-card"
 import { DataTable } from "@/shared/ui/data-table"
 import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import { QueryError } from "@/shared/ui/query-error"
 import { SearchInput } from "@/shared/ui/search-input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select"
+import { SelectOptions } from "@/shared/ui/select"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableCell, TableRow } from "@/shared/ui/table"
-import { TablePagination } from "@/shared/ui/table-pagination"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
+import { useTablePagination } from "@/shared/hooks/use-table-pagination"
 import { ProductStatusBadge } from "./product-status-badge"
 import { describeAdminError } from "../model/errors"
 import {
@@ -30,7 +24,6 @@ import {
 } from "../model/queries"
 import type { AdminProduct } from "../types"
 
-const DEFAULT_PAGE_SIZE = 10
 const EMPTY_PRODUCTS: AdminProduct[] = []
 const productColumnHelper = createDataTableColumnHelper<AdminProduct>()
 
@@ -39,8 +32,8 @@ export function ShopProductsSection({ shopID }: { shopID: number }) {
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>(ALL)
   const [categoryFilter, setCategoryFilter] = useState(ALL)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const pagination = useTablePagination()
+  const { page, pageSize, onPageChange: setPage } = pagination
 
   const debouncedSearch = useDebouncedValue(search, 300)
   const query = buildProductQuery({
@@ -147,87 +140,75 @@ export function ShopProductsSection({ shopID }: { shopID: number }) {
   )
 
   return (
-    <Card className="gap-0 overflow-hidden p-0">
-      <div className="flex flex-col gap-2 border-b p-4 lg:flex-row lg:items-center">
-        <SearchInput
-          containerClassName="lg:max-w-xs"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            setPage(1)
-          }}
-          placeholder={t("products.searchPlaceholder")}
-          aria-label={t("products.searchPlaceholder")}
-        />
-        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-          <Select
-            items={statusItems}
-            value={statusFilter}
-            onValueChange={(value) => {
-              if (value !== null) {
+    <PaginatedTableCard
+      filters={
+        <div className="flex flex-col gap-2 border-b p-4 lg:flex-row lg:items-center">
+          <SearchInput
+            containerClassName="lg:max-w-xs"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+            placeholder={t("products.searchPlaceholder")}
+            aria-label={t("products.searchPlaceholder")}
+          />
+          <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+            <SelectOptions
+              items={statusItems}
+              value={statusFilter}
+              onChange={(value) => {
                 setStatusFilter(value)
                 setPage(1)
-              }
-            }}
-          >
-            <SelectTrigger
+              }}
+              label={t("products.table.status")}
               className="w-36"
-              aria-label={t("products.table.status")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {statusItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            items={categoryItems}
-            value={categoryFilter}
-            onValueChange={(value) => {
-              if (value !== null) {
+            />
+            <SelectOptions
+              items={categoryItems}
+              value={categoryFilter}
+              onChange={(value) => {
                 setCategoryFilter(value)
                 setPage(1)
-              }
-            }}
-          >
-            <SelectTrigger
+              }}
+              label={t("products.table.category")}
               className="w-44"
-              aria-label={t("products.table.category")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {categoryItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            />
+          </div>
         </div>
-      </div>
-
-      {productsQuery.error ? (
-        <div className="px-4 pt-4">
-          <QueryError
-            title={t("common.loadError")}
-            description={describeAdminError(productsQuery.error, t)}
-            retryLabel={t("common.retry")}
-            onRetry={productsQuery.refetch}
-          />
-        </div>
-      ) : null}
-
+      }
+      error={productsQuery.error && (
+        <QueryError
+          title={t("common.loadError")}
+          description={describeAdminError(productsQuery.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={productsQuery.refetch}
+        />
+      )}
+      pagination={{ ...pagination, total, totalPages }}
+    >
       <DataTable
         columns={columns}
         data={products}
         getRowId={(row) => String(row.id)}
         isPending={productsQuery.isPending}
-        skeleton={<ProductTableSkeleton />}
+        skeleton={
+          <TableSkeleton
+            cells={[
+              <div key="product" className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-3 w-56" />
+              </div>,
+              "h-4 w-20",
+              "h-5 w-16",
+              "h-4 w-8",
+              "h-4 w-24",
+              "h-4 w-10",
+              "h-4 w-10",
+              "h-4 w-32",
+            ]}
+          />
+        }
         emptyTitle={
           !hasFilters && total === 0 ? t("products.empty.title") : undefined
         }
@@ -237,56 +218,6 @@ export function ShopProductsSection({ shopID }: { shopID: number }) {
             : t("products.empty.filtered")
         }
       />
-
-      <TablePagination
-        page={page}
-        pageSize={pageSize}
-        total={total}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        onPageSizeChange={(value) => {
-          setPageSize(value)
-          setPage(1)
-        }}
-      />
-    </Card>
-  )
-}
-
-function ProductTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 6 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell className="px-4 py-3">
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="h-3 w-56" />
-            </div>
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-20" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-8" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-24" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
+    </PaginatedTableCard>
   )
 }

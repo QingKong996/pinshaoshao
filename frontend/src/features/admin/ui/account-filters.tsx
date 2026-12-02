@@ -1,12 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { SearchInput } from "@/shared/ui/search-input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select"
+import { SelectOptions } from "@/shared/ui/select"
 import { ALL, type AccountStatusFilter } from "../model/filters"
 
 export function AccountFilters({
@@ -38,29 +32,13 @@ export function AccountFilters({
         placeholder={searchPlaceholder}
         aria-label={searchPlaceholder}
       />
-      <Select
+      <SelectOptions
         items={statusItems}
         value={status}
-        onValueChange={(value) => {
-          if (value !== null) {
-            onStatusChange(value)
-          }
-        }}
-      >
-        <SelectTrigger
-          className="w-36 sm:ml-auto"
-          aria-label={t("common.allStatuses")}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {statusItems.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        onChange={onStatusChange}
+        label={t("common.allStatuses")}
+        className="w-36 sm:ml-auto"
+      />
     </div>
   )
 }

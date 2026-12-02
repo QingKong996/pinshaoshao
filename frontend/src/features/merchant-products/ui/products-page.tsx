@@ -8,10 +8,10 @@ import { QueryError } from "@/shared/ui/query-error"
 import { ProductFormDialog } from "./product-form-dialog"
 import { ProductsFilters } from "./products-filters"
 import { ProductsTable } from "./products-table"
-import { TablePagination } from "@/shared/ui/table-pagination"
+import { useTablePagination } from "@/shared/hooks/use-table-pagination"
 import { Alert, AlertDescription, AlertTitle } from "@/shared/ui/alert"
 import { Button } from "@/shared/ui/button"
-import { Card } from "@/shared/ui/card"
+import { PaginatedTableCard } from "@/shared/ui/paginated-table-card"
 import type {
   CatalogChanged,
   Product,
@@ -34,7 +34,6 @@ import {
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 
-const DEFAULT_PAGE_SIZE = 10
 const EMPTY_PRODUCTS: Product[] = []
 
 type ProductFormState = {
@@ -55,8 +54,8 @@ export default function MerchantConsoleProductsPage({
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(ALL)
   const [categoryFilter, setCategoryFilter] = useState(ALL)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  const pagination = useTablePagination()
+  const { page, pageSize, onPageChange: setPage } = pagination
   const [sorting, setSorting] = useState<SortingState>([
     { id: DEFAULT_SORT, desc: DEFAULT_ORDER === "desc" },
   ])
@@ -126,11 +125,6 @@ export default function MerchantConsoleProductsPage({
     setPage(1)
   }
 
-  function changePageSize(nextPageSize: number) {
-    setPageSize(nextPageSize)
-    setPage(1)
-  }
-
   function openCreateDialog() {
     setForm({ open: true, product: null })
   }
@@ -181,15 +175,8 @@ export default function MerchantConsoleProductsPage({
         }
       />
 
-      {products.error && !products.data ? (
-        <QueryError
-          title={t("common.loadError")}
-          description={describeConsoleError(products.error, t)}
-          retryLabel={t("common.retry")}
-          onRetry={products.refetch}
-        />
-      ) : (
-        <Card className="gap-0 overflow-hidden p-0">
+      <PaginatedTableCard
+        filters={
           <ProductsFilters
             search={search}
             onSearchChange={changeSearch}
@@ -199,52 +186,42 @@ export default function MerchantConsoleProductsPage({
             onCategoryFilterChange={changeCategoryFilter}
             categories={categories.data ?? []}
           />
-
-          {products.error ? (
-            <div className="px-4 pt-4">
-              <QueryError
-                title={t("common.loadError")}
-                description={describeConsoleError(products.error, t)}
-                retryLabel={t("common.retry")}
-                onRetry={products.refetch}
-              />
-            </div>
-          ) : null}
-
-          {actionError ? (
-            <div className="px-4 pt-4">
-              <Alert variant="destructive">
-                <AlertCircle aria-hidden />
-                <AlertTitle>{t("common.actionError")}</AlertTitle>
-                <AlertDescription>
-                  {describeConsoleError(actionError, t)}
-                </AlertDescription>
-              </Alert>
-            </div>
-          ) : null}
-
-          <ProductsTable
-            products={items}
-            isPending={products.isPending}
-            isCatalogEmpty={!hasFilters && total === 0}
-            sorting={sorting}
-            onSortingChange={changeSorting}
-            productHref={productHref}
-            onEdit={openEditDialog}
-            onToggleShelfStatus={openShelfStatusDialog}
-            onDelete={setDeleteTarget}
+        }
+        error={products.error && (
+          <QueryError
+            title={t("common.loadError")}
+            description={describeConsoleError(products.error, t)}
+            retryLabel={t("common.retry")}
+            onRetry={products.refetch}
           />
+        )}
+        showErrorOutside={!products.data}
+        pagination={{ ...pagination, total, totalPages }}
+      >
+        {actionError ? (
+          <div className="px-4 pt-4">
+            <Alert variant="destructive">
+              <AlertCircle aria-hidden />
+              <AlertTitle>{t("common.actionError")}</AlertTitle>
+              <AlertDescription>
+                {describeConsoleError(actionError, t)}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
 
-          <TablePagination
-            page={page}
-            pageSize={pageSize}
-            total={total}
-            totalPages={totalPages}
-            onPageChange={setPage}
-            onPageSizeChange={changePageSize}
-          />
-        </Card>
-      )}
+        <ProductsTable
+          products={items}
+          isPending={products.isPending}
+          isCatalogEmpty={!hasFilters && total === 0}
+          sorting={sorting}
+          onSortingChange={changeSorting}
+          productHref={productHref}
+          onEdit={openEditDialog}
+          onToggleShelfStatus={openShelfStatusDialog}
+          onDelete={setDeleteTarget}
+        />
+      </PaginatedTableCard>
 
       <ProductFormDialog
         onCatalogChanged={onCatalogChanged}

@@ -5,14 +5,15 @@ import (
 	"errors"
 	"fmt"
 
+	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/feed/application"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const feedProductSelect = `SELECT p.id, p.shop_id, s.name, p.name, p.description, pc.name,
-       MIN(ps.price_cents)::BIGINT, MAX(ps.price_cents)::BIGINT
+const feedProductSelect = `SELECT p.id, p.shop_id, s.name AS shop_name, p.name, p.description, pc.name AS category_name,
+       MIN(ps.price_cents)::BIGINT AS min_price_cents, MAX(ps.price_cents)::BIGINT AS max_price_cents
 FROM products p
 JOIN shops s ON s.id = p.shop_id
 JOIN product_skus ps ON ps.product_id = p.id AND ps.is_enabled
@@ -60,20 +61,9 @@ LIMIT $2 OFFSET $3`
 		if err := tx.QueryRow(ctx, feedProductCount).Scan(&result.Total); err != nil || result.Total == 0 {
 			return err
 		}
-		rows, err := tx.Query(ctx, query, userID, pageSize+1, offset, afterProductID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-
-		for rows.Next() {
-			item, err := scanFeedItem(rows)
-			if err != nil {
-				return err
-			}
-			result.Items = append(result.Items, *item)
-		}
-		return rows.Err()
+		var err error
+		result.Items, err = database.QueryStructs[application.FeedItem](ctx, tx, query, userID, pageSize+1, offset, afterProductID)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListFeed: %w", err)
@@ -84,25 +74,6 @@ LIMIT $2 OFFSET $3`
 		result.Items = result.Items[:pageSize]
 	}
 	return result, nil
-}
-
-func scanFeedItem(row pgx.Row) (*application.FeedItem, error) {
-	var item application.FeedItem
-
-	err := row.Scan(
-		&item.ID,
-		&item.ShopID,
-		&item.ShopName,
-		&item.Name,
-		&item.Description,
-		&item.CategoryName,
-		&item.MinPriceCents,
-		&item.MaxPriceCents,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
 }
 
 func (r *FeedRepository) Get(ctx context.Context, productID int) (*application.ProductDetail, error) {
@@ -157,34 +128,11 @@ WHERE p.id = $1 AND p.status = 'on_shelf' AND s.status = 'active'`
 
 func loadProductSKUs(ctx context.Context, db pgx.Tx, productID int) ([]application.ProductSKU, error) {
 	const query = `SELECT ps.id, ps.specs, ps.price_cents, ps.is_enabled,
-       COALESCE(ii.total_stock - ii.frozen_stock, 0)::BIGINT
+       COALESCE(ii.total_stock - ii.frozen_stock, 0)::BIGINT AS available_stock
 FROM product_skus ps
 LEFT JOIN inventory_items ii ON ii.sku_id = ps.id
 WHERE ps.product_id = $1
 ORDER BY ps.price_cents, ps.id`
 
-	rows, err := db.Query(ctx, query, productID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	skus := make([]application.ProductSKU, 0)
-	for rows.Next() {
-		var sku application.ProductSKU
-		if err := rows.Scan(
-			&sku.ID,
-			&sku.Specs,
-			&sku.PriceCents,
-			&sku.IsEnabled,
-			&sku.AvailableStock,
-		); err != nil {
-			return nil, err
-		}
-		skus = append(skus, sku)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return skus, nil
+	return database.QueryStructs[application.ProductSKU](ctx, db, query, productID)
 }

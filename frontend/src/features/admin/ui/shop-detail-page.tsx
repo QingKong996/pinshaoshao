@@ -28,7 +28,7 @@ import { ShopCategoriesSection } from "./shop-categories-section"
 import { ShopInventorySection } from "./shop-inventory-section"
 import { ShopProductsSection } from "./shop-products-section"
 import { describeAdminError } from "../model/errors"
-import { useUpdateShopStatus } from "../model/mutations"
+import { useUpdateAccountStatus } from "../model/mutations"
 import { useAdminShop } from "../model/queries"
 import type { AdminShop } from "../types"
 
@@ -40,7 +40,7 @@ export default function AdminShopDetailPage() {
   const shopID = Number(params.shopID)
   const isValidShopID = Number.isInteger(shopID) && shopID > 0
   const shopQuery = useAdminShop(shopID)
-  const updateStatus = useUpdateShopStatus()
+  const updateStatus = useUpdateAccountStatus("shops")
   const [activeSection, setActiveSection] = useState<ShopSection>("products")
   const [statusDialogOpen, setStatusDialogOpen] = useState(false)
 
@@ -88,7 +88,7 @@ export default function AdminShopDetailPage() {
   function confirmStatusChange() {
     const nextStatus = shop.status === "active" ? "banned" : "active"
     updateStatus.mutate(
-      { shopID: shop.id, status: nextStatus },
+      { id: shop.id, status: nextStatus },
       {
         onSettled: () => setStatusDialogOpen(false),
       },

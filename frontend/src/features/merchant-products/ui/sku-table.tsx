@@ -8,7 +8,7 @@ import { Pencil, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Badge } from "@/shared/ui/badge"
 import { Button } from "@/shared/ui/button"
-import { Skeleton } from "@/shared/ui/skeleton"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
 import {
   Table,
   TableBody,
@@ -134,7 +134,13 @@ export function SKUTable({
         ))}
       </TableHeader>
       <TableBody>
-        {isPending ? <SKUTableSkeleton /> : null}
+        {isPending ? (
+          <TableSkeleton
+            rows={3}
+            cellClassName=""
+            cells={["h-4 w-32", "h-4 w-16", "h-5 w-16", "ml-auto h-6 w-16"]}
+          />
+        ) : null}
 
         {showEmpty && rows.length === 0 ? (
           <TableEmptyState
@@ -156,28 +162,5 @@ export function SKUTable({
         ))}
       </TableBody>
     </Table>
-  )
-}
-
-function SKUTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 3 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell>
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="ml-auto h-6 w-16" />
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
   )
 }

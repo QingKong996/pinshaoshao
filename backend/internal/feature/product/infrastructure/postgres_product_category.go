@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const productCategorySelect = `SELECT pc.id, pc.shop_id, pc.name, pc.created_at, pc.updated_at, COUNT(p.id)::BIGINT
+const productCategorySelect = `SELECT pc.id, pc.shop_id, pc.name, pc.created_at, pc.updated_at, COUNT(p.id)::BIGINT AS product_count
 FROM product_categories pc
 LEFT JOIN products p ON p.category_id = pc.id`
 
@@ -28,21 +28,8 @@ func NewProductCategoryRepository(pool *pgxpool.Pool) *ProductCategoryRepository
 func (r *ProductCategoryRepository) ListProductCategoriesByShopID(ctx context.Context, shopID int) ([]domain.ProductCategory, error) {
 	query := productCategorySelect + ` WHERE pc.shop_id = $1 GROUP BY pc.id ORDER BY pc.name`
 
-	rows, err := r.pool.Query(ctx, query, shopID)
+	categories, err := database.QueryStructs[domain.ProductCategory](ctx, r.pool, query, shopID)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListProductCategoriesByShopID: %w", err)
-	}
-	defer rows.Close()
-
-	categories := make([]domain.ProductCategory, 0)
-	for rows.Next() {
-		category, err := scanProductCategoryWithCount(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListProductCategoriesByShopID: %w", err)
-		}
-		categories = append(categories, *category)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListProductCategoriesByShopID: %w", err)
 	}
 	return categories, nil
@@ -52,7 +39,7 @@ func (r *ProductCategoryRepository) ListProductCategoriesByShopID(ctx context.Co
 func (r *ProductCategoryRepository) GetProductCategoryByID(ctx context.Context, shopID int, categoryID int) (*domain.ProductCategory, error) {
 	query := productCategorySelect + ` WHERE pc.shop_id = $1 AND pc.id = $2 GROUP BY pc.id`
 
-	category, err := scanProductCategoryWithCount(database.Conn(ctx, r.pool).QueryRow(ctx, query, shopID, categoryID))
+	category, err := database.QueryStruct[domain.ProductCategory](ctx, database.Conn(ctx, r.pool), query, shopID, categoryID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.GetProductCategoryByID: %w", domain.ErrCategoryNotFound)
@@ -105,21 +92,4 @@ func (r *ProductCategoryRepository) DeleteProductCategory(ctx context.Context, s
 		return fmt.Errorf("repository.DeleteProductCategory: %w", domain.ErrCategoryNotFound)
 	}
 	return nil
-}
-
-func scanProductCategoryWithCount(row pgx.Row) (*domain.ProductCategory, error) {
-	var category domain.ProductCategory
-
-	err := row.Scan(
-		&category.ID,
-		&category.ShopID,
-		&category.Name,
-		&category.CreatedAt,
-		&category.UpdatedAt,
-		&category.ProductCount,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &category, nil
 }

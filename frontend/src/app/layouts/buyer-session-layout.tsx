@@ -1,21 +1,13 @@
-import { useEffect, type ReactNode } from "react"
-import { Outlet, useNavigate } from "react-router"
+import type { ReactNode } from "react"
+import { Outlet } from "react-router"
 import { useAuth } from "@/features/auth"
-import { onUnauthorized } from "@/shared/api/client"
 import { SiteFooter } from "./site-footer"
 import { SiteHeader } from "./site-header"
+import { useSessionExpiry } from "./use-session-expiry"
 
 export function BuyerSessionLayout() {
   const { expireSession } = useAuth()
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    return onUnauthorized((token) => {
-      if (expireSession(token)) {
-        navigate("/signin", { replace: true })
-      }
-    })
-  }, [expireSession, navigate])
+  useSessionExpiry(expireSession, "/signin")
 
   return (
     <div className="flex min-h-svh flex-col">

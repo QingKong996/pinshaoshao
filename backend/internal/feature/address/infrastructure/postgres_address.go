@@ -35,21 +35,8 @@ FROM user_addresses
 WHERE user_id = $1
 ORDER BY is_default DESC, updated_at DESC, id DESC`
 
-	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, userID)
+	addresses, err := database.QueryStructs[domain.Address](ctx, database.Conn(ctx, r.pool), query, userID)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListByUserID: %w", err)
-	}
-	defer rows.Close()
-
-	addresses := make([]domain.Address, 0)
-	for rows.Next() {
-		address, err := scanAddress(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListByUserID: %w", err)
-		}
-		addresses = append(addresses, *address)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListByUserID: %w", err)
 	}
 	return addresses, nil
@@ -89,15 +76,14 @@ func (r *AddressRepository) Create(
 ) VALUES ($1, $2, $3, $4, $5)
 RETURNING ` + addressColumns
 
-	created, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(
-		ctx,
-		query,
+	created, err := database.QueryStruct[domain.Address](
+		ctx, database.Conn(ctx, r.pool), query,
 		userID,
 		address.ReceiverName,
 		address.ReceiverPhone,
 		address.ShippingAddress,
 		address.IsDefault,
-	))
+	)
 	if err != nil {
 		return nil, fmt.Errorf("repository.Create: %w", err)
 	}
@@ -117,7 +103,7 @@ WHERE id = $1 AND user_id = $2`
 		query += ` FOR UPDATE`
 	}
 
-	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, addressID, userID))
+	address, err := database.QueryStruct[domain.Address](ctx, database.Conn(ctx, r.pool), query, addressID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -166,16 +152,15 @@ SET receiver_name = $3,
 WHERE id = $1 AND user_id = $2
 RETURNING ` + addressColumns
 
-	updated, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(
-		ctx,
-		query,
+	updated, err := database.QueryStruct[domain.Address](
+		ctx, database.Conn(ctx, r.pool), query,
 		addressID,
 		userID,
 		address.ReceiverName,
 		address.ReceiverPhone,
 		address.ShippingAddress,
 		address.IsDefault,
-	))
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("repository.Update: %w", domain.ErrAddressNotFound)
 	}
@@ -208,7 +193,7 @@ WHERE user_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT 1`
 
-	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, userID))
+	address, err := database.QueryStruct[domain.Address](ctx, database.Conn(ctx, r.pool), query, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -228,7 +213,7 @@ SET is_default = true, updated_at = now()
 WHERE id = $1 AND user_id = $2
 RETURNING ` + addressColumns
 
-	address, err := scanAddress(database.Conn(ctx, r.pool).QueryRow(ctx, query, addressID, userID))
+	address, err := database.QueryStruct[domain.Address](ctx, database.Conn(ctx, r.pool), query, addressID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("repository.SetDefault: %w", domain.ErrAddressNotFound)
 	}
@@ -236,23 +221,4 @@ RETURNING ` + addressColumns
 		return nil, fmt.Errorf("repository.SetDefault: %w", err)
 	}
 	return address, nil
-}
-
-func scanAddress(row pgx.Row) (*domain.Address, error) {
-	var address domain.Address
-
-	err := row.Scan(
-		&address.ID,
-		&address.UserID,
-		&address.ReceiverName,
-		&address.ReceiverPhone,
-		&address.ShippingAddress,
-		&address.IsDefault,
-		&address.CreatedAt,
-		&address.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &address, nil
 }

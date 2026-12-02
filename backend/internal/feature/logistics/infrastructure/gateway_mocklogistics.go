@@ -5,26 +5,22 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"pinshaoshao/internal/feature/logistics/application"
 	"strings"
 	"time"
 
+	"pinshaoshao/internal/feature/logistics/application"
 	"pinshaoshao/internal/feature/logistics/domain"
-
 	"pinshaoshao/internal/http/sessionclient"
 )
 
 const (
 	loginPath          = "/mocklogistics/api/v1/auth/login"
 	createShipmentPath = "/mocklogistics/api/v1/shipments"
-	maxResponseBytes   = 64 << 10
 )
 
 type mockLogisticsClient struct {
-	baseURL *url.URL
 	session *sessionclient.Client
 }
 
@@ -50,7 +46,7 @@ func NewMockLogisticsClient(
 	if err != nil {
 		return nil, fmt.Errorf("create mock logistics session: %w", err)
 	}
-	return &mockLogisticsClient{baseURL: parsed, session: session}, nil
+	return &mockLogisticsClient{session: session}, nil
 }
 
 type createShipmentRequest struct {
@@ -171,47 +167,26 @@ func (c *mockLogisticsClient) request(
 	path string,
 	payload []byte,
 ) (*shipmentResponse, error) {
-	endpoint := c.baseURL.ResolveReference(&url.URL{Path: path})
-	response, err := c.session.Do(ctx, func() (*http.Request, error) {
-		var body io.Reader
-		if payload != nil {
-			body = bytes.NewReader(payload)
-		}
-		request, err := http.NewRequest(method, endpoint.String(), body)
-		if err != nil {
-			return nil, fmt.Errorf("create mock logistics request: %w", err)
-		}
-		request.Header.Set("Accept", "application/json")
-		if payload != nil {
-			request.Header.Set("Content-Type", "application/json")
-		}
-		return request, nil
-	})
+	status, responseBody, err := c.session.DoJSON(ctx, method, path, payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", domain.ErrProviderUnavailable, err)
 	}
-	defer response.Body.Close()
-
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("%w: read response: %v", domain.ErrProviderUnavailable, err)
-	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		if response.StatusCode >= http.StatusInternalServerError ||
-			response.StatusCode == http.StatusTooManyRequests ||
-			response.StatusCode == http.StatusRequestTimeout ||
-			response.StatusCode == http.StatusUnauthorized ||
-			response.StatusCode == http.StatusForbidden {
+	if status != http.StatusOK && status != http.StatusCreated {
+		if status >= http.StatusInternalServerError ||
+			status == http.StatusTooManyRequests ||
+			status == http.StatusRequestTimeout ||
+			status == http.StatusUnauthorized ||
+			status == http.StatusForbidden {
 			return nil, fmt.Errorf(
 				"%w: status %d",
 				domain.ErrProviderUnavailable,
-				response.StatusCode,
+				status,
 			)
 		}
 		return nil, fmt.Errorf(
 			"%w: status %d",
 			domain.ErrProviderInvalid,
-			response.StatusCode,
+			status,
 		)
 	}
 

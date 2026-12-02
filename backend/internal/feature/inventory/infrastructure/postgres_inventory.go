@@ -13,7 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const inventorySelect = `SELECT ps.id, ps.product_id, p.name, p.category_id, pc.name, ps.specs, ps.price_cents,
+const inventorySelect = `SELECT ps.id AS sku_id, ps.product_id, p.name AS product_name,
+       p.category_id, pc.name AS category_name, ps.specs, ps.price_cents,
        ii.total_stock, ii.frozen_stock, ii.version, ps.is_enabled, ii.updated_at
 FROM inventory_items ii
 JOIN product_skus ps ON ps.id = ii.sku_id
@@ -35,7 +36,7 @@ func (r *InventoryRepository) ListInventoryByShopID(
 	query := inventorySelect +
 		` WHERE p.shop_id = $1 ORDER BY (ii.total_stock - ii.frozen_stock) ASC, p.id, ps.id`
 
-	items, err := queryInventory(ctx, database.Conn(ctx, r.pool), query, shopID)
+	items, err := database.QueryStructs[domain.InventoryItem](ctx, database.Conn(ctx, r.pool), query, shopID)
 	if err != nil {
 		return nil, fmt.Errorf("repository.ListInventoryByShopID: %w", err)
 	}
@@ -49,7 +50,10 @@ func (r *InventoryRepository) LockInventoryItem(
 ) (*domain.InventoryItem, error) {
 	query := inventorySelect +
 		` WHERE ii.sku_id = $1 AND p.shop_id = $2 FOR UPDATE OF ii`
-	item, err := queryInventoryItem(ctx, database.Conn(ctx, r.pool), query, skuID, shopID)
+	item, err := database.QueryStruct[domain.InventoryItem](ctx, database.Conn(ctx, r.pool), query, skuID, shopID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = domain.ErrInventoryItemNotFound
+	}
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockInventoryItem: %w", err)
 	}
@@ -116,25 +120,8 @@ WHERE ps.product_id = $1
 ORDER BY ii.sku_id
 FOR UPDATE OF ii`
 
-	rows, err := database.Conn(ctx, r.pool).Query(ctx, query, productID)
+	stocks, err := database.QueryStructs[domain.ReservationStock](ctx, database.Conn(ctx, r.pool), query, productID)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListItemStocksForProduct: %w", err)
-	}
-	defer rows.Close()
-
-	stocks := make([]domain.ReservationStock, 0)
-	for rows.Next() {
-		var stock domain.ReservationStock
-		if err := rows.Scan(
-			&stock.SKUID,
-			&stock.TotalStock,
-			&stock.FrozenStock,
-		); err != nil {
-			return nil, fmt.Errorf("repository.ListItemStocksForProduct: %w", err)
-		}
-		stocks = append(stocks, stock)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListItemStocksForProduct: %w", err)
 	}
 	return stocks, nil
@@ -239,70 +226,4 @@ WHERE ii.sku_id = u.sku_id`
 		return fmt.Errorf("repository.SetCommittedStocks: %w", err)
 	}
 	return nil
-}
-
-func queryInventory(
-	ctx context.Context,
-	db database.DBTX,
-	query string,
-	args ...any,
-) ([]domain.InventoryItem, error) {
-	rows, err := db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := make([]domain.InventoryItem, 0)
-	for rows.Next() {
-		item, err := scanInventoryItem(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, *item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-func queryInventoryItem(
-	ctx context.Context,
-	db database.DBTX,
-	query string,
-	args ...any,
-) (*domain.InventoryItem, error) {
-	row := db.QueryRow(ctx, query, args...)
-	item, err := scanInventoryItem(row)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrInventoryItemNotFound
-		}
-		return nil, err
-	}
-	return item, nil
-}
-
-func scanInventoryItem(row pgx.Row) (*domain.InventoryItem, error) {
-	var item domain.InventoryItem
-
-	err := row.Scan(
-		&item.SKUID,
-		&item.ProductID,
-		&item.ProductName,
-		&item.CategoryID,
-		&item.CategoryName,
-		&item.Specs,
-		&item.PriceCents,
-		&item.TotalStock,
-		&item.FrozenStock,
-		&item.Version,
-		&item.IsEnabled,
-		&item.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
 }

@@ -99,8 +99,8 @@ func (r *ProductSKURepository) LockSKUs(
 	if err != nil {
 		return nil, err
 	}
-	const query = `SELECT ps.id, p.id, p.name, ps.specs, ps.price_cents,
-       p.shop_id, s.name, s.status::text, p.status::text, ps.is_enabled
+	const query = `SELECT ps.id AS sku_id, p.id AS product_id, p.name AS product_name, ps.specs, ps.price_cents,
+       p.shop_id, s.name AS shop_name, s.status::text AS shop_status, p.status::text AS status, ps.is_enabled AS enabled
 FROM product_skus ps
 JOIN products p ON p.id = ps.product_id
 JOIN shops s ON s.id = p.shop_id
@@ -108,33 +108,13 @@ WHERE ps.id = ANY($1::bigint[])
 ORDER BY p.id, ps.id
 FOR SHARE OF p, ps, s`
 
-	rows, err := tx.Query(ctx, query, skuIDs)
+	skus, err := database.QueryStructs[catalogport.SKU](ctx, tx, query, skuIDs)
 	if err != nil {
 		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
 	}
-	defer rows.Close()
-
 	result := make(map[int]catalogport.SKU, len(skuIDs))
-	for rows.Next() {
-		var sku catalogport.SKU
-		if err := rows.Scan(
-			&sku.SKUID,
-			&sku.ProductID,
-			&sku.ProductName,
-			&sku.Specs,
-			&sku.PriceCents,
-			&sku.ShopID,
-			&sku.ShopName,
-			&sku.ShopStatus,
-			&sku.Status,
-			&sku.Enabled,
-		); err != nil {
-			return nil, fmt.Errorf("repository.LockSKUs: %w", err)
-		}
+	for _, sku := range skus {
 		result[sku.SKUID] = sku
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("repository.LockSKUs: %w", err)
 	}
 	return result, nil
 }
@@ -142,24 +122,7 @@ FOR SHARE OF p, ps, s`
 func listProductSKUs(ctx context.Context, db database.DBTX, productID int) ([]domain.ProductSKU, error) {
 	const query = `SELECT ` + productSKUColumns + ` FROM product_skus WHERE product_id = $1 ORDER BY id`
 
-	rows, err := db.Query(ctx, query, productID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	skus := make([]domain.ProductSKU, 0)
-	for rows.Next() {
-		sku, err := scanProductSKU(rows)
-		if err != nil {
-			return nil, err
-		}
-		skus = append(skus, *sku)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return skus, nil
+	return database.QueryStructs[domain.ProductSKU](ctx, db, query, productID)
 }
 
 func insertProductSKU(ctx context.Context, db database.DBTX, sku *domain.ProductSKU) error {
@@ -199,7 +162,7 @@ RETURNING ` + productSKUColumns
 		specs = update.Specs
 	}
 
-	sku, err := scanProductSKU(db.QueryRow(ctx, query, specs, update.PriceCents, update.IsEnabled, skuID, productID))
+	sku, err := database.QueryStruct[domain.ProductSKU](ctx, db, query, specs, update.PriceCents, update.IsEnabled, skuID, productID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrProductSKUNotFound
@@ -211,22 +174,4 @@ RETURNING ` + productSKUColumns
 		return nil, err
 	}
 	return sku, nil
-}
-
-func scanProductSKU(row pgx.Row) (*domain.ProductSKU, error) {
-	var sku domain.ProductSKU
-
-	err := row.Scan(
-		&sku.ID,
-		&sku.ProductID,
-		&sku.Specs,
-		&sku.PriceCents,
-		&sku.IsEnabled,
-		&sku.CreatedAt,
-		&sku.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &sku, nil
 }

@@ -1,13 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/shared/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select"
+import { SelectOptions } from "@/shared/ui/select"
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const
 
@@ -51,30 +45,14 @@ export function TablePagination({
       </p>
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         <span>{t("common.pagination.rowsPerPage")}</span>
-        <Select
+        <SelectOptions
           items={pageSizeItems}
           value={String(pageSize)}
-          onValueChange={(value) => {
-            if (value !== null) {
-              onPageSizeChange(Number(value))
-            }
-          }}
-        >
-          <SelectTrigger
-            size="sm"
-            className="w-16"
-            aria-label={t("common.pagination.rowsPerPage")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {pageSizeItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={(value) => onPageSizeChange(Number(value))}
+          label={t("common.pagination.rowsPerPage")}
+          className="w-16"
+          size="sm"
+        />
         <Button
           variant="outline"
           size="icon-sm"

@@ -13,10 +13,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const cartItemSelect = `SELECT ci.id, ci.user_id, ci.product_id, ci.sku_id, ci.product_name, ci.sku_specs,
-       COALESCE(ps.price_cents, ci.unit_price_cents), ci.quantity, ci.created_at, ci.updated_at,
-       p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
-FROM cart_items ci
+const cartItemColumns = `ci.id, ci.user_id, ci.product_id, ci.sku_id, ci.product_name, ci.sku_specs AS specs,
+       COALESCE(ps.price_cents, ci.unit_price_cents) AS unit_price_cents, ci.quantity, ci.created_at, ci.updated_at,
+       p.status::text AS product_status, s.status::text AS shop_status, ps.is_enabled AS sku_enabled,
+       ii.total_stock - ii.frozen_stock AS available_stock`
+
+const cartItemJoins = `
 LEFT JOIN products p ON p.id = ci.product_id
 LEFT JOIN shops s ON s.id = p.shop_id
 LEFT JOIN product_skus ps ON ps.id = ci.sku_id
@@ -31,23 +33,11 @@ func NewCartRepository(pool *pgxpool.Pool) *CartRepository {
 }
 
 func (r *CartRepository) ListByUserID(ctx context.Context, userID int) ([]domain.CartItem, error) {
-	query := cartItemSelect + ` WHERE ci.user_id = $1 ORDER BY ci.created_at DESC, ci.id DESC`
+	const query = `SELECT ` + cartItemColumns + ` FROM cart_items ci` + cartItemJoins +
+		` WHERE ci.user_id = $1 ORDER BY ci.created_at DESC, ci.id DESC`
 
-	rows, err := r.pool.Query(ctx, query, userID)
+	items, err := database.QueryStructs[domain.CartItem](ctx, r.pool, query, userID)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListByUserID: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]domain.CartItem, 0)
-	for rows.Next() {
-		item, err := scanCartItem(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListByUserID: %w", err)
-		}
-		items = append(items, *item)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListByUserID: %w", err)
 	}
 	return items, nil
@@ -103,18 +93,10 @@ WITH upserted AS (
     RETURNING id, user_id, product_id, sku_id, product_name, sku_specs,
               unit_price_cents, quantity, created_at, updated_at
 )
-SELECT u.id, u.user_id, u.product_id, u.sku_id, u.product_name, u.sku_specs,
-       COALESCE(ps.price_cents, u.unit_price_cents), u.quantity, u.created_at, u.updated_at,
-       p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
-FROM upserted u
-LEFT JOIN products p ON p.id = u.product_id
-LEFT JOIN shops s ON s.id = p.shop_id
-LEFT JOIN product_skus ps ON ps.id = u.sku_id
-LEFT JOIN inventory_items ii ON ii.sku_id = u.sku_id`
+SELECT ` + cartItemColumns + ` FROM upserted ci` + cartItemJoins
 
-	cartItem, err := scanCartItem(database.Conn(ctx, r.pool).QueryRow(
-		ctx,
-		query,
+	cartItem, err := database.QueryStruct[domain.CartItem](
+		ctx, database.Conn(ctx, r.pool), query,
 		userID,
 		item.ProductID,
 		item.SKUID,
@@ -122,7 +104,7 @@ LEFT JOIN inventory_items ii ON ii.sku_id = u.sku_id`
 		item.Specs,
 		item.UnitPriceCents,
 		quantity,
-	))
+	)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == database.NumericValueOutOfRangeCode {
@@ -142,16 +124,9 @@ WITH updated AS (
     RETURNING id, user_id, product_id, sku_id, product_name, sku_specs,
               unit_price_cents, quantity, created_at, updated_at
 )
-SELECT u.id, u.user_id, u.product_id, u.sku_id, u.product_name, u.sku_specs,
-       COALESCE(ps.price_cents, u.unit_price_cents), u.quantity, u.created_at, u.updated_at,
-       p.status::text, s.status::text, ps.is_enabled, ii.total_stock - ii.frozen_stock
-FROM updated u
-LEFT JOIN products p ON p.id = u.product_id
-LEFT JOIN shops s ON s.id = p.shop_id
-LEFT JOIN product_skus ps ON ps.id = u.sku_id
-LEFT JOIN inventory_items ii ON ii.sku_id = u.sku_id`
+SELECT ` + cartItemColumns + ` FROM updated ci` + cartItemJoins
 
-	item, err := scanCartItem(r.pool.QueryRow(ctx, query, quantity, itemID, userID))
+	item, err := database.QueryStruct[domain.CartItem](ctx, r.pool, query, quantity, itemID, userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.UpdateQuantity: %w", domain.ErrCartItemNotFound)
@@ -236,29 +211,4 @@ FOR UPDATE`
 		return nil, fmt.Errorf("repository.ConsumeSelected: %w", checkoutport.ErrItemsChanged)
 	}
 	return items, nil
-}
-
-func scanCartItem(row pgx.Row) (*domain.CartItem, error) {
-	var item domain.CartItem
-
-	err := row.Scan(
-		&item.ID,
-		&item.UserID,
-		&item.ProductID,
-		&item.SKUID,
-		&item.ProductName,
-		&item.Specs,
-		&item.UnitPriceCents,
-		&item.Quantity,
-		&item.CreatedAt,
-		&item.UpdatedAt,
-		&item.ProductStatus,
-		&item.ShopStatus,
-		&item.SKUEnabled,
-		&item.AvailableStock,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &item, nil
 }

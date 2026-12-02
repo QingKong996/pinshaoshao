@@ -1,41 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { updateShopStatus, updateUserStatus } from "../api/admin"
-import type { AccountStatus } from "../types"
+import type { AccountList, AccountStatus } from "../types"
 import { adminQueryKeys } from "./queries"
 
-export function useUpdateUserStatus() {
+export function useUpdateAccountStatus(list: AccountList) {
   const queryClient = useQueryClient()
+  const updateStatus = list === "users" ? updateUserStatus : updateShopStatus
   return useMutation({
-    mutationFn: ({
-      userID,
-      status,
-    }: {
-      userID: number
-      status: AccountStatus
-    }) => updateUserStatus(userID, status),
+    mutationFn: ({ id, status }: { id: number; status: AccountStatus }) =>
+      updateStatus(id, status),
     onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: adminQueryKeys.users(),
-      })
-    },
-  })
-}
-
-export function useUpdateShopStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({
-      shopID,
-      status,
-    }: {
-      shopID: number
-      status: AccountStatus
-    }) => updateShopStatus(shopID, status),
-    onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: adminQueryKeys.shops() })
-      void queryClient.invalidateQueries({
-        queryKey: adminQueryKeys.shop(variables.shopID),
-      })
+      void queryClient.invalidateQueries({ queryKey: adminQueryKeys.accounts(list) })
     },
   })
 }

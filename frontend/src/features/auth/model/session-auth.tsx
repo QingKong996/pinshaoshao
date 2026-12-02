@@ -2,21 +2,19 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useRef,
-  useState,
   type Context,
   type ReactNode,
 } from "react"
-import { registerTokenProvider, type AuthScope } from "@/shared/api/client"
+import type { AuthScope } from "@/shared/api/client"
+import { createSessionState } from "@/shared/hooks/use-session-state"
 import type {
   LoginRequest,
   SessionAuthContextValue,
   TokenResponse,
 } from "../types"
 
-export type Session = {
+type Session = {
   token: string
   username: string
 }
@@ -45,41 +43,7 @@ export function createSessionAuth<TRegister extends { username: string }>(
 ): SessionAuthBundle<TRegister> {
   const Context = createContext<SessionAuthContextValue<TRegister> | null>(null)
 
-  function readStoredSession(): Session | null {
-    try {
-      const raw = localStorage.getItem(config.storageKey)
-      if (!raw) {
-        return null
-      }
-      const parsed = JSON.parse(raw) as Partial<Session>
-      if (
-        typeof parsed.token !== "string" ||
-        !parsed.token ||
-        typeof parsed.username !== "string" ||
-        !parsed.username
-      ) {
-        return null
-      }
-      return { token: parsed.token, username: parsed.username }
-    } catch {
-      return null
-    }
-  }
-
-  function writeStoredSession(session: Session | null) {
-    try {
-      if (session) {
-        localStorage.setItem(config.storageKey, JSON.stringify(session))
-        return
-      }
-      localStorage.removeItem(config.storageKey)
-    } catch {
-      // Keep the in-memory session when persistent storage is unavailable.
-    }
-  }
-
-  let activeToken: string | null = null
-  registerTokenProvider(config.authScope, () => activeToken)
+  const useSessionState = createSessionState(config)
 
   function Provider({
     children,
@@ -88,72 +52,13 @@ export function createSessionAuth<TRegister extends { username: string }>(
     children: ReactNode
     onBeforeSessionChange: () => void
   }) {
-    const [session, setSession] = useState<Session | null>(() => {
-      const initial = readStoredSession()
-      activeToken = initial?.token ?? null
-      return initial
-    })
-    const currentSession = useRef(session)
-
-    useEffect(() => {
-      activeToken = currentSession.current?.token ?? null
-      const unregister = registerTokenProvider(
-        config.authScope,
-        () => activeToken,
-      )
-      return () => {
-        activeToken = null
-        unregister()
-      }
-    }, [])
-
-    const replaceSession = useCallback(
-      (next: Session | null) => {
-        currentSession.current = next
-        activeToken = next?.token ?? null
-        onBeforeSessionChange()
-        writeStoredSession(next)
-        setSession(next)
-      },
-      [onBeforeSessionChange],
-    )
-
-    const signIn = useCallback(
-      async (credentials: LoginRequest) => {
-        const { token } = await config.login(credentials)
-        replaceSession({ token, username: credentials.username })
-      },
-      [replaceSession],
-    )
+    const { session, replaceSession, signIn, signOut, expireSession } =
+      useSessionState(onBeforeSessionChange)
 
     const signUp = useCallback(
       async (details: TRegister) => {
         const { token } = await config.register(details)
         replaceSession({ token, username: details.username })
-      },
-      [replaceSession],
-    )
-
-    const signOut = useCallback(async () => {
-      const token = currentSession.current?.token
-      replaceSession(null)
-      if (!token) {
-        return
-      }
-      try {
-        await config.logout(token)
-      } catch {
-        // The local session is already cleared.
-      }
-    }, [replaceSession])
-
-    const expireSession = useCallback(
-      (token: string) => {
-        if (currentSession.current?.token !== token) {
-          return false
-        }
-        replaceSession(null)
-        return true
       },
       [replaceSession],
     )

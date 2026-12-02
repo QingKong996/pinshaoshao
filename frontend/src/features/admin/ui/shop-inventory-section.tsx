@@ -7,21 +7,20 @@ import {
 } from "@/shared/lib/format"
 import { useDebouncedValue } from "@/shared/hooks/use-debounced-value"
 import { Badge } from "@/shared/ui/badge"
-import { Card } from "@/shared/ui/card"
+import { PaginatedTableCard } from "@/shared/ui/paginated-table-card"
 import { DataTable } from "@/shared/ui/data-table"
 import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import { QueryError } from "@/shared/ui/query-error"
 import { SearchInput } from "@/shared/ui/search-input"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableCell, TableRow } from "@/shared/ui/table"
-import { TablePagination } from "@/shared/ui/table-pagination"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
+import { useTablePagination } from "@/shared/hooks/use-table-pagination"
 import { ProductStatusBadge } from "./product-status-badge"
 import { describeAdminError } from "../model/errors"
 import { buildInventoryQuery } from "../model/filters"
 import { useAdminShopInventory } from "../model/queries"
 import type { AdminInventoryItem } from "../types"
 
-const DEFAULT_PAGE_SIZE = 10
 const EMPTY_INVENTORY: AdminInventoryItem[] = []
 const inventoryColumnHelper =
   createDataTableColumnHelper<AdminInventoryItem>()
@@ -29,8 +28,8 @@ const inventoryColumnHelper =
 export function ShopInventorySection({ shopID }: { shopID: number }) {
   const { t } = useTranslation("admin")
   const [search, setSearch] = useState("")
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const pagination = useTablePagination()
+  const { page, pageSize, onPageChange: setPage } = pagination
 
   const debouncedSearch = useDebouncedValue(search, 300)
   const query = buildInventoryQuery({
@@ -118,37 +117,54 @@ export function ShopInventorySection({ shopID }: { shopID: number }) {
   )
 
   return (
-    <Card className="gap-0 overflow-hidden p-0">
-      <div className="border-b p-4">
-        <SearchInput
-          containerClassName="sm:max-w-xs"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            setPage(1)
-          }}
-          placeholder={t("inventory.searchPlaceholder")}
-          aria-label={t("inventory.searchPlaceholder")}
-        />
-      </div>
-
-      {inventoryQuery.error ? (
-        <div className="px-4 pt-4">
-          <QueryError
-            title={t("common.loadError")}
-            description={describeAdminError(inventoryQuery.error, t)}
-            retryLabel={t("common.retry")}
-            onRetry={inventoryQuery.refetch}
+    <PaginatedTableCard
+      filters={
+        <div className="border-b p-4">
+          <SearchInput
+            containerClassName="sm:max-w-xs"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+            placeholder={t("inventory.searchPlaceholder")}
+            aria-label={t("inventory.searchPlaceholder")}
           />
         </div>
-      ) : null}
-
+      }
+      error={inventoryQuery.error && (
+        <QueryError
+          title={t("common.loadError")}
+          description={describeAdminError(inventoryQuery.error, t)}
+          retryLabel={t("common.retry")}
+          onRetry={inventoryQuery.refetch}
+        />
+      )}
+      pagination={{ ...pagination, total, totalPages }}
+    >
       <DataTable
         columns={columns}
         data={items}
         getRowId={(row) => String(row.sku_id)}
         isPending={inventoryQuery.isPending}
-        skeleton={<InventoryTableSkeleton />}
+        skeleton={
+          <TableSkeleton
+            cells={[
+              <div key="product" className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-5 w-16" />
+              </div>,
+              "h-4 w-40",
+              "h-4 w-20",
+              "h-4 w-20",
+              "h-4 w-10",
+              "h-4 w-10",
+              "h-4 w-10",
+              "h-5 w-16",
+              "h-4 w-32",
+            ]}
+          />
+        }
         emptyTitle={
           !hasFilters && total === 0
             ? t("inventory.empty.title")
@@ -160,59 +176,6 @@ export function ShopInventorySection({ shopID }: { shopID: number }) {
             : t("inventory.empty.filtered")
         }
       />
-
-      <TablePagination
-        page={page}
-        pageSize={pageSize}
-        total={total}
-        totalPages={totalPages}
-        onPageChange={setPage}
-        onPageSizeChange={(value) => {
-          setPageSize(value)
-          setPage(1)
-        }}
-      />
-    </Card>
-  )
-}
-
-function InventoryTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 6 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell className="px-4 py-3">
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-5 w-16" />
-            </div>
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-40" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-20" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-20" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
+    </PaginatedTableCard>
   )
 }

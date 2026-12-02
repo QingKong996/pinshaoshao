@@ -1,9 +1,9 @@
 import { useDeferredValue, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Card } from "@/shared/ui/card"
+import { PaginatedTableCard } from "@/shared/ui/paginated-table-card"
 import { PageHeader } from "@/shared/ui/page-header"
 import { QueryError } from "@/shared/ui/query-error"
-import { TablePagination } from "@/shared/ui/table-pagination"
+import { useTablePagination } from "@/shared/hooks/use-table-pagination"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
 import type { CatalogChanged, InventoryItem } from "../types"
 import { describeConsoleError } from "../model/errors"
@@ -17,7 +17,6 @@ import { InventoryFilters } from "./inventory-filters"
 import { InventoryTable } from "./inventory-table"
 import { StockFormDialog } from "./stock-form-dialog"
 
-const DEFAULT_PAGE_SIZE = 10
 const EMPTY_INVENTORY: InventoryItem[] = []
 
 export default function MerchantConsoleInventoryPage({
@@ -33,8 +32,8 @@ export default function MerchantConsoleInventoryPage({
   const [search, setSearch] = useState("")
   const [categoryFilter, setCategoryFilter] = useState(ALL)
   const [stockFilter, setStockFilter] = useState<StockFilter>(ALL)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  const pagination = useTablePagination()
+  const { page, pageSize, onPageChange: setPage } = pagination
   const [stockTargetID, setStockTargetID] = useState<number | null>(null)
 
   const deferredSearch = useDeferredValue(search)
@@ -88,24 +87,12 @@ export default function MerchantConsoleInventoryPage({
     setPage(1)
   }
 
-  function changePageSize(nextPageSize: number) {
-    setPageSize(nextPageSize)
-    setPage(1)
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("inventory.title")} />
 
-      {inventoryQuery.error && !inventoryQuery.data ? (
-        <QueryError
-          title={t("common.loadError")}
-          description={describeConsoleError(inventoryQuery.error, t)}
-          retryLabel={t("common.retry")}
-          onRetry={inventoryQuery.refetch}
-        />
-      ) : (
-        <Card className="gap-0 overflow-hidden p-0">
+      <PaginatedTableCard
+        filters={
           <InventoryFilters
             search={search}
             onSearchChange={changeSearch}
@@ -115,36 +102,26 @@ export default function MerchantConsoleInventoryPage({
             stockFilter={stockFilter}
             onStockFilterChange={changeStockFilter}
           />
-
-          {inventoryQuery.error ? (
-            <div className="px-4 pt-4">
-              <QueryError
-                title={t("common.loadError")}
-                description={describeConsoleError(inventoryQuery.error, t)}
-                retryLabel={t("common.retry")}
-                onRetry={inventoryQuery.refetch}
-              />
-            </div>
-          ) : null}
-
-          <InventoryTable
-            items={pageItems}
-            isPending={inventoryQuery.isPending}
-            isEmpty={!hasFilters && items.length === 0}
-            productHref={productHref}
-            onAdjustStock={(item) => setStockTargetID(item.sku_id)}
+        }
+        error={inventoryQuery.error && (
+          <QueryError
+            title={t("common.loadError")}
+            description={describeConsoleError(inventoryQuery.error, t)}
+            retryLabel={t("common.retry")}
+            onRetry={inventoryQuery.refetch}
           />
-
-          <TablePagination
-            page={visiblePage}
-            pageSize={pageSize}
-            total={filteredItems.length}
-            totalPages={totalPages}
-            onPageChange={setPage}
-            onPageSizeChange={changePageSize}
-          />
-        </Card>
-      )}
+        )}
+        showErrorOutside={!inventoryQuery.data}
+        pagination={{ ...pagination, page: visiblePage, total: filteredItems.length, totalPages }}
+      >
+        <InventoryTable
+          items={pageItems}
+          isPending={inventoryQuery.isPending}
+          isEmpty={!hasFilters && items.length === 0}
+          productHref={productHref}
+          onAdjustStock={(item) => setStockTargetID(item.sku_id)}
+        />
+      </PaginatedTableCard>
 
       <StockFormDialog
         onCatalogChanged={onCatalogChanged}

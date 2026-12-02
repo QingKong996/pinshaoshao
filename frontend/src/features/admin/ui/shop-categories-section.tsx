@@ -6,8 +6,7 @@ import { DataTable } from "@/shared/ui/data-table"
 import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import { QueryError } from "@/shared/ui/query-error"
 import { SearchInput } from "@/shared/ui/search-input"
-import { Skeleton } from "@/shared/ui/skeleton"
-import { TableCell, TableRow } from "@/shared/ui/table"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
 import { describeAdminError } from "../model/errors"
 import { useAdminShopCategories } from "../model/queries"
 import type { AdminCategory } from "../types"
@@ -90,7 +89,9 @@ export function ShopCategoriesSection({ shopID }: { shopID: number }) {
         data={filteredCategories}
         getRowId={(row) => String(row.id)}
         isPending={categoriesQuery.isPending}
-        skeleton={<CategoryTableSkeleton />}
+        skeleton={
+          <TableSkeleton rows={4} cells={["h-4 w-32", "h-4 w-10", "h-4 w-32", "h-4 w-32"]} />
+        }
         emptyTitle={
           normalizedSearch === "" && categories.length === 0
             ? t("categories.empty.title")
@@ -103,28 +104,5 @@ export function ShopCategoriesSection({ shopID }: { shopID: number }) {
         }
       />
     </Card>
-  )
-}
-
-function CategoryTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 4 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
   )
 }

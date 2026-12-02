@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useTranslation } from "react-i18next"
 import { Navigate } from "react-router"
 import { MockSignInForm } from "@/mock/auth/sign-in-form"
 import { useDocumentTitle } from "@/shared/hooks/use-document-title"
@@ -11,52 +11,45 @@ import {
 } from "@/shared/ui/card"
 
 export function MockSignInPage({
+  namespace,
   signedIn,
   fallbackPath,
-  documentTitle,
-  title,
-  description,
   signIn,
-  labels,
-  renderShell,
 }: {
+  namespace: "mockpayment" | "mocklogistics"
   signedIn: boolean
   fallbackPath: string
-  documentTitle: string
-  title: string
-  description: string
   signIn: (username: string, password: string) => Promise<void>
-  labels: {
-    username: string
-    password: string
-    submit: string
-    submitting: string
-    invalidCredentials: string
-    unavailable: string
-  }
-  renderShell: (children: ReactNode) => ReactNode
 }) {
-  useDocumentTitle(documentTitle)
+  const { t } = useTranslation(namespace)
+  useDocumentTitle(t("documentTitle.signIn"))
 
   if (signedIn) {
     return <Navigate to={fallbackPath} replace />
   }
 
-  return renderShell(
+  return (
     <div className="mx-auto w-full max-w-md">
       <Card>
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
+          <CardTitle>{t("auth.title")}</CardTitle>
+          <CardDescription>{t("auth.description")}</CardDescription>
         </CardHeader>
         <CardContent>
           <MockSignInForm
             fallbackPath={fallbackPath}
             signIn={signIn}
-            labels={labels}
+            labels={{
+              username: t("auth.username"),
+              password: t("auth.password"),
+              submit: t("auth.submit"),
+              submitting: t("auth.submitting"),
+              invalidCredentials: t("auth.invalidCredentials"),
+              unavailable: t("auth.unavailable"),
+            }}
           />
         </CardContent>
       </Card>
-    </div>,
+    </div>
   )
 }
