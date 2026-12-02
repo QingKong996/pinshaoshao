@@ -1,4 +1,5 @@
 export type AccountStatus = "active" | "banned"
+export type AccountList = "users" | "shops"
 export type ProductStatus = "on_shelf" | "off_shelf"
 
 export type AdminSession = {

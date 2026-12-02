@@ -5,10 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+
 	"pinshaoshao/internal/feature/admin/application"
-
 	"pinshaoshao/internal/feature/admin/domain"
-
 	"pinshaoshao/internal/http/authctx"
 	"pinshaoshao/internal/http/httpx"
 
@@ -65,72 +64,36 @@ func (c *AdminController) Logout(ctx *gin.Context) {
 }
 
 func (c *AdminController) ListUsers(ctx *gin.Context) {
-	var query ListQuery
-	if err := ctx.ShouldBindQuery(&query); err != nil {
-		writeInvalidQuery(ctx)
-		return
-	}
-
-	page, err := c.service.ListUsers(ctx.Request.Context(), application.ListFilter{
-		Search:   query.Search,
-		Status:   query.Status,
-		Page:     intValue(query.Page),
-		PageSize: intValue(query.PageSize),
-	})
-	if err != nil {
-		writeAdminError(ctx, "list users", err)
-		return
-	}
-
-	items := make([]UserResponse, 0, len(page.Items))
-	for _, user := range page.Items {
-		items = append(items, newUserResponse(user))
-	}
-	ctx.JSON(http.StatusOK, httpx.NewPageResponse(items, page.Page, page.PageSize, page.Total))
+	listAccounts(ctx, "list users", c.service.ListUsers, func(user application.User) UserResponse { return UserResponse(user) })
 }
 
 func (c *AdminController) UpdateUserStatus(ctx *gin.Context) {
-	userID, ok := httpx.PathID(ctx, "userID")
-	if !ok {
-		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidStatus.Error()})
-		return
-	}
-
-	var req UpdateStatusRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		writeInvalidQuery(ctx)
-		return
-	}
-	if err := c.service.UpdateUserStatus(ctx.Request.Context(), userID, req.Status); err != nil {
-		writeAdminError(ctx, "update user status", err)
-		return
-	}
-	ctx.Status(http.StatusNoContent)
+	updateAccountStatus(ctx, "userID", "update user status", c.service.UpdateUserStatus)
 }
 
 func (c *AdminController) ListShops(ctx *gin.Context) {
+	listAccounts(ctx, "list shops", c.service.ListShops, func(shop application.Shop) ShopResponse { return ShopResponse(shop) })
+}
+
+func listAccounts[T, R any](
+	ctx *gin.Context,
+	operation string,
+	list func(context.Context, application.ListFilter) (*application.Page[T], error),
+	makeResponse func(T) R,
+) {
 	var query ListQuery
 	if err := ctx.ShouldBindQuery(&query); err != nil {
 		writeInvalidQuery(ctx)
 		return
 	}
 
-	page, err := c.service.ListShops(ctx.Request.Context(), application.ListFilter{
+	page, err := list(ctx.Request.Context(), application.ListFilter{
 		Search:   query.Search,
 		Status:   query.Status,
 		Page:     intValue(query.Page),
 		PageSize: intValue(query.PageSize),
 	})
-	if err != nil {
-		writeAdminError(ctx, "list shops", err)
-		return
-	}
-
-	items := make([]ShopResponse, 0, len(page.Items))
-	for _, shop := range page.Items {
-		items = append(items, newShopResponse(shop))
-	}
-	ctx.JSON(http.StatusOK, httpx.NewPageResponse(items, page.Page, page.PageSize, page.Total))
+	writeAdminPage(ctx, operation, page, err, makeResponse)
 }
 
 func (c *AdminController) GetShop(ctx *gin.Context) {
@@ -145,11 +108,15 @@ func (c *AdminController) GetShop(ctx *gin.Context) {
 		writeAdminError(ctx, "get shop", err)
 		return
 	}
-	ctx.JSON(http.StatusOK, newShopResponse(*shop))
+	ctx.JSON(http.StatusOK, ShopResponse(*shop))
 }
 
 func (c *AdminController) UpdateShopStatus(ctx *gin.Context) {
-	shopID, ok := httpx.PathID(ctx, "shopID")
+	updateAccountStatus(ctx, "shopID", "update shop status", c.service.UpdateShopStatus)
+}
+
+func updateAccountStatus(ctx *gin.Context, idParam, operation string, update func(context.Context, int, string) error) {
+	id, ok := httpx.PathID(ctx, idParam)
 	if !ok {
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidStatus.Error()})
 		return
@@ -160,8 +127,8 @@ func (c *AdminController) UpdateShopStatus(ctx *gin.Context) {
 		writeInvalidQuery(ctx)
 		return
 	}
-	if err := c.service.UpdateShopStatus(ctx.Request.Context(), shopID, req.Status); err != nil {
-		writeAdminError(ctx, "update shop status", err)
+	if err := update(ctx.Request.Context(), id, req.Status); err != nil {
+		writeAdminError(ctx, operation, err)
 		return
 	}
 	ctx.Status(http.StatusNoContent)
@@ -182,7 +149,7 @@ func (c *AdminController) ListShopCategories(ctx *gin.Context) {
 
 	items := make([]CategoryResponse, 0, len(categories))
 	for _, category := range categories {
-		items = append(items, newCategoryResponse(category))
+		items = append(items, CategoryResponse(category))
 	}
 	ctx.JSON(http.StatusOK, items)
 }
@@ -206,16 +173,9 @@ func (c *AdminController) ListShopProducts(ctx *gin.Context) {
 		Page:       intValue(query.Page),
 		PageSize:   intValue(query.PageSize),
 	})
-	if err != nil {
-		writeAdminError(ctx, "list shop products", err)
-		return
-	}
-
-	items := make([]AdminProductResponse, 0, len(page.Items))
-	for _, product := range page.Items {
-		items = append(items, newProductResponse(product))
-	}
-	ctx.JSON(http.StatusOK, httpx.NewPageResponse(items, page.Page, page.PageSize, page.Total))
+	writeAdminPage(ctx, "list shop products", page, err, func(product application.Product) AdminProductResponse {
+		return AdminProductResponse(product)
+	})
 }
 
 func (c *AdminController) ListShopInventory(ctx *gin.Context) {
@@ -235,14 +195,20 @@ func (c *AdminController) ListShopInventory(ctx *gin.Context) {
 		Page:     intValue(query.Page),
 		PageSize: intValue(query.PageSize),
 	})
+	writeAdminPage(ctx, "list shop inventory", page, err, func(item application.InventoryItem) AdminInventoryItemResponse {
+		return AdminInventoryItemResponse(item)
+	})
+}
+
+func writeAdminPage[T, R any](ctx *gin.Context, operation string, page *application.Page[T], err error, makeResponse func(T) R) {
 	if err != nil {
-		writeAdminError(ctx, "list shop inventory", err)
+		writeAdminError(ctx, operation, err)
 		return
 	}
 
-	items := make([]AdminInventoryItemResponse, 0, len(page.Items))
+	items := make([]R, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, newInventoryItemResponse(item))
+		items = append(items, makeResponse(item))
 	}
 	ctx.JSON(http.StatusOK, httpx.NewPageResponse(items, page.Page, page.PageSize, page.Total))
 }
@@ -270,77 +236,4 @@ func intValue(value *int) int {
 		return 0
 	}
 	return *value
-}
-
-func newUserResponse(user application.User) UserResponse {
-	return UserResponse{
-		ID:        user.ID,
-		Username:  user.Username,
-		Email:     user.Email,
-		Status:    user.Status,
-		CreatedAt: user.CreatedAt,
-		UpdatedAt: user.UpdatedAt,
-	}
-}
-
-func newShopResponse(shop application.Shop) ShopResponse {
-	return ShopResponse{
-		ID:                  shop.ID,
-		Username:            shop.Username,
-		Name:                shop.Name,
-		Description:         shop.Description,
-		Email:               shop.Email,
-		Status:              shop.Status,
-		ProductCount:        shop.ProductCount,
-		OnShelfProductCount: shop.OnShelfProductCount,
-		SKUCount:            shop.SKUCount,
-		CreatedAt:           shop.CreatedAt,
-		UpdatedAt:           shop.UpdatedAt,
-	}
-}
-
-func newCategoryResponse(category application.Category) CategoryResponse {
-	return CategoryResponse{
-		ID:           category.ID,
-		Name:         category.Name,
-		ProductCount: category.ProductCount,
-		CreatedAt:    category.CreatedAt,
-		UpdatedAt:    category.UpdatedAt,
-	}
-}
-
-func newProductResponse(product application.Product) AdminProductResponse {
-	return AdminProductResponse{
-		ID:             product.ID,
-		Name:           product.Name,
-		Description:    product.Description,
-		Status:         product.Status,
-		CategoryID:     product.CategoryID,
-		CategoryName:   product.CategoryName,
-		SKUCount:       product.SKUCount,
-		MinPriceCents:  product.MinPriceCents,
-		MaxPriceCents:  product.MaxPriceCents,
-		TotalStock:     product.TotalStock,
-		AvailableStock: product.AvailableStock,
-		CreatedAt:      product.CreatedAt,
-		UpdatedAt:      product.UpdatedAt,
-	}
-}
-
-func newInventoryItemResponse(item application.InventoryItem) AdminInventoryItemResponse {
-	return AdminInventoryItemResponse{
-		SKUID:          item.SKUID,
-		ProductID:      item.ProductID,
-		ProductName:    item.ProductName,
-		ProductStatus:  item.ProductStatus,
-		CategoryID:     item.CategoryID,
-		CategoryName:   item.CategoryName,
-		Specs:          item.Specs,
-		PriceCents:     item.PriceCents,
-		TotalStock:     item.TotalStock,
-		FrozenStock:    item.FrozenStock,
-		AvailableStock: item.AvailableStock,
-		IsEnabled:      item.IsEnabled,
-		UpdatedAt:      item.UpdatedAt,
-	}
 }

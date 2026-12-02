@@ -2,7 +2,7 @@ import type { OnChangeFn, SortingState } from "@tanstack/react-table"
 import { useTranslation } from "react-i18next"
 import { DataTable } from "@/shared/ui/data-table"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableCell, TableRow } from "@/shared/ui/table"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
 import type { Product } from "../types"
 import { useProductColumns } from "./product-table-columns"
 
@@ -41,7 +41,28 @@ export function ProductsTable({
       data={products}
       getRowId={(row) => String(row.id)}
       isPending={isPending}
-      skeleton={<ProductTableSkeleton />}
+      skeleton={
+        <TableSkeleton
+          rows={5}
+          cells={[
+            <div key="product" className="flex flex-col gap-1.5">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3 w-56" />
+            </div>,
+            "h-4 w-20",
+            "h-5 w-16",
+            "h-4 w-8",
+            "h-4 w-8",
+            "h-4 w-24",
+            "h-4 w-32",
+            <div key="actions" className="flex justify-end gap-2">
+              <Skeleton className="size-7" />
+              <Skeleton className="size-7" />
+              <Skeleton className="size-7" />
+            </div>,
+          ]}
+        />
+      }
       emptyTitle={isCatalogEmpty ? t("products.empty.title") : undefined}
       emptyDescription={
         isCatalogEmpty
@@ -52,47 +73,5 @@ export function ProductsTable({
       onSortingChange={onSortingChange}
       getSortLabel={(column) => t("products.table.sortBy", { column })}
     />
-  )
-}
-
-function ProductTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 5 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell className="px-4 py-3">
-            <div className="flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="h-3 w-56" />
-            </div>
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-20" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-5 w-16" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-8" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-8" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-24" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <div className="flex justify-end gap-2">
-              <Skeleton className="size-7" />
-              <Skeleton className="size-7" />
-              <Skeleton className="size-7" />
-            </div>
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
   )
 }

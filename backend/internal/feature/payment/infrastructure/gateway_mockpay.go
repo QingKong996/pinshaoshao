@@ -1,21 +1,18 @@
 package infrastructure
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"pinshaoshao/internal/feature/payment/application"
 	"strings"
 	"time"
 
+	"pinshaoshao/internal/feature/payment/application"
 	"pinshaoshao/internal/feature/payment/domain"
-
 	"pinshaoshao/internal/http/sessionclient"
 )
 
@@ -24,7 +21,6 @@ const (
 	createPaymentPath          = "/mockpay/api/v1/payments"
 	paymentPathPrefix          = "/mockpay/api/v1/payments/"
 	merchantOrderPaymentPrefix = "/mockpay/api/v1/payments/by-merchant-order/"
-	maxResponseBytes           = 64 << 10
 )
 
 type mockPayClient struct {
@@ -124,37 +120,18 @@ func (c *mockPayClient) CreatePayment(
 		return nil, fmt.Errorf("encode mock payment request: %w", err)
 	}
 
-	endpoint := c.baseURL.ResolveReference(&url.URL{Path: createPaymentPath})
-	response, err := c.session.Do(ctx, func() (*http.Request, error) {
-		request, err := http.NewRequest(
-			http.MethodPost,
-			endpoint.String(),
-			bytes.NewReader(payload),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("create mock payment request: %w", err)
-		}
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Accept", "application/json")
-		return request, nil
-	})
+	status, body, err := c.session.DoJSON(ctx, http.MethodPost, createPaymentPath, payload)
 	if err != nil {
-		return nil, providerRequestError(err)
+		return nil, paymentResponseError(status, err, "payment")
 	}
-	defer response.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read payment response: %w", providerRequestError(err))
-	}
-	if response.StatusCode == http.StatusConflict {
+	if status == http.StatusConflict {
 		return nil, domain.ErrPaymentConflict
 	}
-	if response.StatusCode == http.StatusBadRequest {
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, response.StatusCode)
+	if status == http.StatusBadRequest {
+		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, status)
 	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, response.StatusCode)
+	if status != http.StatusOK && status != http.StatusCreated {
+		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, status)
 	}
 
 	payment, err := c.decodePayment(body)
@@ -200,10 +177,7 @@ func (c *mockPayClient) GetPayment(
 		return nil, domain.ErrPaymentProviderInvalid
 	}
 
-	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo),
-	})
-	return c.getPayment(ctx, endpoint)
+	return c.getPayment(ctx, paymentPathPrefix+url.PathEscape(providerPaymentNo))
 }
 
 func (c *mockPayClient) GetPaymentByMerchantNo(
@@ -215,42 +189,27 @@ func (c *mockPayClient) GetPaymentByMerchantNo(
 		return nil, domain.ErrPaymentProviderInvalid
 	}
 
-	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: merchantOrderPaymentPrefix + url.PathEscape(merchantOrderNo),
-	})
-	return c.getPayment(ctx, endpoint)
+	return c.getPayment(ctx, merchantOrderPaymentPrefix+url.PathEscape(merchantOrderNo))
 }
 
 func (c *mockPayClient) getPayment(
 	ctx context.Context,
-	endpoint *url.URL,
+	path string,
 ) (*application.ProviderPaymentResult, error) {
-	response, err := c.session.Do(ctx, func() (*http.Request, error) {
-		request, err := http.NewRequest(http.MethodGet, endpoint.String(), nil)
-		if err != nil {
-			return nil, fmt.Errorf("create mock payment query request: %w", err)
-		}
-		request.Header.Set("Accept", "application/json")
-		return request, nil
-	})
+	status, body, err := c.session.DoJSON(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, providerRequestError(err)
+		return nil, paymentResponseError(status, err, "payment")
 	}
-	defer response.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read payment response: %w", providerRequestError(err))
-	}
-	switch response.StatusCode {
+	switch status {
 	case http.StatusOK:
 		return c.decodePayment(body)
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderNotFound, response.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderNotFound, status)
 	case http.StatusBadRequest:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, response.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, status)
 	default:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, response.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, status)
 	}
 }
 
@@ -260,37 +219,37 @@ func (c *mockPayClient) ClosePayment(ctx context.Context, providerPaymentNo stri
 		return domain.ErrPaymentProviderInvalid
 	}
 
-	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/close",
-	})
-	response, err := c.session.Do(ctx, func() (*http.Request, error) {
-		request, err := http.NewRequest(http.MethodPost, endpoint.String(), nil)
-		if err != nil {
-			return nil, fmt.Errorf("create mock payment close request: %w", err)
-		}
-		request.Header.Set("Accept", "application/json")
-		return request, nil
-	})
+	path := paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/close"
+	status, _, err := c.session.DoJSON(ctx, http.MethodPost, path, nil)
 	if err != nil {
-		return providerRequestError(err)
+		return paymentResponseError(status, err, "payment")
 	}
-	defer response.Body.Close()
 
-	if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes)); err != nil {
-		return fmt.Errorf("read payment response: %w", providerRequestError(err))
-	}
-	switch response.StatusCode {
-	case http.StatusOK:
+	if status == http.StatusOK {
 		return nil
-	case http.StatusConflict:
-		return fmt.Errorf("%w: status %d", domain.ErrPaymentConflict, response.StatusCode)
-	case http.StatusNotFound:
-		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderNotFound, response.StatusCode)
-	case http.StatusBadRequest:
-		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, response.StatusCode)
-	default:
-		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, response.StatusCode)
 	}
+	return paymentStatusError(status)
+}
+
+func paymentStatusError(status int) error {
+	switch status {
+	case http.StatusConflict:
+		return fmt.Errorf("%w: status %d", domain.ErrPaymentConflict, status)
+	case http.StatusNotFound:
+		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderNotFound, status)
+	case http.StatusBadRequest:
+		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, status)
+	default:
+		return fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, status)
+	}
+}
+
+func paymentResponseError(status int, err error, responseType string) error {
+	err = providerRequestError(err)
+	if status != 0 {
+		return fmt.Errorf("read %s response: %w", responseType, err)
+	}
+	return err
 }
 
 type refundPaymentRequest struct {
@@ -329,41 +288,14 @@ func (c *mockPayClient) RefundPayment(
 		return nil, fmt.Errorf("encode mock refund request: %w", err)
 	}
 
-	endpoint := c.baseURL.ResolveReference(&url.URL{
-		Path: paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/refunds",
-	})
-	response, err := c.session.Do(ctx, func() (*http.Request, error) {
-		request, err := http.NewRequest(
-			http.MethodPost,
-			endpoint.String(),
-			bytes.NewReader(payload),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("create mock refund request: %w", err)
-		}
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Accept", "application/json")
-		return request, nil
-	})
+	path := paymentPathPrefix + url.PathEscape(providerPaymentNo) + "/refunds"
+	status, body, err := c.session.DoJSON(ctx, http.MethodPost, path, payload)
 	if err != nil {
-		return nil, providerRequestError(err)
+		return nil, paymentResponseError(status, err, "refund")
 	}
-	defer response.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return nil, fmt.Errorf("read refund response: %w", providerRequestError(err))
-	}
-	switch response.StatusCode {
-	case http.StatusOK, http.StatusCreated:
-	case http.StatusConflict:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentConflict, response.StatusCode)
-	case http.StatusNotFound:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderNotFound, response.StatusCode)
-	case http.StatusBadRequest:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderInvalid, response.StatusCode)
-	default:
-		return nil, fmt.Errorf("%w: status %d", domain.ErrPaymentProviderUnavailable, response.StatusCode)
+	if status != http.StatusOK && status != http.StatusCreated {
+		return nil, paymentStatusError(status)
 	}
 
 	var result refundPaymentResponse

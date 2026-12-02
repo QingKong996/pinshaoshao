@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"pinshaoshao/internal/feature/logistics/application"
 	"strings"
 	"time"
 
 	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/feature/logistics/application"
 	"pinshaoshao/internal/feature/logistics/domain"
 
 	"github.com/jackc/pgx/v5"
@@ -16,12 +16,12 @@ import (
 )
 
 const shipmentColumns = `id, shipment_no::text, sub_order_id, order_id, user_id, shop_id,
-provider, provider_shipment_no::text, tracking_no, carrier, status::text, item_summary,
+provider, provider_shipment_no::text, tracking_no AS provider_tracking_no, carrier, status::text, item_summary,
 receiver_name, receiver_phone, receiver_address, origin_city, destination_city,
 current_location, shipped_at, delivered_at, created_at, updated_at`
 
 const summaryColumns = `id, shipment_no::text, sub_order_id, order_id, status::text,
-carrier, tracking_no, item_summary, receiver_name, receiver_phone,
+carrier, tracking_no AS provider_tracking_no, item_summary, receiver_name, receiver_phone,
 current_location, shipped_at, delivered_at, created_at, updated_at`
 
 type ShipmentRepository struct {
@@ -42,7 +42,7 @@ func (r *ShipmentRepository) GetBySubOrder(
 FROM shipments
 WHERE shop_id = $1 AND sub_order_id = $2`
 
-	shipment, err := scanShipment(db.QueryRow(ctx, query, shopID, subOrderID))
+	shipment, err := database.QueryPartialStruct[domain.Shipment](ctx, db, query, shopID, subOrderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -72,9 +72,8 @@ VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::uuid, $8, $9,
 ON CONFLICT DO NOTHING
 RETURNING ` + shipmentColumns
 
-	inserted, err := scanShipment(db.QueryRow(
-		ctx,
-		query,
+	inserted, err := database.QueryPartialStruct[domain.Shipment](
+		ctx, db, query,
 		shipment.ShipmentNo,
 		shipment.SubOrderID,
 		shipment.OrderID,
@@ -94,7 +93,7 @@ RETURNING ` + shipmentColumns
 		shipment.CurrentLocation,
 		shipment.ShippedAt,
 		shipment.DeliveredAt,
-	))
+	)
 	if err == nil {
 		for _, event := range shipment.Events {
 			if err := insertShipmentEvent(ctx, db, inserted.ID, event); err != nil {
@@ -145,7 +144,7 @@ func (r *ShipmentRepository) ListForMerchant(
 	shopID int,
 	filter application.ListFilter,
 ) (*application.ListResult, error) {
-	where, args := shipmentFilter(shopID, 0, filter)
+	where, args := shipmentFilter(shopID, filter)
 
 	var total int64
 	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM shipments `+where, args...).Scan(&total); err != nil {
@@ -161,21 +160,8 @@ ORDER BY created_at DESC, id DESC
 LIMIT $%d OFFSET $%d`, where, limitIndex, offsetIndex)
 	listArgs := append(args, filter.PageSize, (filter.Page-1)*filter.PageSize)
 
-	rows, err := r.pool.Query(ctx, query, listArgs...)
+	shipments, err := database.QueryStructs[application.Summary](ctx, r.pool, query, listArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListShipmentsForMerchant: %w", err)
-	}
-	defer rows.Close()
-
-	shipments := make([]application.Summary, 0)
-	for rows.Next() {
-		summary, err := scanSummary(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListShipmentsForMerchant: %w", err)
-		}
-		shipments = append(shipments, *summary)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListShipmentsForMerchant: %w", err)
 	}
 	return &application.ListResult{
@@ -213,21 +199,8 @@ FROM shipments
 WHERE user_id = $1 AND order_id = $2
 ORDER BY created_at, id`
 
-	rows, err := r.pool.Query(ctx, query, userID, orderID)
+	shipments, err := database.QueryStructs[application.Summary](ctx, r.pool, query, userID, orderID)
 	if err != nil {
-		return nil, fmt.Errorf("repository.ListShipmentsForBuyerOrder: %w", err)
-	}
-	defer rows.Close()
-
-	shipments := make([]application.Summary, 0)
-	for rows.Next() {
-		summary, err := scanSummary(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListShipmentsForBuyerOrder: %w", err)
-		}
-		shipments = append(shipments, *summary)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("repository.ListShipmentsForBuyerOrder: %w", err)
 	}
 	return shipments, nil
@@ -388,7 +361,7 @@ func getShipment(
 		query += ` FOR UPDATE`
 	}
 
-	shipment, err := scanShipment(db.QueryRow(ctx, query, args...))
+	shipment, err := database.QueryPartialStruct[domain.Shipment](ctx, db, query, args...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrShipmentNotFound
 	}
@@ -408,7 +381,7 @@ func getShipmentBySubOrder(
 FROM shipments
 WHERE shop_id = $1 AND sub_order_id = $2`
 
-	shipment, err := scanShipment(db.QueryRow(ctx, query, shopID, subOrderID))
+	shipment, err := database.QueryPartialStruct[domain.Shipment](ctx, db, query, shopID, subOrderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrShipmentNotFound
 	}
@@ -425,112 +398,16 @@ FROM shipment_events
 WHERE shipment_id = $1
 ORDER BY sequence`
 
-	rows, err := db.Query(ctx, query, shipmentID)
+	events, err := database.QueryStructs[domain.Event](ctx, db, query, shipmentID)
 	if err != nil {
 		return nil, fmt.Errorf("list shipment events: %w", err)
-	}
-	defer rows.Close()
-
-	events := make([]domain.Event, 0)
-	for rows.Next() {
-		var event domain.Event
-		var status string
-		if err := rows.Scan(
-			&event.ID,
-			&event.ShipmentID,
-			&event.EventID,
-			&event.Sequence,
-			&status,
-			&event.EventType,
-			&event.Description,
-			&event.Location,
-			&event.OccurredAt,
-			&event.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		event.Status = domain.Status(status)
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return events, nil
 }
 
-func shipmentFilter(shopID int, userID int, filter application.ListFilter) (string, []any) {
-	conditions := []string{"shop_id = $1"}
-	args := []any{shopID}
-	if userID > 0 {
-		conditions[0] = "user_id = $1"
-		args[0] = userID
+func shipmentFilter(shopID int, filter application.ListFilter) (string, []any) {
+	if filter.Status == "" {
+		return "WHERE shop_id = $1", []any{shopID}
 	}
-	if filter.Status != "" {
-		args = append(args, filter.Status)
-		conditions = append(conditions, fmt.Sprintf("status = $%d::shipment_status", len(args)))
-	}
-	return "WHERE " + strings.Join(conditions, " AND "), args
-}
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanShipment(row rowScanner) (*domain.Shipment, error) {
-	var shipment domain.Shipment
-	var status string
-	if err := row.Scan(
-		&shipment.ID,
-		&shipment.ShipmentNo,
-		&shipment.SubOrderID,
-		&shipment.OrderID,
-		&shipment.UserID,
-		&shipment.ShopID,
-		&shipment.Provider,
-		&shipment.ProviderShipmentNo,
-		&shipment.ProviderTrackingNo,
-		&shipment.Carrier,
-		&status,
-		&shipment.ItemSummary,
-		&shipment.ReceiverName,
-		&shipment.ReceiverPhone,
-		&shipment.ReceiverAddress,
-		&shipment.OriginCity,
-		&shipment.DestinationCity,
-		&shipment.CurrentLocation,
-		&shipment.ShippedAt,
-		&shipment.DeliveredAt,
-		&shipment.CreatedAt,
-		&shipment.UpdatedAt,
-	); err != nil {
-		return nil, err
-	}
-	shipment.Status = domain.Status(status)
-	return &shipment, nil
-}
-
-func scanSummary(row rowScanner) (*application.Summary, error) {
-	var summary application.Summary
-	var status string
-	if err := row.Scan(
-		&summary.ID,
-		&summary.ShipmentNo,
-		&summary.SubOrderID,
-		&summary.OrderID,
-		&status,
-		&summary.Carrier,
-		&summary.ProviderTrackingNo,
-		&summary.ItemSummary,
-		&summary.ReceiverName,
-		&summary.ReceiverPhone,
-		&summary.CurrentLocation,
-		&summary.ShippedAt,
-		&summary.DeliveredAt,
-		&summary.CreatedAt,
-		&summary.UpdatedAt,
-	); err != nil {
-		return nil, err
-	}
-	summary.Status = domain.Status(status)
-	return &summary, nil
+	return "WHERE shop_id = $1 AND status = $2::shipment_status", []any{shopID, filter.Status}
 }

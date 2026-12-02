@@ -1,32 +1,24 @@
-import type { ReactNode } from "react"
 import { LogOut } from "lucide-react"
-import { Link } from "react-router"
+import { useTranslation } from "react-i18next"
+import { Link, Outlet } from "react-router"
 import { Badge } from "@/shared/ui/badge"
 import { BrandMark } from "@/shared/ui/brand-mark"
 import { Button } from "@/shared/ui/button"
 import { LanguageSwitcher } from "@/shared/ui/language-switcher"
 
 export function MockShell({
+  namespace,
   homePath,
-  title,
-  subtitle,
-  sandbox,
-  footer,
   signedIn,
   signOut,
-  signOutLabel,
-  children,
 }: {
+  namespace: "mockpayment" | "mocklogistics"
   homePath: string
-  title: string
-  subtitle: string
-  sandbox: string
-  footer: string
   signedIn: boolean
   signOut: () => void
-  signOutLabel: string
-  children: ReactNode
 }) {
+  const { t } = useTranslation(namespace)
+
   return (
     <div className="flex min-h-svh flex-col bg-muted/20">
       <header className="border-b border-border/70 bg-background/90 backdrop-blur-xl">
@@ -41,15 +33,15 @@ export function MockShell({
             className="flex min-w-0 flex-col rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="truncate text-sm font-semibold tracking-tight">
-              {title}
+              {t("shell.title")}
             </span>
             <span className="hidden truncate text-3xs font-medium tracking-caps text-muted-foreground uppercase sm:block">
-              {subtitle}
+              {t("shell.subtitle")}
             </span>
           </Link>
           <div className="ml-auto flex items-center gap-2">
             <Badge variant="outline" className="hidden sm:inline-flex">
-              {sandbox}
+              {t("shell.sandbox")}
             </Badge>
             <LanguageSwitcher />
             {signedIn ? (
@@ -60,7 +52,7 @@ export function MockShell({
                 onClick={signOut}
               >
                 <LogOut aria-hidden />
-                <span className="hidden sm:inline">{signOutLabel}</span>
+                <span className="hidden sm:inline">{t("auth.signOut")}</span>
               </Button>
             ) : null}
           </div>
@@ -68,12 +60,12 @@ export function MockShell({
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
-        {children}
+        <Outlet />
       </main>
 
       <footer className="border-t border-border/70 bg-background/60">
         <div className="mx-auto w-full max-w-6xl px-4 py-5 text-xs text-muted-foreground sm:px-6">
-          {footer}
+          {t("shell.footer")}
         </div>
       </footer>
     </div>

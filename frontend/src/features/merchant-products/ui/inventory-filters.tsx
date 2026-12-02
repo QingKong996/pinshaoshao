@@ -1,12 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { SearchInput } from "@/shared/ui/search-input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select"
+import { SelectOptions } from "@/shared/ui/select"
 import { ALL, type StockFilter } from "../model/inventory"
 
 type CategoryFilterItem = {
@@ -52,52 +46,20 @@ export function InventoryFilters({
         aria-label={t("inventory.searchPlaceholder")}
       />
       <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-        <Select
+        <SelectOptions
           items={categoryOptions}
           value={categoryFilter}
-          onValueChange={(value) => {
-            if (value !== null) {
-              onCategoryFilterChange(value)
-            }
-          }}
-        >
-          <SelectTrigger
-            className="w-44"
-            aria-label={t("inventory.table.category")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {categoryOptions.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
+          onChange={onCategoryFilterChange}
+          label={t("inventory.table.category")}
+          className="w-44"
+        />
+        <SelectOptions
           items={stockItems}
           value={stockFilter}
-          onValueChange={(value) => {
-            if (value !== null) {
-              onStockFilterChange(value)
-            }
-          }}
-        >
-          <SelectTrigger
-            className="w-36"
-            aria-label={t("inventory.table.availableStock")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {stockItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={onStockFilterChange}
+          label={t("inventory.table.availableStock")}
+          className="w-36"
+        />
       </div>
     </div>
   )

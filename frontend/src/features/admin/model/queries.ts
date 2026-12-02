@@ -8,19 +8,20 @@ import {
   listUsers,
 } from "../api/admin"
 import type {
+  AccountList,
   AdminInventoryQuery,
   AdminProductQuery,
+  AdminShop,
+  AdminUser,
   PageQuery,
+  PageResult,
 } from "../types"
 
 export const adminQueryKeys = {
-  users: () => ["admin", "users"] as const,
-  userList: (query: PageQuery) =>
-    [...adminQueryKeys.users(), "list", query] as const,
-  shops: () => ["admin", "shops"] as const,
-  shopList: (query: PageQuery) =>
-    [...adminQueryKeys.shops(), "list", query] as const,
-  shop: (shopID: number) => [...adminQueryKeys.shops(), shopID] as const,
+  accounts: (list: AccountList) => ["admin", list] as const,
+  accountList: (list: AccountList, query: PageQuery) =>
+    [...adminQueryKeys.accounts(list), "list", query] as const,
+  shop: (shopID: number) => [...adminQueryKeys.accounts("shops"), shopID] as const,
   categories: (shopID: number) =>
     [...adminQueryKeys.shop(shopID), "categories"] as const,
   products: (shopID: number) =>
@@ -33,18 +34,10 @@ export const adminQueryKeys = {
     [...adminQueryKeys.inventory(shopID), query] as const,
 }
 
-export function useAdminUsers(query: PageQuery) {
-  return useQuery({
-    queryKey: adminQueryKeys.userList(query),
-    queryFn: () => listUsers(query),
-    placeholderData: keepPreviousData,
-  })
-}
-
-export function useAdminShops(query: PageQuery) {
-  return useQuery({
-    queryKey: adminQueryKeys.shopList(query),
-    queryFn: () => listShops(query),
+export function useAdminAccounts(list: AccountList, query: PageQuery) {
+  return useQuery<PageResult<AdminUser | AdminShop>>({
+    queryKey: adminQueryKeys.accountList(list, query),
+    queryFn: () => list === "users" ? listUsers(query) : listShops(query),
     placeholderData: keepPreviousData,
   })
 }

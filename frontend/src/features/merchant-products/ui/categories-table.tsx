@@ -6,7 +6,7 @@ import { Button } from "@/shared/ui/button"
 import { DataTable } from "@/shared/ui/data-table"
 import { createDataTableColumnHelper } from "@/shared/ui/data-table-config"
 import { Skeleton } from "@/shared/ui/skeleton"
-import { TableCell, TableRow } from "@/shared/ui/table"
+import { TableSkeleton } from "@/shared/ui/table-skeleton"
 import {
   Tooltip,
   TooltipContent,
@@ -114,7 +114,21 @@ export function CategoriesTable({
       data={categories}
       getRowId={(row) => String(row.id)}
       isPending={isPending}
-      skeleton={<CategoryTableSkeleton />}
+      skeleton={
+        <TableSkeleton
+          rows={4}
+          cells={[
+            "h-4 w-32",
+            "h-4 w-10",
+            "h-4 w-32",
+            "h-4 w-32",
+            <div key="actions" className="flex justify-end gap-2">
+              <Skeleton className="size-7" />
+              <Skeleton className="size-7" />
+            </div>,
+          ]}
+        />
+      }
       emptyTitle={isCatalogEmpty ? t("categories.empty.title") : undefined}
       emptyDescription={
         isCatalogEmpty
@@ -122,34 +136,5 @@ export function CategoriesTable({
           : t("categories.empty.filtered")
       }
     />
-  )
-}
-
-function CategoryTableSkeleton() {
-  return (
-    <>
-      {Array.from({ length: 4 }, (_, index) => (
-        <TableRow key={index}>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-10" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <Skeleton className="h-4 w-32" />
-          </TableCell>
-          <TableCell className="px-4 py-3">
-            <div className="flex justify-end gap-2">
-              <Skeleton className="size-7" />
-              <Skeleton className="size-7" />
-            </div>
-          </TableCell>
-        </TableRow>
-      ))}
-    </>
   )
 }

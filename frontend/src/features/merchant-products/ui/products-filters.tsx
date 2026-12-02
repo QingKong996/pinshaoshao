@@ -1,12 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { SearchInput } from "@/shared/ui/search-input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select"
+import { SelectOptions } from "@/shared/ui/select"
 import { ALL, UNCATEGORIZED, type StatusFilter } from "../model/filters"
 import type { ProductCategory } from "../types"
 
@@ -52,52 +46,20 @@ export function ProductsFilters({
         aria-label={t("products.searchPlaceholder")}
       />
       <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-        <Select
+        <SelectOptions
           items={statusItems}
           value={statusFilter}
-          onValueChange={(value) => {
-            if (value !== null) {
-              onStatusFilterChange(value)
-            }
-          }}
-        >
-          <SelectTrigger
-            className="w-36"
-            aria-label={t("products.table.status")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {statusItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
+          onChange={onStatusFilterChange}
+          label={t("products.table.status")}
+          className="w-36"
+        />
+        <SelectOptions
           items={categoryItems}
           value={categoryFilter}
-          onValueChange={(value) => {
-            if (value !== null) {
-              onCategoryFilterChange(value)
-            }
-          }}
-        >
-          <SelectTrigger
-            className="w-44"
-            aria-label={t("products.table.category")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {categoryItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={onCategoryFilterChange}
+          label={t("products.table.category")}
+          className="w-44"
+        />
       </div>
     </div>
   )

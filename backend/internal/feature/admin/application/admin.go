@@ -141,39 +141,28 @@ func (s *AdminService) Logout(ctx context.Context, token string) error {
 }
 
 func (s *AdminService) ListUsers(ctx context.Context, filter ListFilter) (*Page[User], error) {
-	normalized, err := normalizeListFilter(filter)
-	if err != nil {
-		return nil, err
-	}
-	items, total, err := s.repository.ListUsers(ctx, normalized)
-	if err != nil {
-		return nil, fmt.Errorf("service.ListUsers: %w", err)
-	}
-	return newPage(items, normalized, total), nil
+	return listAccounts(ctx, filter, "service.ListUsers", s.repository.ListUsers)
 }
 
 func (s *AdminService) UpdateUserStatus(ctx context.Context, userID int, status string) error {
-	if status != "active" && status != "banned" {
-		return domain.ErrInvalidStatus
-	}
-	found, err := s.users.SetStatusForAdmin(ctx, userID, status)
-	if err != nil {
-		return fmt.Errorf("service.UpdateUserStatus: %w", err)
-	}
-	if !found {
-		return domain.ErrUserNotFound
-	}
-	return nil
+	return updateAccountStatus(ctx, userID, status, "service.UpdateUserStatus", domain.ErrUserNotFound, s.users)
 }
 
 func (s *AdminService) ListShops(ctx context.Context, filter ListFilter) (*Page[Shop], error) {
+	return listAccounts(ctx, filter, "service.ListShops", s.repository.ListShops)
+}
+
+func listAccounts[T any](
+	ctx context.Context, filter ListFilter, operation string,
+	list func(context.Context, ListFilter) ([]T, int64, error),
+) (*Page[T], error) {
 	normalized, err := normalizeListFilter(filter)
 	if err != nil {
 		return nil, err
 	}
-	items, total, err := s.repository.ListShops(ctx, normalized)
+	items, total, err := list(ctx, normalized)
 	if err != nil {
-		return nil, fmt.Errorf("service.ListShops: %w", err)
+		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	return newPage(items, normalized, total), nil
 }
@@ -187,15 +176,24 @@ func (s *AdminService) GetShop(ctx context.Context, shopID int) (*Shop, error) {
 }
 
 func (s *AdminService) UpdateShopStatus(ctx context.Context, shopID int, status string) error {
+	return updateAccountStatus(ctx, shopID, status, "service.UpdateShopStatus", domain.ErrShopNotFound, s.shops)
+}
+
+func updateAccountStatus(
+	ctx context.Context, id int, status, operation string, notFound error,
+	accounts interface {
+		SetStatusForAdmin(context.Context, int, string) (bool, error)
+	},
+) error {
 	if status != "active" && status != "banned" {
 		return domain.ErrInvalidStatus
 	}
-	found, err := s.shops.SetStatusForAdmin(ctx, shopID, status)
+	found, err := accounts.SetStatusForAdmin(ctx, id, status)
 	if err != nil {
-		return fmt.Errorf("service.UpdateShopStatus: %w", err)
+		return fmt.Errorf("%s: %w", operation, err)
 	}
 	if !found {
-		return domain.ErrShopNotFound
+		return notFound
 	}
 	return nil
 }

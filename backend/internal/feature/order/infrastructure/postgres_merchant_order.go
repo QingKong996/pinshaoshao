@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"pinshaoshao/internal/feature/order/application"
 	"strings"
 
 	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/feature/order/application"
 	"pinshaoshao/internal/feature/order/domain"
 
 	"github.com/jackc/pgx/v5"
@@ -30,7 +30,7 @@ func (r *OrderRepository) ListMerchant(ctx context.Context, shopID int, filter a
 		limitIndex := len(args) + 1
 		offsetIndex := len(args) + 2
 		query := fmt.Sprintf(`SELECT so.id, so.order_id, so.status::text, so.total_amount_cents,
-       COALESCE(SUM(ois.quantity), 0),
+       COALESCE(SUM(ois.quantity), 0) AS item_count,
        o.paid_at, so.created_at
 FROM sub_orders so
 JOIN orders o ON o.id = so.order_id
@@ -41,31 +41,8 @@ ORDER BY so.created_at DESC, so.id DESC
 LIMIT $%d OFFSET $%d`, where, limitIndex, offsetIndex)
 		listArgs := append(args, filter.PageSize, (filter.Page-1)*filter.PageSize)
 
-		rows, err := tx.Query(ctx, query, listArgs...)
+		orders, err := database.QueryStructs[application.MerchantOrderSummary](ctx, tx, query, listArgs...)
 		if err != nil {
-			return err
-		}
-		defer rows.Close()
-
-		orders := make([]application.MerchantOrderSummary, 0)
-		for rows.Next() {
-			var order application.MerchantOrderSummary
-			var status string
-			if err := rows.Scan(
-				&order.ID,
-				&order.OrderID,
-				&status,
-				&order.TotalAmountCents,
-				&order.ItemCount,
-				&order.PaidAt,
-				&order.CreatedAt,
-			); err != nil {
-				return err
-			}
-			order.Status = domain.SubOrderStatus(status)
-			orders = append(orders, order)
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		result = &application.MerchantOrderListResult{
@@ -110,59 +87,26 @@ FROM sub_orders so
 JOIN orders o ON o.id = so.order_id
 WHERE so.id = $1 AND so.shop_id = $2`
 
-	var order application.MerchantOrderDetail
-	var status string
-	if err := db.QueryRow(ctx, orderQuery, subOrderID, shopID).Scan(
-		&order.ID,
-		&order.OrderID,
-		&status,
-		&order.TotalAmountCents,
-		&order.PaidAt,
-		&order.CreatedAt,
-		&order.UpdatedAt,
-	); err != nil {
+	order, err := database.QueryPartialStruct[application.MerchantOrderDetail](ctx, db, orderQuery, subOrderID, shopID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrOrderNotFound
 		}
 		return nil, err
 	}
-	order.Status = domain.SubOrderStatus(status)
-	order.Items = make([]domain.OrderItem, 0)
+	const itemQuery = `SELECT ` + orderItemColumns + `
+FROM order_item_snapshots ois
+WHERE ois.sub_order_id = $1
+ORDER BY ois.id`
 
-	const itemQuery = `SELECT id, product_id, sku_id, product_name, sku_specs,
-       unit_price_cents, quantity, line_amount_cents
-FROM order_item_snapshots
-WHERE sub_order_id = $1
-ORDER BY id`
-
-	rows, err := db.Query(ctx, itemQuery, subOrderID)
+	order.Items, err = database.QueryStructs[domain.OrderItem](ctx, db, itemQuery, subOrderID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var item domain.OrderItem
-		item.SubOrderID = subOrderID
-		if err := rows.Scan(
-			&item.ID,
-			&item.ProductID,
-			&item.SKUID,
-			&item.ProductName,
-			&item.Specs,
-			&item.UnitPriceCents,
-			&item.Quantity,
-			&item.LineAmountCents,
-		); err != nil {
-			return nil, err
-		}
+	for _, item := range order.Items {
 		order.ItemCount += int64(item.Quantity)
-		order.Items = append(order.Items, item)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return &order, nil
+	return order, nil
 }
 
 func (r *OrderRepository) GetMerchantReceiver(
@@ -175,21 +119,14 @@ FROM sub_orders so
 JOIN orders o ON o.id = so.order_id
 WHERE so.id = $1 AND so.shop_id = $2`
 
-	var status string
-	var receiver application.MerchantOrderReceiver
-	if err := r.pool.QueryRow(ctx, query, subOrderID, shopID).Scan(
-		&status,
-		&receiver.ReceiverName,
-		&receiver.ReceiverPhone,
-		&receiver.ShippingAddress,
-	); err != nil {
+	receiver, err := database.QueryStruct[application.MerchantOrderReceiver](ctx, r.pool, query, subOrderID, shopID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrOrderNotFound
 		}
 		return nil, fmt.Errorf("repository.GetMerchantReceiver: %w", err)
 	}
-	receiver.Status = domain.SubOrderStatus(status)
-	return &receiver, nil
+	return receiver, nil
 }
 
 func merchantOrderFilter(shopID int, filter application.MerchantOrderListFilter) (string, []any) {

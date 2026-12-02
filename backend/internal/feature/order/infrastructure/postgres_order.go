@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"pinshaoshao/internal/feature/order/application"
 
 	"pinshaoshao/internal/database"
+	"pinshaoshao/internal/feature/order/application"
 	"pinshaoshao/internal/feature/order/domain"
 
 	"github.com/jackc/pgx/v5"
@@ -40,8 +40,8 @@ func (r *OrderRepository) List(
 		}
 
 		const query = `SELECT o.id, o.status::text, o.total_amount_cents,
-       COALESCE(SUM(ois.quantity), 0),
-       COUNT(DISTINCT so.id)::int,
+       COALESCE(SUM(ois.quantity), 0) AS item_count,
+       COUNT(DISTINCT so.id)::int AS shop_count,
        o.created_at
 FROM orders o
 LEFT JOIN sub_orders so ON so.order_id = o.id
@@ -51,36 +51,8 @@ GROUP BY o.id
 ORDER BY o.created_at DESC, o.id DESC
 LIMIT $2 OFFSET $3`
 
-		rows, err := tx.Query(
-			ctx,
-			query,
-			userID,
-			filter.PageSize,
-			(filter.Page-1)*filter.PageSize,
-		)
+		orders, err := database.QueryStructs[application.OrderSummary](ctx, tx, query, userID, filter.PageSize, (filter.Page-1)*filter.PageSize)
 		if err != nil {
-			return err
-		}
-		defer rows.Close()
-
-		orders := make([]application.OrderSummary, 0)
-		for rows.Next() {
-			var order application.OrderSummary
-			var status string
-			if err := rows.Scan(
-				&order.ID,
-				&status,
-				&order.TotalAmountCents,
-				&order.ItemCount,
-				&order.ShopCount,
-				&order.CreatedAt,
-			); err != nil {
-				return err
-			}
-			order.Status = domain.OrderStatus(status)
-			orders = append(orders, order)
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		result = &application.OrderListResult{
@@ -119,27 +91,13 @@ func loadOrder(ctx context.Context, db database.DBTX, userID int, orderID int) (
 FROM orders
 WHERE id = $1 AND user_id = $2`
 
-	var order domain.Order
-	var status string
-	if err := db.QueryRow(ctx, orderQuery, orderID, userID).Scan(
-		&order.ID,
-		&order.UserID,
-		&order.CheckoutKey,
-		&status,
-		&order.TotalAmountCents,
-		&order.ReceiverName,
-		&order.ReceiverPhone,
-		&order.ShippingAddress,
-		&order.PaidAt,
-		&order.CreatedAt,
-		&order.UpdatedAt,
-	); err != nil {
+	order, err := database.QueryPartialStruct[domain.Order](ctx, db, orderQuery, orderID, userID)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrOrderNotFound
 		}
 		return nil, err
 	}
-	order.Status = domain.OrderStatus(status)
 	order.SubOrders = make([]domain.SubOrder, 0)
 
 	const subOrderQuery = `SELECT id, shop_id, shop_name, status::text, total_amount_cents, created_at, updated_at
@@ -179,42 +137,25 @@ ORDER BY id`
 	}
 	rows.Close()
 
-	const itemQuery = `SELECT ois.id, ois.sub_order_id, ois.product_id, ois.sku_id,
-       ois.product_name, ois.sku_specs, ois.unit_price_cents, ois.quantity, ois.line_amount_cents
+	const itemQuery = `SELECT ` + orderItemColumns + `
 FROM order_item_snapshots ois
 JOIN sub_orders so ON so.id = ois.sub_order_id
 WHERE so.order_id = $1
 ORDER BY ois.sub_order_id, ois.id`
 
-	itemRows, err := db.Query(ctx, itemQuery, orderID)
+	items, err := database.QueryStructs[domain.OrderItem](ctx, db, itemQuery, orderID)
 	if err != nil {
 		return nil, err
 	}
-	defer itemRows.Close()
-
-	for itemRows.Next() {
-		var item domain.OrderItem
-		if err := itemRows.Scan(
-			&item.ID,
-			&item.SubOrderID,
-			&item.ProductID,
-			&item.SKUID,
-			&item.ProductName,
-			&item.Specs,
-			&item.UnitPriceCents,
-			&item.Quantity,
-			&item.LineAmountCents,
-		); err != nil {
-			return nil, err
-		}
+	for _, item := range items {
 		index, ok := subOrderIndex[item.SubOrderID]
 		if !ok {
 			continue
 		}
 		order.SubOrders[index].Items = append(order.SubOrders[index].Items, item)
 	}
-	if err := itemRows.Err(); err != nil {
-		return nil, err
-	}
-	return &order, nil
+	return order, nil
 }
+
+const orderItemColumns = `ois.id, ois.sub_order_id, ois.product_id, ois.sku_id, ois.product_name,
+       ois.sku_specs AS specs, ois.unit_price_cents, ois.quantity, ois.line_amount_cents`

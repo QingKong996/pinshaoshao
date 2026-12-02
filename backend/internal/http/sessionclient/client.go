@@ -15,6 +15,7 @@ import (
 )
 
 const maxLoginResponseBytes = 64 << 10
+const maxJSONResponseBytes = 64 << 10
 
 var ErrLoginFailed = errors.New("mock service login failed")
 
@@ -85,6 +86,36 @@ func (c *Client) Do(
 		return nil, err
 	}
 	return c.do(ctx, newRequest, token)
+}
+
+// DoJSON sends a request with an optional JSON body and returns a bounded response body.
+func (c *Client) DoJSON(ctx context.Context, method, path string, payload []byte) (int, []byte, error) {
+	endpoint := c.baseURL.ResolveReference(&url.URL{Path: path})
+	response, err := c.Do(ctx, func() (*http.Request, error) {
+		var body io.Reader
+		if payload != nil {
+			body = bytes.NewReader(payload)
+		}
+		request, err := http.NewRequest(method, endpoint.String(), body)
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Accept", "application/json")
+		if payload != nil {
+			request.Header.Set("Content-Type", "application/json")
+		}
+		return request, nil
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxJSONResponseBytes))
+	if err != nil {
+		return response.StatusCode, nil, fmt.Errorf("read response: %w", err)
+	}
+	return response.StatusCode, body, nil
 }
 
 func (c *Client) do(

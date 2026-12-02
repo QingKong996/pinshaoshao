@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/product/application"
 	"pinshaoshao/internal/feature/product/domain"
-
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,10 +18,10 @@ import (
 const productColumns = `id, shop_id, name, description, status, category_id, created_at, updated_at`
 
 const productSummarySelect = `SELECT p.id, p.shop_id, p.name, p.description, p.status, p.category_id,
-       p.created_at, p.updated_at, pc.name,
-       COUNT(ps.id)::BIGINT,
-       MIN(ps.price_cents)::BIGINT,
-       MAX(ps.price_cents)::BIGINT
+       p.created_at, p.updated_at, pc.name AS category_name,
+       COUNT(ps.id)::BIGINT AS sku_count,
+       MIN(ps.price_cents)::BIGINT AS min_price_cents,
+       MAX(ps.price_cents)::BIGINT AS max_price_cents
 FROM products p
 LEFT JOIN product_categories pc ON pc.id = p.category_id
 LEFT JOIN product_skus ps ON ps.product_id = p.id`
@@ -47,7 +47,7 @@ func (r *ProductRepository) CreateProduct(ctx context.Context, product *domain.P
 func (r *ProductRepository) GetProductByID(ctx context.Context, id int) (*domain.Product, error) {
 	const query = `SELECT ` + productColumns + ` FROM products WHERE id = $1`
 
-	product, err := scanProduct(r.pool.QueryRow(ctx, query, id))
+	product, err := database.QueryStruct[domain.Product](ctx, r.pool, query, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.GetProductByID: %w", domain.ErrProductNotFound)
@@ -61,7 +61,7 @@ func (r *ProductRepository) GetProductByID(ctx context.Context, id int) (*domain
 func (r *ProductRepository) GetProductSummaryByID(ctx context.Context, shopID int, productID int) (*application.ProductSummary, error) {
 	query := productSummarySelect + ` WHERE p.shop_id = $1 AND p.id = $2 GROUP BY p.id, pc.name`
 
-	summary, err := scanProductSummary(database.Conn(ctx, r.pool).QueryRow(ctx, query, shopID, productID))
+	summary, err := database.QueryStruct[application.ProductSummary](ctx, database.Conn(ctx, r.pool), query, shopID, productID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.GetProductSummaryByID: %w", domain.ErrProductNotFound)
@@ -100,17 +100,8 @@ func (r *ProductRepository) ListProductSummaries(ctx context.Context, shopID int
 		if err := tx.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, query, listArgs...)
-		if err != nil {
-			return err
-		}
-		summaries, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (application.ProductSummary, error) {
-			summary, err := scanProductSummary(row)
-			if err != nil {
-				return application.ProductSummary{}, err
-			}
-			return *summary, nil
-		})
+		var err error
+		summaries, err = database.QueryStructs[application.ProductSummary](ctx, tx, query, listArgs...)
 		return err
 	})
 	if err != nil {
@@ -237,46 +228,4 @@ func (r *ProductRepository) DeleteProduct(ctx context.Context, shopID int, produ
 		return fmt.Errorf("repository.DeleteProduct: %w", domain.ErrProductNotFound)
 	}
 	return nil
-}
-
-func scanProduct(row pgx.Row) (*domain.Product, error) {
-	var product domain.Product
-
-	err := row.Scan(
-		&product.ID,
-		&product.ShopID,
-		&product.Name,
-		&product.Description,
-		&product.Status,
-		&product.CategoryID,
-		&product.CreatedAt,
-		&product.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &product, nil
-}
-
-func scanProductSummary(row pgx.Row) (*application.ProductSummary, error) {
-	var summary application.ProductSummary
-
-	err := row.Scan(
-		&summary.ID,
-		&summary.ShopID,
-		&summary.Name,
-		&summary.Description,
-		&summary.Status,
-		&summary.CategoryID,
-		&summary.CreatedAt,
-		&summary.UpdatedAt,
-		&summary.CategoryName,
-		&summary.SKUCount,
-		&summary.MinPriceCents,
-		&summary.MaxPriceCents,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &summary, nil
 }
