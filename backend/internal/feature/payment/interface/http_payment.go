@@ -214,6 +214,7 @@ func newOrderPaymentResponse(payment *domain.Payment, checkoutURL string) OrderP
 			ProviderRefundNo: payment.Refund.ProviderRefundNo,
 			RefundedAt:       payment.Refund.RefundedAt,
 			FailedAt:         payment.Refund.FailedAt,
+			RetryStopped:     payment.Refund.RetryStoppedAt != nil,
 			CreatedAt:        payment.Refund.CreatedAt,
 			UpdatedAt:        payment.Refund.UpdatedAt,
 		}
@@ -229,6 +230,8 @@ func writePaymentError(ctx *gin.Context, operation string, err error) {
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidPaymentNo.Error()})
 	case errors.Is(err, domain.ErrInvalidRefundEventID):
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidRefundEventID.Error()})
+	case errors.Is(err, domain.ErrInvalidDeadRefundListQuery):
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidDeadRefundListQuery.Error()})
 	case errors.Is(err, domain.ErrInvalidCallback):
 		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidCallback.Error()})
 	case errors.Is(err, domain.ErrInvalidWebhookSignature),

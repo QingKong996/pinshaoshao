@@ -4,17 +4,14 @@ import {
   removeCartItem,
   updateCartItemQuantity,
 } from "../api/cart"
-import type { AddCartItemInput } from "../types"
+import type { AddCartItemInput, CartItem } from "../types"
 import { cartQueryKeys } from "./queries"
 
 export function useAddCartItem() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: AddCartItemInput) => addCartItem(input),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: cartQueryKeys.cart(),
-      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: cartQueryKeys.cart() }),
   })
 }
 
@@ -28,10 +25,13 @@ export function useUpdateCartItemQuantity() {
       itemID: number
       quantity: number
     }) => updateCartItemQuantity(itemID, quantity),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: cartQueryKeys.cart(),
-      }),
+    onSuccess: async (item) => {
+      await queryClient.cancelQueries({ queryKey: cartQueryKeys.cart() })
+      queryClient.setQueryData<CartItem[]>(cartQueryKeys.cart(), (items) =>
+        items?.map((current) => current.id === item.id ? item : current),
+      )
+      await queryClient.invalidateQueries({ queryKey: cartQueryKeys.cart() })
+    },
   })
 }
 

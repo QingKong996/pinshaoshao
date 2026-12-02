@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { ShoppingBag, Trash2 } from "lucide-react"
 import type { TFunction } from "i18next"
 import { useTranslation } from "react-i18next"
@@ -39,6 +39,8 @@ export function CartPage() {
   const [selection, setSelection] = useState<Set<number> | null>(null)
   const [removeTarget, setRemoveTarget] = useState<CartItem | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
+  const quantityUpdateInFlight = useRef(false)
+  const isMutating = updateQuantity.isPending || removeItem.isPending
 
   const items = cartQuery.data ?? EMPTY_CART
   const availableIDs = useMemo(
@@ -58,6 +60,9 @@ export function CartPage() {
   )
 
   function checkout() {
+    if (quantityUpdateInFlight.current || isMutating || cartQuery.isError) {
+      return
+    }
     const selectedItems = items.filter(
       (item) => item.availability === "available" && selectedIDs.has(item.id),
     )
@@ -78,14 +83,22 @@ export function CartPage() {
   }
 
   async function changeQuantity(item: CartItem, quantity: number) {
-    if (quantity === item.quantity || quantity < 1) {
-      return
+    if (quantityUpdateInFlight.current || removeItem.isPending) {
+      return false
     }
+    if (quantity === item.quantity || quantity < 1) {
+      return true
+    }
+    quantityUpdateInFlight.current = true
     setActionError(null)
     try {
       await updateQuantity.mutateAsync({ itemID: item.id, quantity })
+      return true
     } catch (error) {
       setActionError(error)
+      return false
+    } finally {
+      quantityUpdateInFlight.current = false
     }
   }
 
@@ -105,8 +118,8 @@ export function CartPage() {
         return next
       })
       setRemoveTarget(null)
-    } catch (error) {
-      setActionError(error)
+    } catch {
+      return
     }
   }
 
@@ -123,14 +136,16 @@ export function CartPage() {
         />
       ) : null}
 
-      {cartQuery.error && !cartQuery.data ? (
+      {cartQuery.error ? (
         <QueryError
           title={t("errors.loadTitle")}
           description={describeCartError(cartQuery.error, t)}
           retryLabel={t("errors.retry")}
           onRetry={cartQuery.refetch}
         />
-      ) : cartQuery.isPending ? (
+      ) : null}
+
+      {cartQuery.error && !cartQuery.data ? null : cartQuery.isPending ? (
         <CartSkeleton />
       ) : items.length === 0 ? (
         <Card className="items-center gap-3 px-6 py-14 text-center">
@@ -156,14 +171,17 @@ export function CartPage() {
                   key={item.id}
                   item={item}
                   selected={selectedIDs.has(item.id)}
-                  isPending={
-                    updateQuantity.isPending || removeItem.isPending
-                  }
+                  isPending={isMutating}
                   onToggle={() => toggleItem(item)}
                   onQuantityChange={(quantity) =>
-                    void changeQuantity(item, quantity)
+                    changeQuantity(item, quantity)
                   }
-                  onRemove={() => setRemoveTarget(item)}
+                  onRemove={() => {
+                    if (!quantityUpdateInFlight.current) {
+                      removeItem.reset()
+                      setRemoveTarget(item)
+                    }
+                  }}
                 />
               ))}
             </ul>
@@ -199,7 +217,7 @@ export function CartPage() {
             </p>
             <Button
               className="w-full"
-              disabled={summary.count === 0}
+              disabled={summary.count === 0 || isMutating || cartQuery.isError}
               onClick={checkout}
             >
               {t("summary.checkout")}
@@ -218,7 +236,11 @@ export function CartPage() {
         confirmLabel={t("removeDialog.confirm")}
         confirmVariant="destructive"
         isPending={removeItem.isPending}
-        onClose={() => setRemoveTarget(null)}
+        errorMessage={removeItem.error ? describeCartError(removeItem.error, t) : null}
+        onClose={() => {
+          removeItem.reset()
+          setRemoveTarget(null)
+        }}
         onConfirm={() => void confirmRemove()}
       />
     </div>
@@ -251,7 +273,7 @@ function CartItemRow({
   selected: boolean
   isPending: boolean
   onToggle: () => void
-  onQuantityChange: (quantity: number) => void
+  onQuantityChange: (quantity: number) => Promise<boolean>
   onRemove: () => void
 }) {
   const { t } = useTranslation("cart")
@@ -325,19 +347,24 @@ function QuantityControl({
 }: {
   quantity: number
   disabled: boolean
-  onChange: (quantity: number) => void
+  onChange: (quantity: number) => Promise<boolean>
 }) {
   const { t } = useTranslation("cart")
   const [value, setValue] = useState(String(quantity))
+  const cancelOnBlur = useRef(false)
 
-  function commit() {
+  async function commit() {
+    if (cancelOnBlur.current) {
+      cancelOnBlur.current = false
+      return
+    }
     const next = Number(value)
-    if (!Number.isInteger(next) || next < 1) {
+    if (!Number.isInteger(next) || next < 1 || next > 2_147_483_647) {
       setValue(String(quantity))
       return
     }
-    if (next !== quantity) {
-      onChange(next)
+    if (next !== quantity && !(await onChange(next))) {
+      setValue(String(quantity))
     }
   }
 
@@ -348,7 +375,7 @@ function QuantityControl({
         size="icon-sm"
         aria-label={t("item.decrease")}
         disabled={disabled || quantity <= 1}
-        onClick={() => onChange(quantity - 1)}
+        onClick={() => void onChange(quantity - 1)}
       >
         −
       </Button>
@@ -359,12 +386,13 @@ function QuantityControl({
         disabled={disabled}
         className="h-8 w-12 px-1 text-center tabular-nums"
         onChange={(event) => setValue(event.target.value)}
-        onBlur={commit}
+        onBlur={() => void commit()}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.currentTarget.blur()
           }
           if (event.key === "Escape") {
+            cancelOnBlur.current = true
             setValue(String(quantity))
             event.currentTarget.blur()
           }
@@ -374,8 +402,8 @@ function QuantityControl({
         variant="outline"
         size="icon-sm"
         aria-label={t("item.increase")}
-        disabled={disabled}
-        onClick={() => onChange(quantity + 1)}
+        disabled={disabled || quantity >= 2_147_483_647}
+        onClick={() => void onChange(quantity + 1)}
       >
         +
       </Button>

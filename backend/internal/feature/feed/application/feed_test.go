@@ -25,6 +25,7 @@ func (r *stubFeedRepository) List(
 	userID int,
 	page int,
 	pageSize int,
+	_ int,
 ) (*application.FeedResult, error) {
 	r.calls++
 	r.userID = userID
@@ -69,6 +70,7 @@ func TestFeedServiceListNormalizesPagination(t *testing.T) {
 				7,
 				tt.page,
 				tt.pageSize,
+				0,
 			)
 			if err != nil {
 				t.Fatalf("list feed: %v", err)
@@ -115,6 +117,7 @@ func TestFeedServiceListRejectsInvalidQuery(t *testing.T) {
 				tt.userID,
 				tt.page,
 				tt.pageSize,
+				0,
 			)
 			if !errors.Is(err, application.ErrInvalidFeedQuery) {
 				t.Fatalf("error = %v, want %v", err, application.ErrInvalidFeedQuery)
@@ -135,6 +138,7 @@ func TestFeedServiceListPreservesRepositoryErrors(t *testing.T) {
 		7,
 		1,
 		20,
+		0,
 	)
 	if !errors.Is(err, repositoryErr) {
 		t.Fatalf("error = %v, want %v", err, repositoryErr)

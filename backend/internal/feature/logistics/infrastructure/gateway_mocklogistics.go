@@ -74,6 +74,15 @@ type shipmentResponse struct {
 	CurrentLocation string     `json:"current_location"`
 	DispatchedAt    *time.Time `json:"dispatched_at"`
 	DeliveredAt     *time.Time `json:"delivered_at"`
+	Events          []struct {
+		EventID     string        `json:"event_id"`
+		Sequence    int           `json:"sequence"`
+		Status      domain.Status `json:"status"`
+		EventType   string        `json:"event_type"`
+		Description string        `json:"description"`
+		Location    string        `json:"location"`
+		OccurredAt  time.Time     `json:"occurred_at"`
+	} `json:"events"`
 }
 
 func (c *mockLogisticsClient) Dispatch(
@@ -94,7 +103,7 @@ func (c *mockLogisticsClient) Dispatch(
 		return nil, fmt.Errorf("encode mock logistics request: %w", err)
 	}
 
-	created, err := c.post(ctx, c.baseURL.ResolveReference(&url.URL{Path: createShipmentPath}), payload.Bytes())
+	created, err := c.request(ctx, http.MethodPost, createShipmentPath, payload.Bytes())
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +112,7 @@ func (c *mockLogisticsClient) Dispatch(
 	}
 
 	outboundPath := createShipmentPath + "/" + url.PathEscape(created.ShipmentNo) + "/outbound"
-	outbound, err := c.post(ctx, c.baseURL.ResolveReference(&url.URL{Path: outboundPath}), nil)
+	outbound, err := c.request(ctx, http.MethodPost, outboundPath, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -114,31 +123,61 @@ func (c *mockLogisticsClient) Dispatch(
 		return nil, domain.ErrProviderInvalid
 	}
 
-	return &application.ProviderShipmentResult{
-		ShipmentNo:      outbound.ShipmentNo,
-		MerchantNo:      outbound.MerchantOrderNo,
-		TrackingNo:      outbound.TrackingNo,
-		Carrier:         outbound.Carrier,
-		Status:          domain.Status(outbound.Status),
-		OriginCity:      outbound.OriginCity,
-		DestinationCity: outbound.DestinationCity,
-		CurrentLocation: outbound.CurrentLocation,
-		DispatchedAt:    outbound.DispatchedAt,
-		DeliveredAt:     outbound.DeliveredAt,
-	}, nil
+	return outbound.result(), nil
 }
 
-func (c *mockLogisticsClient) post(
+func (client *mockLogisticsClient) GetShipment(ctx context.Context, shipmentNo string) (*application.ProviderShipmentResult, error) {
+	response, err := client.request(ctx, http.MethodGet, createShipmentPath+"/"+url.PathEscape(shipmentNo), nil)
+	if err != nil {
+		return nil, err
+	}
+	return response.result(), nil
+}
+
+func (response *shipmentResponse) result() *application.ProviderShipmentResult {
+	result := &application.ProviderShipmentResult{
+		ShipmentNo:      response.ShipmentNo,
+		MerchantNo:      response.MerchantOrderNo,
+		TrackingNo:      response.TrackingNo,
+		Carrier:         response.Carrier,
+		Status:          domain.Status(response.Status),
+		OriginCity:      response.OriginCity,
+		DestinationCity: response.DestinationCity,
+		CurrentLocation: response.CurrentLocation,
+		DispatchedAt:    response.DispatchedAt,
+		DeliveredAt:     response.DeliveredAt,
+		Events:          make([]domain.Event, 0, len(response.Events)),
+	}
+	for _, event := range response.Events {
+		if event.Sequence == 1 && event.Status == "pending_outbound" && event.EventType == "shipment.created" {
+			continue
+		}
+		result.Events = append(result.Events, domain.Event{
+			EventID:     event.EventID,
+			Sequence:    event.Sequence,
+			Status:      event.Status,
+			EventType:   event.EventType,
+			Description: event.Description,
+			Location:    event.Location,
+			OccurredAt:  event.OccurredAt,
+		})
+	}
+	return result
+}
+
+func (c *mockLogisticsClient) request(
 	ctx context.Context,
-	endpoint *url.URL,
+	method string,
+	path string,
 	payload []byte,
 ) (*shipmentResponse, error) {
+	endpoint := c.baseURL.ResolveReference(&url.URL{Path: path})
 	response, err := c.session.Do(ctx, func() (*http.Request, error) {
 		var body io.Reader
 		if payload != nil {
 			body = bytes.NewReader(payload)
 		}
-		request, err := http.NewRequest(http.MethodPost, endpoint.String(), body)
+		request, err := http.NewRequest(method, endpoint.String(), body)
 		if err != nil {
 			return nil, fmt.Errorf("create mock logistics request: %w", err)
 		}
@@ -158,19 +197,21 @@ func (c *mockLogisticsClient) post(
 		return nil, fmt.Errorf("%w: read response: %v", domain.ErrProviderUnavailable, err)
 	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusCreated {
-		if response.StatusCode >= http.StatusInternalServerError {
+		if response.StatusCode >= http.StatusInternalServerError ||
+			response.StatusCode == http.StatusTooManyRequests ||
+			response.StatusCode == http.StatusRequestTimeout ||
+			response.StatusCode == http.StatusUnauthorized ||
+			response.StatusCode == http.StatusForbidden {
 			return nil, fmt.Errorf(
-				"%w: status %d: %s",
+				"%w: status %d",
 				domain.ErrProviderUnavailable,
 				response.StatusCode,
-				strings.TrimSpace(string(responseBody)),
 			)
 		}
 		return nil, fmt.Errorf(
-			"%w: status %d: %s",
+			"%w: status %d",
 			domain.ErrProviderInvalid,
 			response.StatusCode,
-			strings.TrimSpace(string(responseBody)),
 		)
 	}
 

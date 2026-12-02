@@ -204,12 +204,13 @@ WHERE attempt_count >= max_attempts
 UPDATE %s AS notification
 SET status = 'delivering',
     attempt_count = attempt_count + 1,
+    claim_version = claim_version + 1,
     locked_until = $1 + make_interval(secs => $2),
     last_attempt_at = $1,
     updated_at = $1
 FROM due
 WHERE notification.id = due.id
-RETURNING %s`,
+RETURNING %s, notification.claim_version`,
 			r.schema.Table,
 			r.schema.Table,
 			r.qualifiedColumns,
@@ -222,7 +223,8 @@ RETURNING %s`,
 		defer rows.Close()
 
 		for rows.Next() {
-			record, err := scanRecord(rows)
+			var claimVersion int64
+			record, err := scanRecord(rows, &claimVersion)
 			if err != nil {
 				return err
 			}
@@ -234,6 +236,7 @@ RETURNING %s`,
 				Payload:      record.Payload,
 				AttemptCount: record.AttemptCount,
 				MaxAttempts:  record.MaxAttempts,
+				ClaimVersion: claimVersion,
 			})
 		}
 		return rows.Err()
@@ -244,7 +247,7 @@ RETURNING %s`,
 	return notifications, nil
 }
 
-func (r *Repository) MarkSucceeded(ctx context.Context, id int64, now time.Time) error {
+func (r *Repository) MarkSucceeded(ctx context.Context, id int64, claimVersion int64, now time.Time) error {
 	query := fmt.Sprintf(
 		`UPDATE %s
 SET status = 'succeeded',
@@ -252,10 +255,10 @@ SET status = 'succeeded',
     locked_until = NULL,
     last_error = NULL,
     updated_at = $2
-WHERE id = $1 AND status = 'delivering'`,
+WHERE id = $1 AND status = 'delivering' AND claim_version = $3`,
 		r.schema.Table,
 	)
-	if _, err := r.pool.Exec(ctx, query, id, now); err != nil {
+	if _, err := r.pool.Exec(ctx, query, id, now, claimVersion); err != nil {
 		return fmt.Errorf("mark %s notification succeeded: %w", r.schema.Table, err)
 	}
 	return nil
@@ -264,6 +267,7 @@ WHERE id = $1 AND status = 'delivering'`,
 func (r *Repository) MarkFailed(
 	ctx context.Context,
 	id int64,
+	claimVersion int64,
 	now time.Time,
 	nextAttemptAt time.Time,
 	lastError string,
@@ -278,7 +282,7 @@ SET status = CASE
     locked_until = NULL,
     last_error = $4,
     updated_at = $2
-WHERE id = $1 AND status = 'delivering'
+WHERE id = $1 AND status = 'delivering' AND claim_version = $5
 RETURNING status::text`,
 		r.schema.Table,
 		r.schema.StatusEnum,
@@ -286,9 +290,9 @@ RETURNING status::text`,
 	)
 
 	var status string
-	if err := r.pool.QueryRow(ctx, query, id, now, nextAttemptAt, lastError).Scan(&status); err != nil {
+	if err := r.pool.QueryRow(ctx, query, id, now, nextAttemptAt, lastError, claimVersion).Scan(&status); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", r.schema.ErrNotFound
+			return "", nil
 		}
 		return "", fmt.Errorf("mark %s notification failed: %w", r.schema.Table, err)
 	}
@@ -411,10 +415,10 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanRecord(row rowScanner) (*Record, error) {
+func scanRecord(row rowScanner, additionalColumns ...any) (*Record, error) {
 	var record Record
 	var status string
-	if err := row.Scan(
+	columns := []any{
 		&record.ID,
 		&record.EventID,
 		&record.ParentID,
@@ -431,7 +435,8 @@ func scanRecord(row rowScanner) (*Record, error) {
 		&record.LastError,
 		&record.CreatedAt,
 		&record.UpdatedAt,
-	); err != nil {
+	}
+	if err := row.Scan(append(columns, additionalColumns...)...); err != nil {
 		return nil, err
 	}
 	record.Status = Status(status)

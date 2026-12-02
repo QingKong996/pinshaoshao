@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
+
 	"pinshaoshao/internal/feature/shop/domain"
 	"pinshaoshao/internal/transaction"
 
@@ -89,6 +92,10 @@ func (s *ShopService) Login(ctx context.Context, input LoginInput) (string, erro
 }
 
 func (s *ShopService) Register(ctx context.Context, input RegisterShopInput) (string, error) {
+	input.Name = strings.TrimSpace(input.Name)
+	if length := utf8.RuneCountInString(input.Name); length < 2 || length > 50 {
+		return "", domain.ErrInvalidShopName
+	}
 	passwordHash, err := security.HashPassword(input.Password)
 	if err != nil {
 		return "", fmt.Errorf("service.ShopRegister: hash password: %w", err)
@@ -162,6 +169,10 @@ func (s *ShopService) GetProfile(ctx context.Context, shopID int) (*domain.Shop,
 
 // UpdateProfile updates the editable profile fields of the shop.
 func (s *ShopService) UpdateProfile(ctx context.Context, shopID int, input UpdateShopProfileInput) (*domain.Shop, error) {
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > 50 {
+		return nil, domain.ErrInvalidShopName
+	}
 	shop, err := s.shopRepository.UpdateShopProfile(ctx, &domain.Shop{
 		ID:          shopID,
 		Name:        input.Name,

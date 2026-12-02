@@ -37,7 +37,7 @@ func (r *stubRepository) ClaimDue(context.Context, time.Time, time.Duration, int
 	return r.due, nil
 }
 
-func (r *stubRepository) MarkSucceeded(_ context.Context, id int64, _ time.Time) error {
+func (r *stubRepository) MarkSucceeded(_ context.Context, id int64, _ int64, _ time.Time) error {
 	r.succeededID = id
 	return nil
 }
@@ -45,6 +45,7 @@ func (r *stubRepository) MarkSucceeded(_ context.Context, id int64, _ time.Time)
 func (r *stubRepository) MarkFailed(
 	_ context.Context,
 	id int64,
+	_ int64,
 	_ time.Time,
 	nextAttemptAt time.Time,
 	lastError string,

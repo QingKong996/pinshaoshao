@@ -375,11 +375,14 @@
     },
     "errors": {
       "specKeyRequired": "Enter a spec name.",
+      "specKeyTooLong": "Use at most 20 characters for a spec name.",
       "specValueRequired": "Enter a spec value.",
+      "specValueTooLong": "Use at most 50 characters for a spec value.",
       "specDuplicate": "Spec names must be unique.",
       "specLimit": "A SKU can have at most {{max}} specs.",
       "priceRequired": "Enter a price.",
-      "priceInvalid": "Enter a valid price with up to two decimals."
+      "priceInvalid": "Enter a valid price with up to two decimals.",
+      "priceTooLarge": "Enter a price no greater than 90,071,992,547,409.91 CNY."
     }
   }
 }

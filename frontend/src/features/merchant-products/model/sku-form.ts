@@ -3,15 +3,21 @@ import { z } from "zod"
 import type { ProductSKU, ProductSKUInput } from "../types"
 
 export const MAX_SPECS = 5
+const MAX_SPEC_KEY_LENGTH = 20
+const MAX_SPEC_VALUE_LENGTH = 50
 const PRICE_PATTERN = /^\d+(\.\d{1,2})?$/
 
 const VALIDATION_MESSAGES = {
   specKeyRequired: "skuForm.errors.specKeyRequired",
   specValueRequired: "skuForm.errors.specValueRequired",
   specDuplicate: "skuForm.errors.specDuplicate",
+  specKeyTooLong: "skuForm.errors.specKeyTooLong",
+  specValueTooLong: "skuForm.errors.specValueTooLong",
+  specsTaken: "errors.productSKUAlreadyExists",
   specLimit: "skuForm.errors.specLimit",
   priceRequired: "skuForm.errors.priceRequired",
   priceInvalid: "skuForm.errors.priceInvalid",
+  priceTooLarge: "skuForm.errors.priceTooLarge",
 } as const
 
 const skuFormSchema = z.object({
@@ -22,7 +28,7 @@ const skuFormSchema = z.object({
 
 export type FormValues = z.infer<typeof skuFormSchema>
 
-export function buildFormSchema(specsEditable: boolean) {
+export function buildFormSchema(specsEditable: boolean, skus: readonly ProductSKU[] = [], currentSKUID?: number) {
   return skuFormSchema.superRefine((values, context) => {
     const seenKeys = new Set<string>()
     values.specs.forEach((spec, index) => {
@@ -40,15 +46,28 @@ export function buildFormSchema(specsEditable: boolean) {
             message: VALIDATION_MESSAGES.specDuplicate,
             path: ["specs", index, "key"],
           })
+        } else if ([...key].length > MAX_SPEC_KEY_LENGTH) {
+          context.addIssue({
+            code: "custom",
+            message: VALIDATION_MESSAGES.specKeyTooLong,
+            path: ["specs", index, "key"],
+          })
         }
         if (key) {
           seenKeys.add(key)
         }
       }
-      if (!spec.value.trim()) {
+      const value = spec.value.trim()
+      if (!value) {
         context.addIssue({
           code: "custom",
           message: VALIDATION_MESSAGES.specValueRequired,
+          path: ["specs", index, "value"],
+        })
+      } else if ([...value].length > MAX_SPEC_VALUE_LENGTH) {
+        context.addIssue({
+          code: "custom",
+          message: VALIDATION_MESSAGES.specValueTooLong,
           path: ["specs", index, "value"],
         })
       }
@@ -59,6 +78,14 @@ export function buildFormSchema(specsEditable: boolean) {
         message: VALIDATION_MESSAGES.specLimit,
         path: ["specs", MAX_SPECS],
       })
+    }
+    if (skus.some((sku) => sku.id !== currentSKUID &&
+      Object.keys(sku.specs).length === values.specs.length &&
+      values.specs.every(({ key, value }) =>
+        Object.hasOwn(sku.specs, key.trim()) && sku.specs[key.trim()] === value.trim(),
+      )
+    )) {
+      context.addIssue({ code: "custom", message: VALIDATION_MESSAGES.specsTaken, path: ["specs", "root"] })
     }
     const price = values.price.trim()
     if (!price) {
@@ -73,6 +100,8 @@ export function buildFormSchema(specsEditable: boolean) {
         message: VALIDATION_MESSAGES.priceInvalid,
         path: ["price"],
       })
+    } else if (!Number.isSafeInteger(priceInCents(price))) {
+      context.addIssue({ code: "custom", message: VALIDATION_MESSAGES.priceTooLarge, path: ["price"] })
     }
   })
 }
@@ -120,7 +149,18 @@ export function skuToInput(values: FormValues): ProductSKUInput {
     specs: Object.fromEntries(
       values.specs.map((spec) => [spec.key.trim(), spec.value.trim()]),
     ),
-    price_cents: Math.round(Number(values.price.trim()) * 100),
+    price_cents: priceInCents(values.price.trim()),
     is_enabled: values.is_enabled,
   }
+}
+
+function priceInCents(price: string) {
+  const [units, fraction = ""] = price.split(".")
+  return Number(`${units}${fraction.padEnd(2, "0")}`)
+}
+
+export function skuPriceInputValue(priceCents: number) {
+  const digits = String(priceCents).padStart(3, "0")
+  const fraction = digits.slice(-2).replace(/0+$/, "")
+  return fraction ? `${digits.slice(0, -2)}.${fraction}` : digits.slice(0, -2)
 }

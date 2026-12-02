@@ -50,14 +50,16 @@ func (s *Service) Cancel(ctx context.Context, userID int, orderID int) error {
 				err,
 			)
 		}
-		if outcome == cancelport.ProviderCloseAlreadyPaid {
-			return fmt.Errorf("service.CancelOrder: %w", cancelport.ErrOrderCannotCancel)
-		}
-
 		err = s.txManager.WithinTx(ctx, func(ctx context.Context) error {
 			plan, err := s.orderStore.LockCancellation(ctx, userID, orderID)
 			if err != nil {
 				return err
+			}
+			if outcome == cancelport.ProviderCloseAlreadyPaid {
+				if plan.NeedsTransition {
+					return cancelport.ErrOrderCannotCancel
+				}
+				return nil
 			}
 			_, err = s.executeCancellation(ctx, plan, outcome)
 			return err

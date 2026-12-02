@@ -11,7 +11,7 @@ var ErrInvalid = errors.New("invalid delivery information")
 const (
 	maxReceiverNameLen  = 50
 	maxReceiverPhoneLen = 32
-	maxAddressLen       = 1000
+	MaxAddressLength    = 1000
 )
 
 type Info struct {
@@ -31,7 +31,7 @@ func New(receiverName, receiverPhone, shippingAddress string) (Info, error) {
 	if receiverPhone == "" || utf8.RuneCountInString(receiverPhone) > maxReceiverPhoneLen {
 		return Info{}, ErrInvalid
 	}
-	if shippingAddress == "" || utf8.RuneCountInString(shippingAddress) > maxAddressLen {
+	if shippingAddress == "" || utf8.RuneCountInString(shippingAddress) > MaxAddressLength {
 		return Info{}, ErrInvalid
 	}
 	return Info{

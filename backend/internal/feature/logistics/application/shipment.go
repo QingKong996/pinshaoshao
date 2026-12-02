@@ -32,6 +32,9 @@ type ShipmentRepository interface {
 	SaveDispatch(ctx context.Context, dispatch Dispatch) (Dispatch, error)
 	ClaimDueDispatch(ctx context.Context) (*Dispatch, error)
 	DeleteDispatch(ctx context.Context, subOrderID int) error
+	RecordDispatchFailure(ctx context.Context, dispatch Dispatch, cause string, stop bool) (bool, error)
+	ClaimShipmentForReconciliation(ctx context.Context) (*ShipmentReconciliationTarget, error)
+	FinishShipmentReconciliation(ctx context.Context, shipmentNo string) error
 	Create(ctx context.Context, shipment *domain.Shipment) (*domain.Shipment, bool, error)
 	GetForMerchant(ctx context.Context, shopID int, shipmentNo string) (*domain.Shipment, error)
 	ListForMerchant(ctx context.Context, shopID int, filter ListFilter) (*ListResult, error)
@@ -49,6 +52,7 @@ type ShipmentRepository interface {
 
 type ShippingGateway interface {
 	Dispatch(ctx context.Context, input ProviderShipmentRequest) (*ProviderShipmentResult, error)
+	GetShipment(ctx context.Context, shipmentNo string) (*ProviderShipmentResult, error)
 }
 
 type Config struct {
@@ -139,6 +143,7 @@ func (s *ShipmentService) Ship(
 	}
 	shipment, created, err := s.dispatch(ctx, dispatch)
 	if err != nil {
+		s.recordDispatchFailure(ctx, dispatch, err)
 		return nil, false, fmt.Errorf("service.Ship: %w", err)
 	}
 	return shipment, created, nil
@@ -181,6 +186,7 @@ func (s *ShipmentService) dispatch(ctx context.Context, dispatch Dispatch) (*dom
 		DestinationCity:    result.DestinationCity,
 		CurrentLocation:    result.CurrentLocation,
 		ShippedAt:          shippedAt,
+		Events:             result.Events,
 	}
 	if result.DeliveredAt != nil {
 		deliveredAt := result.DeliveredAt.UTC()
@@ -379,13 +385,12 @@ func (s *ShipmentService) HandleCallback(
 			return err
 		}
 
-		previouslyDelivered := shipment.Status.IsDelivered()
 		shipment.ApplyCallback(callback, time.Now())
 		result, err = s.repository.ApplyEvent(ctx, shipment, callback)
 		if err != nil {
 			return err
 		}
-		if callback.Status.IsDelivered() || previouslyDelivered {
+		if callback.Status.IsDelivered() {
 			if err := s.orders.CompleteSubOrder(
 				ctx,
 				shipment.SubOrderID,
@@ -454,6 +459,26 @@ func validateProviderResult(
 	result.ShipmentNo = providerNo.String()
 	result.TrackingNo = strings.TrimSpace(result.TrackingNo)
 	result.Carrier = strings.TrimSpace(result.Carrier)
+	var previousSequence int
+	for index := range result.Events {
+		event := &result.Events[index]
+		eventID, err := uuid.Parse(event.EventID)
+		if err != nil || eventID == uuid.Nil ||
+			event.Sequence <= previousSequence ||
+			!event.Status.Valid() || event.Status.Rank() > result.Status.Rank() ||
+			domain.EventTypeForStatus(event.Status) != event.EventType || event.OccurredAt.IsZero() ||
+			strings.TrimSpace(event.Description) == "" || strings.TrimSpace(event.Location) == "" {
+			return domain.ErrProviderInvalid
+		}
+		event.EventID = eventID.String()
+		previousSequence = event.Sequence
+	}
+	if len(result.Events) > 0 {
+		latest := result.Events[len(result.Events)-1]
+		if latest.Status != result.Status || (result.DeliveredAt != nil && !latest.OccurredAt.Equal(*result.DeliveredAt)) {
+			return domain.ErrProviderInvalid
+		}
+	}
 	return nil
 }
 

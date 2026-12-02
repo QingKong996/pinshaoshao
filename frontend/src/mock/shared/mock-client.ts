@@ -7,7 +7,12 @@ export type MockSession = {
 
 export const MOCK_SESSION_REJECTED_EVENT = "mock-session-rejected"
 
+const unpersistedSessions = new Map<string, MockSession | null>()
+
 export function readMockSession(storageKey: string): MockSession | null {
+  if (unpersistedSessions.has(storageKey)) {
+    return unpersistedSessions.get(storageKey) ?? null
+  }
   try {
     const raw = sessionStorage.getItem(storageKey)
     if (!raw) {
@@ -35,11 +40,12 @@ export function writeMockSession(
   try {
     if (session) {
       sessionStorage.setItem(storageKey, JSON.stringify(session))
-      return
+    } else {
+      sessionStorage.removeItem(storageKey)
     }
-    sessionStorage.removeItem(storageKey)
+    unpersistedSessions.delete(storageKey)
   } catch {
-    return
+    unpersistedSessions.set(storageKey, session)
   }
 }
 
@@ -47,7 +53,10 @@ export function createMockApiClient(baseURL: string, storageKey: string) {
   return createApiClient({
     baseURL,
     getToken: () => readMockSession(storageKey)?.token,
-    onUnauthorized: () => {
+    onUnauthorized: (token) => {
+      if (!token || readMockSession(storageKey)?.token !== token) {
+        return
+      }
       writeMockSession(storageKey, null)
       window.dispatchEvent(
         new CustomEvent(MOCK_SESSION_REJECTED_EVENT, {

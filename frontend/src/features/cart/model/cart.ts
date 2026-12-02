@@ -26,9 +26,9 @@ export function summarizeSelection(
         return summary
       }
       summary.count += 1
-      summary.subtotalCents += item.line_total_cents
+      summary.subtotalCents += BigInt(item.line_total_cents)
       return summary
     },
-    { count: 0, subtotalCents: 0 },
+    { count: 0, subtotalCents: 0n },
   )
 }

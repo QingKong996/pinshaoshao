@@ -52,7 +52,7 @@ func (r *ProductCategoryRepository) ListProductCategoriesByShopID(ctx context.Co
 func (r *ProductCategoryRepository) GetProductCategoryByID(ctx context.Context, shopID int, categoryID int) (*domain.ProductCategory, error) {
 	query := productCategorySelect + ` WHERE pc.shop_id = $1 AND pc.id = $2 GROUP BY pc.id`
 
-	category, err := scanProductCategoryWithCount(r.pool.QueryRow(ctx, query, shopID, categoryID))
+	category, err := scanProductCategoryWithCount(database.Conn(ctx, r.pool).QueryRow(ctx, query, shopID, categoryID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.GetProductCategoryByID: %w", domain.ErrCategoryNotFound)

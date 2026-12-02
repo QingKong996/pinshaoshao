@@ -62,11 +62,15 @@ func (r *fakeShipmentRepository) Transition(
 	_ context.Context,
 	_ string,
 	action model.Action,
+	expectedStatus model.Status,
 	now time.Time,
 	detailsFor func(model.Shipment, model.Status) model.EventDetails,
 ) (*model.Shipment, error) {
 	if r.shipment == nil {
 		return nil, model.ErrShipmentNotFound
+	}
+	if expectedStatus != "" && r.shipment.Status != expectedStatus {
+		return nil, model.ErrInvalidShipmentTransition
 	}
 	if action == model.ActionOutbound && r.shipment.IsDispatched() {
 		return r.shipment, nil

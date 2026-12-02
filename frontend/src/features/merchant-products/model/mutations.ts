@@ -13,6 +13,7 @@ import {
   createProduct,
   deleteProduct,
   updateProduct,
+  updateProductStatus,
 } from "../api/products"
 import {
   createProductSKU,
@@ -24,7 +25,9 @@ import type {
   ProductCategoryInput,
   ProductInput,
   ProductSKUInput,
+  ProductStatus,
 } from "../types"
+import { isInventoryVersionConflict } from "./errors"
 import { productQueryKeys } from "./queries"
 
 type UpdateProductVariables = {
@@ -108,6 +111,15 @@ export function useUpdateProduct(onCatalogChanged: CatalogChanged) {
   })
 }
 
+export function useUpdateProductStatus(onCatalogChanged: CatalogChanged) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ productID, status }: { productID: number; status: ProductStatus }) =>
+      updateProductStatus(productID, status),
+    onSuccess: () => invalidateProductData(queryClient, onCatalogChanged),
+  })
+}
+
 export function useDeleteProduct(onCatalogChanged: CatalogChanged) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -177,6 +189,11 @@ export function useUpdateInventoryStock(onCatalogChanged: CatalogChanged) {
       version,
     }: UpdateInventoryStockVariables) =>
       updateInventoryTotalStock(skuID, totalStock, version),
+    onError: (error) => {
+      if (isInventoryVersionConflict(error)) {
+        return queryClient.invalidateQueries({ queryKey: productQueryKeys.inventory() })
+      }
+    },
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({

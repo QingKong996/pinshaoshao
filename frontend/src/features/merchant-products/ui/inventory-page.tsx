@@ -35,11 +35,12 @@ export default function MerchantConsoleInventoryPage({
   const [stockFilter, setStockFilter] = useState<StockFilter>(ALL)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
-  const [stockTarget, setStockTarget] = useState<InventoryItem | null>(null)
+  const [stockTargetID, setStockTargetID] = useState<number | null>(null)
 
   const deferredSearch = useDeferredValue(search)
   const inventoryQuery = useInventory()
   const items = inventoryQuery.data ?? EMPTY_INVENTORY
+  const stockTarget = items.find((item) => item.sku_id === stockTargetID) ?? null
   const filteredItems = useMemo(
     () =>
       filterInventory(items, {
@@ -131,7 +132,7 @@ export default function MerchantConsoleInventoryPage({
             isPending={inventoryQuery.isPending}
             isEmpty={!hasFilters && items.length === 0}
             productHref={productHref}
-            onAdjustStock={setStockTarget}
+            onAdjustStock={(item) => setStockTargetID(item.sku_id)}
           />
 
           <TablePagination
@@ -148,7 +149,7 @@ export default function MerchantConsoleInventoryPage({
       <StockFormDialog
         onCatalogChanged={onCatalogChanged}
         item={stockTarget}
-        onClose={() => setStockTarget(null)}
+        onClose={() => setStockTargetID(null)}
       />
     </div>
   )

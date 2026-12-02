@@ -24,6 +24,7 @@ import {
   fixedSpecKeys,
   initialSpecs,
   skuToInput,
+  skuPriceInputValue,
   type FormValues,
 } from "../model/sku-form"
 import { FormDialog } from "./form-dialog"
@@ -58,8 +59,8 @@ export function SKUFormDialog({
   const specsEditable = sku ? skus.length <= 1 : skus.length === 0
   const specKeys = useMemo(() => fixedSpecKeys(sku, skus), [sku, skus])
   const resolver = useMemo(
-    () => zodResolver(buildFormSchema(specsEditable)),
-    [specsEditable],
+    () => zodResolver(buildFormSchema(specsEditable, skus, sku?.id)),
+    [specsEditable, skus, sku?.id],
   )
 
   const {
@@ -71,7 +72,7 @@ export function SKUFormDialog({
     resolver,
     defaultValues: {
       specs: initialSpecs(sku, specsEditable, specKeys),
-      price: sku ? String(sku.price_cents / 100) : "",
+      price: sku ? skuPriceInputValue(sku.price_cents) : "",
       is_enabled: sku?.is_enabled ?? true,
     },
   })
@@ -129,6 +130,9 @@ export function SKUFormDialog({
           onAdd={() => append({ key: "", value: "" })}
           onRemove={remove}
         />
+        {errors.specs?.root?.message ? (
+          <FieldError>{translateValidationMessage(errors.specs.root.message, t)}</FieldError>
+        ) : null}
 
         <Field data-invalid={errors.price ? true : undefined}>
           <FieldLabel htmlFor="sku-form-price">

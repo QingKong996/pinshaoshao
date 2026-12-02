@@ -11,6 +11,7 @@ var (
 	ErrShopRegistrationConflict = errors.New(`username or email already exists`)
 	ErrUnauthorized             = errors.New(`authentication required`)
 	ErrInvalidCredentials       = errors.New(`invalid credentials`)
+	ErrInvalidShopName          = errors.New(`invalid shop name`)
 	ErrInvalidJsonFormat        = errors.New("invalid json format")
 	ErrInternalServer           = errors.New("internal server error")
 )

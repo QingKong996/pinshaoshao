@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"pinshaoshao/internal/feature/payment/application"
 	"pinshaoshao/internal/feature/payment/domain"
 	"pinshaoshao/internal/http/httpx"
 
@@ -21,6 +23,7 @@ type OperationsService interface {
 	RetryReconciliation(ctx context.Context, paymentNo string) error
 	RetryRefund(ctx context.Context, paymentNo string) error
 	RetryDuplicateRefund(ctx context.Context, paymentNo string, eventID int64) error
+	ListDeadDuplicateRefunds(ctx context.Context, page int, pageSize int) ([]application.DeadDuplicateRefund, int64, error)
 }
 
 type OperationsController struct {
@@ -93,6 +96,39 @@ func (c *OperationsController) RetryDuplicateRefund(ctx *gin.Context) {
 	}
 	slog.InfoContext(ctx.Request.Context(), "duplicate payment refund retry scheduled", "payment_no", paymentNo, "event_id", eventID)
 	ctx.Status(http.StatusAccepted)
+}
+
+type deadDuplicateRefundListQuery struct {
+	Page     int `form:"page,default=1"`
+	PageSize int `form:"page_size,default=10"`
+}
+
+type deadDuplicateRefundResponse struct {
+	EventID               int64     `json:"event_id"`
+	PaymentNo             string    `json:"payment_no"`
+	RefundNo              string    `json:"refund_no"`
+	ProviderTransactionID string    `json:"provider_transaction_id"`
+	Attempts              int       `json:"attempts"`
+	LastError             string    `json:"last_error"`
+	DeadAt                time.Time `json:"dead_at"`
+}
+
+func (controller *OperationsController) ListDeadDuplicateRefunds(ctx *gin.Context) {
+	var query deadDuplicateRefundListQuery
+	if err := ctx.ShouldBindQuery(&query); err != nil {
+		writePaymentError(ctx, "list dead duplicate refunds", domain.ErrInvalidDeadRefundListQuery)
+		return
+	}
+	refunds, total, err := controller.service.ListDeadDuplicateRefunds(ctx.Request.Context(), query.Page, query.PageSize)
+	if err != nil {
+		writePaymentError(ctx, "list dead duplicate refunds", err)
+		return
+	}
+	items := make([]deadDuplicateRefundResponse, 0, len(refunds))
+	for _, refund := range refunds {
+		items = append(items, deadDuplicateRefundResponse(refund))
+	}
+	ctx.JSON(http.StatusOK, httpx.NewPageResponse(items, query.Page, query.PageSize, total))
 }
 
 func opsBearerToken(header string) (string, bool) {

@@ -18,18 +18,19 @@ const (
 	refundFastMaxWait    = 5 * time.Minute
 	refundSlowWait       = 30 * time.Minute
 	refundAlertThreshold = 5
+	refundMaxAttempts    = 10
 )
 
 type RefundRepository interface {
 	ClaimDue(ctx context.Context, lease time.Duration) (*domain.Refund, error)
-	Reschedule(ctx context.Context, refundNo string, nextAt time.Time, lastError string) error
+	Reschedule(ctx context.Context, refundNo string, claimedUntil time.Time, nextAt time.Time, lastError string, stop bool) (bool, error)
 	MarkSucceeded(
 		ctx context.Context,
 		refundNo string,
 		providerRefundNo string,
 		refundedAt time.Time,
 	) error
-	MarkFailed(ctx context.Context, refundNo string, cause string) error
+	MarkFailed(ctx context.Context, refundNo string, claimedUntil time.Time, cause string) (bool, error)
 }
 
 type RefundGateway interface {
@@ -134,6 +135,13 @@ func (p *RefundProcessor) markPermanentFailure(
 	refund *domain.Refund,
 	cause error,
 ) error {
+	recorded, err := p.repository.MarkFailed(ctx, refund.RefundNo, refund.NextAttemptAt, cause.Error())
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("mark refund failed: %w", err))
+	}
+	if !recorded {
+		return cause
+	}
 	slog.ErrorContext(
 		ctx,
 		"refund failed permanently",
@@ -148,9 +156,6 @@ func (p *RefundProcessor) markPermanentFailure(
 		"error",
 		cause,
 	)
-	if markErr := p.repository.MarkFailed(ctx, refund.RefundNo, cause.Error()); markErr != nil {
-		return errors.Join(cause, fmt.Errorf("mark refund failed: %w", markErr))
-	}
 	return cause
 }
 
@@ -159,7 +164,19 @@ func (p *RefundProcessor) rescheduleFailure(
 	refund *domain.Refund,
 	cause error,
 ) error {
-	if refund.Attempts >= refundAlertThreshold {
+	if ctx.Err() != nil {
+		return cause
+	}
+	stop := refund.Attempts >= refundMaxAttempts
+	nextAt := time.Now().Add(refundBackoff(refund.Attempts))
+	recorded, err := p.repository.Reschedule(ctx, refund.RefundNo, refund.NextAttemptAt, nextAt, cause.Error(), stop)
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("reschedule refund: %w", err))
+	}
+	if recorded && stop {
+		slog.ErrorContext(ctx, "refund needs review", "alert", "refund_retry_stopped",
+			"refund_no", refund.RefundNo, "payment_no", refund.PaymentNo, "attempts", refund.Attempts, "error", cause)
+	} else if recorded && refund.Attempts == refundAlertThreshold {
 		slog.ErrorContext(
 			ctx,
 			"refund failing repeatedly",
@@ -174,10 +191,6 @@ func (p *RefundProcessor) rescheduleFailure(
 			"error",
 			cause,
 		)
-	}
-	nextAt := time.Now().Add(refundBackoff(refund.Attempts))
-	if rescheduleErr := p.repository.Reschedule(ctx, refund.RefundNo, nextAt, cause.Error()); rescheduleErr != nil {
-		return errors.Join(cause, fmt.Errorf("reschedule refund: %w", rescheduleErr))
 	}
 	return cause
 }

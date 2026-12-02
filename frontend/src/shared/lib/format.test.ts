@@ -16,6 +16,10 @@ describe("formatPriceCents", () => {
   it("formats cents as CNY using the active locale", () => {
     expect(formatPriceCents(123456)).toContain("1,234.56")
   })
+
+  it("preserves cents beyond the safe integer range", () => {
+    expect(formatPriceCents("18446744073709551614")).toContain("184,467,440,737,095,516.14")
+  })
 })
 
 describe("formatPriceRange", () => {

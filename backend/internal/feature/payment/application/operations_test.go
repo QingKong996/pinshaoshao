@@ -39,6 +39,10 @@ func (s *operationsRepositoryStub) RetryDuplicateRefund(_ context.Context, payme
 	return nil
 }
 
+func (*operationsRepositoryStub) ListDeadDuplicateRefunds(context.Context, int, int) ([]application.DeadDuplicateRefund, int64, error) {
+	return nil, 0, nil
+}
+
 func TestOperationsServiceNormalizesPaymentNo(t *testing.T) {
 	repository := &operationsRepositoryStub{}
 	operations := application.NewOperationsService(repository)
@@ -69,5 +73,15 @@ func TestOperationsServiceRejectsInvalidPaymentNo(t *testing.T) {
 	}
 	if err := operations.RetryRefund(context.Background(), "invalid"); !errors.Is(err, domain.ErrInvalidPaymentNo) {
 		t.Fatalf("refund error = %v, want %v", err, domain.ErrInvalidPaymentNo)
+	}
+}
+
+func TestOperationsServiceRejectsInvalidDeadRefundPagination(t *testing.T) {
+	operations := application.NewOperationsService(&operationsRepositoryStub{})
+	for _, testCase := range []struct{ page, pageSize int }{{0, 10}, {1_000_001, 10}, {1, 0}, {1, 101}} {
+		_, _, err := operations.ListDeadDuplicateRefunds(context.Background(), testCase.page, testCase.pageSize)
+		if !errors.Is(err, domain.ErrInvalidDeadRefundListQuery) {
+			t.Fatalf("page %d, page size %d: error = %v, want %v", testCase.page, testCase.pageSize, err, domain.ErrInvalidDeadRefundListQuery)
+		}
 	}
 }

@@ -10,6 +10,7 @@ export type PaymentRefund = {
   provider_refund_no: string | null
   refunded_at: string | null
   failed_at: string | null
+  retry_stopped?: boolean
   created_at: string
   updated_at: string
 }

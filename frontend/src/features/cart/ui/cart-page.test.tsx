@@ -127,6 +127,46 @@ describe("CartPage", () => {
     })
   })
 
+  it("blocks checkout during a quantity update and restores a rejected draft", async () => {
+    const user = userEvent.setup()
+    let respond!: (response: Response) => void
+    const pendingResponse = new Promise<Response>((resolve) => {
+      respond = resolve
+    })
+    server.use(http.patch("*/api/v1/cart/items/1", () => pendingResponse))
+    renderCartPage()
+    await screen.findByText("Cotton T-shirt")
+
+    const row = screen.getByText("Cotton T-shirt").closest("li")!
+    const quantity = within(row).getByRole("textbox", { name: "Quantity" })
+    const checkout = screen.getByRole("button", { name: "Checkout" })
+    await user.clear(quantity)
+    await user.type(quantity, "5")
+    await user.click(checkout)
+    expect(checkout).toBeDisabled()
+
+    respond(HttpResponse.json({ error: "cart item not found" }, { status: 404 }))
+    await waitFor(() => expect(quantity).toHaveValue("2"))
+    expect(checkout).toBeEnabled()
+  })
+
+  it("lets the user retry a failed refresh before checkout", async () => {
+    const user = userEvent.setup()
+    const { queryClient } = renderCartPage()
+    await screen.findByText("Cotton T-shirt")
+
+    server.use(http.get("*/api/v1/cart", () => new HttpResponse(null, { status: 500 })))
+    await queryClient.invalidateQueries({ queryKey: ["cart"] })
+
+    const checkout = screen.getByRole("button", { name: "Checkout" })
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(checkout).toBeDisabled()
+
+    mockCart()
+    await user.click(retry)
+    await waitFor(() => expect(checkout).toBeEnabled())
+  })
+
   it("does not reveal the remaining quantity when stock is insufficient", async () => {
     mockCart([
       {

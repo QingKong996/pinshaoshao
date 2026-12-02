@@ -27,9 +27,11 @@
   },
   "refund": {
     "title": "Refund",
+    "loadError": "Could not load the refund status.",
     "amount": "Refund amount",
     "status": {
       "pending": "Refund in progress",
+      "underReview": "Refund under review",
       "succeeded": "Refunded",
       "failed": "Refund failed"
     },
@@ -37,7 +39,8 @@
     "failedAt": "Failed {{date}}"
   },
   "actions": {
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "retry": "Retry"
   },
   "errors": {
     "title": "Could not start payment",

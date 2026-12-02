@@ -16,6 +16,10 @@ type UpdateProductRequest struct {
 	Status      string `json:"status" binding:"required,oneof=on_shelf off_shelf" example:"on_shelf"`
 }
 
+type UpdateProductStatusRequest struct {
+	Status string `json:"status" binding:"required,oneof=on_shelf off_shelf"`
+}
+
 type ListProductsQuery struct {
 	Page          *int   `form:"page" binding:"omitempty,min=1,max=1000000" example:"1"`
 	PageSize      *int   `form:"page_size" binding:"omitempty,min=1,max=100" example:"10"`

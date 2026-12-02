@@ -30,10 +30,12 @@ import {
 
 export function OrderDetailPage({
   orderID,
+  onOrderCancelled,
   renderSidebar,
   renderSubOrderFooter,
 }: {
   orderID: number
+  onOrderCancelled?: () => void
   renderSidebar?: (order: Order) => ReactNode
   renderSubOrderFooter?: (order: Order, subOrder: SubOrder) => ReactNode
 }) {
@@ -41,7 +43,7 @@ export function OrderDetailPage({
   useDocumentTitle(t("detail.documentTitle", { id: orderID }))
 
   const orderQuery = useOrder(orderID)
-  const cancelOrder = useCancelOrder(orderID)
+  const cancelOrder = useCancelOrder(orderID, onOrderCancelled)
   const [cancelOpen, setCancelOpen] = useState(false)
   const navigate = useNavigate()
 
@@ -122,15 +124,6 @@ export function OrderDetailPage({
           description={describeOrderError(orderQuery.error, t)}
           retryLabel={t("errors.retry")}
           onRetry={orderQuery.refetch}
-        />
-      ) : null}
-
-      {cancelOrder.error ? (
-        <QueryError
-          title={t("errors.cancelTitle")}
-          description={describeOrderError(cancelOrder.error, t)}
-          retryLabel={t("errors.dismiss")}
-          onRetry={() => cancelOrder.reset()}
         />
       ) : null}
 
@@ -256,7 +249,11 @@ export function OrderDetailPage({
         confirmLabel={t("detail.cancel.confirm")}
         confirmVariant="destructive"
         isPending={cancelOrder.isPending}
-        onClose={() => setCancelOpen(false)}
+        errorMessage={cancelOrder.error ? describeOrderError(cancelOrder.error, t) : null}
+        onClose={() => {
+          cancelOrder.reset()
+          setCancelOpen(false)
+        }}
         onConfirm={() => void confirmCancel()}
       />
     </div>

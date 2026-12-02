@@ -12,7 +12,7 @@ const (
 )
 
 type FeedRepository interface {
-	List(ctx context.Context, userID int, page int, pageSize int) (*FeedResult, error)
+	List(ctx context.Context, userID int, page int, pageSize int, afterProductID int) (*FeedResult, error)
 	Get(ctx context.Context, productID int) (*ProductDetail, error)
 }
 
@@ -24,13 +24,16 @@ func NewFeedService(feedRepository FeedRepository) *FeedService {
 	return &FeedService{feedRepository: feedRepository}
 }
 
-func (s *FeedService) List(ctx context.Context, userID int, page int, pageSize int) (*FeedResult, error) {
+func (s *FeedService) List(ctx context.Context, userID int, page int, pageSize int, afterProductID int) (*FeedResult, error) {
+	if afterProductID < 0 {
+		return nil, ErrInvalidFeedQuery
+	}
 	normalized, err := normalizeFeedQuery(userID, page, pageSize)
 	if err != nil {
 		return nil, fmt.Errorf("service.ListFeed: %w", err)
 	}
 
-	result, err := s.feedRepository.List(ctx, normalized.userID, normalized.page, normalized.pageSize)
+	result, err := s.feedRepository.List(ctx, normalized.userID, normalized.page, normalized.pageSize, afterProductID)
 	if err != nil {
 		return nil, fmt.Errorf("service.ListFeed: %w", err)
 	}

@@ -181,6 +181,7 @@ func (r *ShipmentRepository) Transition(
 	ctx context.Context,
 	shipmentNo string,
 	action model.Action,
+	expectedStatus model.Status,
 	now time.Time,
 	detailsFor func(model.Shipment, model.Status) model.EventDetails,
 ) (*model.Shipment, error) {
@@ -190,6 +191,9 @@ func (r *ShipmentRepository) Transition(
 		shipment, err := getShipment(ctx, tx, shipmentNo, true)
 		if err != nil {
 			return err
+		}
+		if expectedStatus != "" && shipment.Status != expectedStatus {
+			return model.ErrInvalidShipmentTransition
 		}
 		if action == model.ActionOutbound && shipment.IsDispatched() {
 			events, err := loadEvents(ctx, tx, shipment.ID)
@@ -412,11 +416,12 @@ RETURNING id`
 }
 
 func loadEvents(ctx context.Context, db database.DBTX, shipmentID int64) ([]model.Event, error) {
-	const query = `SELECT id, shipment_id, sequence, status::text, event_type,
-description, location, occurred_at, created_at
-FROM mock_logistics_events
-WHERE shipment_id = $1
-ORDER BY sequence`
+	const query = `SELECT events.id, COALESCE(notifications.event_id::text, ''), events.shipment_id, events.sequence,
+events.status::text, events.event_type, events.description, events.location, events.occurred_at, events.created_at
+FROM mock_logistics_events AS events
+LEFT JOIN mock_logistics_notifications AS notifications USING (shipment_id, event_type)
+WHERE events.shipment_id = $1
+ORDER BY events.sequence`
 
 	rows, err := db.Query(ctx, query, shipmentID)
 	if err != nil {
@@ -430,6 +435,7 @@ ORDER BY sequence`
 		var status string
 		if err := rows.Scan(
 			&event.ID,
+			&event.EventID,
 			&event.ShipmentID,
 			&event.Sequence,
 			&status,

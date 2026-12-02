@@ -89,6 +89,8 @@ func (c *ProductSKUController) Create(ctx *gin.Context) {
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: domain.ErrInvalidProductSKUSpecs.Error(),
 			})
+		case errors.Is(err, domain.ErrInvalidProductSKUPrice):
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidProductSKUPrice.Error()})
 		case errors.Is(err, domain.ErrProductSKUAlreadyExists):
 			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: domain.ErrProductSKUAlreadyExists.Error(),
@@ -220,6 +222,8 @@ func (c *ProductSKUController) Update(ctx *gin.Context) {
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: domain.ErrInvalidProductSKUUpdate.Error(),
 			})
+		case errors.Is(err, domain.ErrInvalidProductSKUPrice):
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidProductSKUPrice.Error()})
 		case errors.Is(err, domain.ErrInvalidProductSKUSpecs):
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: domain.ErrInvalidProductSKUSpecs.Error(),

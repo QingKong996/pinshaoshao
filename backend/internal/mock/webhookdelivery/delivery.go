@@ -39,6 +39,7 @@ type Notification struct {
 	Payload      []byte
 	AttemptCount int
 	MaxAttempts  int
+	ClaimVersion int64
 }
 
 type Repository interface {
@@ -48,10 +49,11 @@ type Repository interface {
 		lease time.Duration,
 		limit int,
 	) ([]*Notification, error)
-	MarkSucceeded(ctx context.Context, id int64, now time.Time) error
+	MarkSucceeded(ctx context.Context, id int64, claimVersion int64, now time.Time) error
 	MarkFailed(
 		ctx context.Context,
 		id int64,
+		claimVersion int64,
 		now time.Time,
 		nextAttemptAt time.Time,
 		lastError string,
@@ -187,7 +189,7 @@ func (s *Service) deliver(ctx context.Context, notification *Notification) error
 		if _, err := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseDrainLength)); err != nil {
 			return fmt.Errorf("drain notification response: %w", err)
 		}
-		return s.repository.MarkSucceeded(ctx, notification.ID, now)
+		return s.repository.MarkSucceeded(ctx, notification.ID, notification.ClaimVersion, now)
 	}
 
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseDrainLength))
@@ -211,11 +213,12 @@ func (s *Service) finishFailure(
 	status, err := s.repository.MarkFailed(
 		ctx,
 		notification.ID,
+		notification.ClaimVersion,
 		now,
 		now.Add(s.retryDelay(notification.AttemptCount)),
 		truncateError(deliveryErr.Error()),
 	)
-	if err != nil {
+	if err != nil || status == "" {
 		return err
 	}
 	slog.WarnContext(

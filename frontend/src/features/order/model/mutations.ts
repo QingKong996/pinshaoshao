@@ -33,7 +33,7 @@ export function useCreateDirectOrder(onOrderCreated?: () => void) {
   })
 }
 
-export function useCancelOrder(orderID: number) {
+export function useCancelOrder(orderID: number, onOrderCancelled?: () => void) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -46,6 +46,7 @@ export function useCancelOrder(orderID: number) {
       void queryClient.invalidateQueries({
         queryKey: orderQueryKeys.orders(),
       })
+      onOrderCancelled?.()
     },
   })
 }

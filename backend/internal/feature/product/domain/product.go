@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -37,13 +38,27 @@ func NewProduct(shopID int, name, description string, categoryID *int, status Pr
 }
 
 func (p *Product) Revise(name, description string, categoryID *int, status ProductStatus) error {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		return ErrInvalidProductName
+	}
 	if utf8.RuneCountInString(description) > maxProductDescriptionLength {
 		return ErrInvalidProductDescription
+	}
+	if err := p.ChangeStatus(status); err != nil {
+		return err
 	}
 	p.Name = name
 	p.Description = description
 	p.CategoryID = categoryID
-	p.Status = status
+	return nil
+}
+
+func (product *Product) ChangeStatus(status ProductStatus) error {
+	if status != ProductStatusOnShelf && status != ProductStatusOffShelf {
+		return ErrInvalidProductStatus
+	}
+	product.Status = status
 	return nil
 }
 

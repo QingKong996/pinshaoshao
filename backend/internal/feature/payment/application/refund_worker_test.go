@@ -23,6 +23,7 @@ type refundRepositoryStub struct {
 	rescheduledNo    string
 	rescheduledAt    time.Time
 	rescheduledErr   string
+	retryStopped     bool
 }
 
 func (s *refundRepositoryStub) ClaimDue(
@@ -43,13 +44,16 @@ func (s *refundRepositoryStub) ClaimDue(
 func (s *refundRepositoryStub) Reschedule(
 	_ context.Context,
 	refundNo string,
+	_ time.Time,
 	nextAt time.Time,
 	lastError string,
-) error {
+	stop bool,
+) (bool, error) {
 	s.rescheduledNo = refundNo
 	s.rescheduledAt = nextAt
 	s.rescheduledErr = lastError
-	return nil
+	s.retryStopped = stop
+	return true, nil
 }
 
 func (s *refundRepositoryStub) MarkSucceeded(
@@ -67,11 +71,12 @@ func (s *refundRepositoryStub) MarkSucceeded(
 func (s *refundRepositoryStub) MarkFailed(
 	_ context.Context,
 	refundNo string,
+	_ time.Time,
 	cause string,
-) error {
+) (bool, error) {
 	s.failedNo = refundNo
 	s.failedCause = cause
-	return nil
+	return true, nil
 }
 
 type refundGatewayStub struct {
@@ -206,6 +211,23 @@ func TestRefundProcessorSlowsBackoffAfterAlertThreshold(t *testing.T) {
 	}
 	if time.Until(repo.rescheduledAt) < 25*time.Minute {
 		t.Fatalf("slow backoff = %s, want ~30m", time.Until(repo.rescheduledAt))
+	}
+}
+
+func TestRefundProcessorStopsAutomaticRetryWithoutFailingTheRefund(t *testing.T) {
+	repository := &refundRepositoryStub{due: []*domain.Refund{{
+		RefundNo:              "refund-1",
+		PaymentNo:             testPaymentNo,
+		ProviderTransactionID: stringPointer(testProviderNo),
+		Status:                domain.RefundStatusPending,
+		Attempts:              10,
+	}}}
+	processor := application.NewRefundProcessor(repository, &refundGatewayStub{err: domain.ErrPaymentProviderUnavailable})
+	if err := processor.ProcessDue(context.Background(), 10); !errors.Is(err, domain.ErrPaymentProviderUnavailable) {
+		t.Fatalf("process refunds: %v", err)
+	}
+	if !repository.retryStopped || repository.rescheduledNo != "refund-1" || repository.failedNo != "" {
+		t.Fatalf("refund should stop for review: %+v", repository)
 	}
 }
 

@@ -87,6 +87,8 @@ func (c *ShopController) Register(ctx *gin.Context) {
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, domain.ErrInvalidShopName):
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidShopName.Error()})
 		case errors.Is(err, domain.ErrShopUsernameTaken),
 			errors.Is(err, domain.ErrShopEmailTaken):
 			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
@@ -196,6 +198,10 @@ func (c *ShopController) UpdateProfile(ctx *gin.Context) {
 			ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{
 				Error: domain.ErrShopNotFound.Error(),
 			})
+			return
+		}
+		if errors.Is(err, domain.ErrInvalidShopName) {
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidShopName.Error()})
 			return
 		}
 		slog.ErrorContext(ctx.Request.Context(), "update shop profile", "error", err)

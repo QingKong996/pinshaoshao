@@ -74,9 +74,10 @@ func ConfigFromEnv() Config {
 }
 
 type Module struct {
-	shipments *interfaces.ShipmentController
-	webhook   *interfaces.WebhookHandler
-	dispatch  *worker.Poller
+	shipments      *interfaces.ShipmentController
+	webhook        *interfaces.WebhookHandler
+	dispatch       *worker.Poller
+	reconciliation *worker.Poller
 }
 
 func NewModule(
@@ -124,15 +125,20 @@ func NewModule(
 		dispatch: worker.New(config.DispatchInterval, func(ctx context.Context) {
 			shipmentService.ProcessDueDispatches(ctx, dispatchBatchSize)
 		}),
+		reconciliation: worker.New(config.DispatchInterval, func(ctx context.Context) {
+			shipmentService.ReconcileShipments(ctx, dispatchBatchSize)
+		}),
 	}, nil
 }
 
 func (m *Module) StartBackgroundWorkers(ctx context.Context) {
 	m.dispatch.Start(ctx)
+	m.reconciliation.Start(ctx)
 }
 
 func (m *Module) StopBackgroundWorkers() {
 	m.dispatch.Stop()
+	m.reconciliation.Stop()
 }
 
 func (c Config) withDefaults() Config {

@@ -41,12 +41,14 @@ export function StockFormDialog({
     resolver: zodResolver(stockFormSchema),
     defaultValues: { stock: "" },
   })
+  const skuID = item?.sku_id
+  const totalStock = item?.total_stock
 
   useEffect(() => {
-    if (item) {
-      reset(initialValues(item.total_stock))
+    if (skuID !== undefined && totalStock !== undefined) {
+      reset(initialValues(totalStock))
     }
-  }, [item, reset])
+  }, [skuID, totalStock, reset])
 
   function closeDialog() {
     updateStockMutation.reset()

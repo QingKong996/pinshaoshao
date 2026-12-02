@@ -7,6 +7,6 @@ type DashboardStats struct {
 	SKUCount            int64
 	CategoryCount       int64
 	TotalStock          int64
-	InventoryValueCents int64
+	InventoryValueCents string
 	OutOfStockSKUCount  int64
 }

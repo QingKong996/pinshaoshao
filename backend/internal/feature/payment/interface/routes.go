@@ -16,6 +16,7 @@ func Register(r *gin.Engine, authMiddleware gin.HandlerFunc, paymentController *
 	if opsToken != "" {
 		internal := r.Group("/internal/payments")
 		internal.Use(OpsAuthMiddleware(opsToken))
+		internal.GET("/duplicate-refunds/dead", opsController.ListDeadDuplicateRefunds)
 		internal.POST("/:paymentNo/reconciliation-retry", opsController.RetryReconciliation)
 		internal.POST("/:paymentNo/refund-retry", opsController.RetryRefund)
 		internal.POST("/:paymentNo/duplicate-refunds/:eventID/retry", opsController.RetryDuplicateRefund)

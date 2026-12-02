@@ -2,11 +2,17 @@ package application
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
+
+	"pinshaoshao/internal/feature/logistics/domain"
 )
 
-const dispatchAttemptTimeout = 30 * time.Second
+const (
+	dispatchAttemptTimeout = 30 * time.Second
+	dispatchMaxAttempts    = 10
+)
 
 func (s *ShipmentService) ProcessDueDispatches(ctx context.Context, limit int) {
 	for processed := 0; processed < limit && ctx.Err() == nil; processed++ {
@@ -22,7 +28,30 @@ func (s *ShipmentService) ProcessDueDispatches(ctx context.Context, limit int) {
 		_, _, err = s.dispatch(attemptCtx, *dispatch)
 		cancel()
 		if err != nil {
-			slog.WarnContext(ctx, "retry shipment dispatch", "sub_order_id", dispatch.SubOrderID, "error", err)
+			s.recordDispatchFailure(ctx, *dispatch, err)
 		}
 	}
+}
+
+func (service *ShipmentService) recordDispatchFailure(ctx context.Context, dispatch Dispatch, cause error) {
+	if ctx.Err() != nil {
+		return
+	}
+	attempts := dispatch.Attempts - dispatch.RetryBase
+	stop := attempts >= dispatchMaxAttempts ||
+		errors.Is(cause, domain.ErrProviderInvalid) || errors.Is(cause, domain.ErrOrderNotShippable)
+	recorded, err := service.repository.RecordDispatchFailure(ctx, dispatch, cause.Error(), stop)
+	if err != nil {
+		slog.ErrorContext(ctx, "record shipment dispatch failure", "sub_order_id", dispatch.SubOrderID, "error", err)
+		return
+	}
+	if !recorded {
+		return
+	}
+	if stop || attempts == 5 {
+		slog.ErrorContext(ctx, "shipment dispatch needs attention", "alert", "shipment_dispatch_failed",
+			"sub_order_id", dispatch.SubOrderID, "attempts", attempts, "stopped", stop, "error", cause)
+		return
+	}
+	slog.WarnContext(ctx, "retry shipment dispatch", "sub_order_id", dispatch.SubOrderID, "error", cause)
 }

@@ -20,6 +20,8 @@ type Dispatch struct {
 	SubOrderID int
 	ShopID     int
 	Request    ProviderShipmentRequest
+	Attempts   int
+	RetryBase  int
 }
 
 type ProviderShipmentResult struct {
@@ -33,6 +35,12 @@ type ProviderShipmentResult struct {
 	CurrentLocation string
 	DispatchedAt    *time.Time
 	DeliveredAt     *time.Time
+	Events          []domain.Event
+}
+
+type ShipmentReconciliationTarget struct {
+	ShipmentNo         string
+	ProviderShipmentNo string
 }
 
 type ListFilter struct {

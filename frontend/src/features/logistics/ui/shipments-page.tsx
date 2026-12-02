@@ -35,6 +35,10 @@ export default function MerchantShipmentsPage() {
   const shipments = shipmentsQuery.data?.items ?? EMPTY_SHIPMENTS
   const total = shipmentsQuery.data?.total ?? 0
   const totalPages = shipmentsQuery.data?.total_pages ?? 0
+  const lastPage = Math.max(1, totalPages)
+  if (shipmentsQuery.data?.page === page && page > lastPage) {
+    setPage(lastPage)
+  }
   const hasFilters = statusFilter !== ALL
 
   function changeStatusFilter(nextStatus: ShipmentStatusFilter) {

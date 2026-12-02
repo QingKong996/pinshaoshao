@@ -9,6 +9,8 @@ import (
 	"pinshaoshao/internal/http/authctx"
 	"pinshaoshao/internal/http/httpx"
 
+	"pinshaoshao/internal/money"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -53,7 +55,7 @@ func (c *DashboardController) Overview(ctx *gin.Context) {
 		SKUCount:            stats.SKUCount,
 		CategoryCount:       stats.CategoryCount,
 		TotalStock:          stats.TotalStock,
-		InventoryValueCents: stats.InventoryValueCents,
+		InventoryValueCents: money.Cents(stats.InventoryValueCents),
 		OutOfStockSKUCount:  stats.OutOfStockSKUCount,
 	})
 }

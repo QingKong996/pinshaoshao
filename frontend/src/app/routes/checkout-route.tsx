@@ -160,7 +160,7 @@ function DirectCheckoutRoute({
             sku_specs: sku.specs,
             unit_price_cents: sku.price_cents,
             quantity: directQuantity,
-            line_total_cents: sku.price_cents * directQuantity,
+            line_total_cents: (BigInt(sku.price_cents) * BigInt(directQuantity)).toString(),
           },
         ]
       : []
@@ -256,6 +256,7 @@ function CartCheckoutRoute({
         void queryClient.invalidateQueries({
           queryKey: cartQueryKeys.cart(),
         })
+        void queryClient.invalidateQueries({ queryKey: feedQueryKeys.feed() })
       }}
     />
   )

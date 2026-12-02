@@ -16,6 +16,7 @@ func Register(r *gin.Engine, authMiddleware gin.HandlerFunc, categoryController 
 	protected.POST("/products", productController.Create)
 	protected.GET("/products/:productID", productController.Get)
 	protected.PATCH("/products/:productID", productController.Update)
+	protected.PATCH("/products/:productID/status", productController.UpdateStatus)
 	protected.DELETE("/products/:productID", productController.Delete)
 
 	protected.GET("/products/:productID/skus", skuController.List)

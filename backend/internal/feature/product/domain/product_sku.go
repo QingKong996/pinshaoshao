@@ -10,6 +10,7 @@ const (
 	maxSKUSpecEntries   = 5
 	maxSKUSpecKeyLength = 20
 	maxSKUSpecValueLen  = 50
+	maxSKUPriceCents    = 1<<53 - 1
 )
 
 type ProductSKU struct {
@@ -23,6 +24,9 @@ type ProductSKU struct {
 }
 
 func NewProductSKU(productID int, specs map[string]string, priceCents int64, enabled *bool) (*ProductSKU, error) {
+	if priceCents < 0 || priceCents > maxSKUPriceCents {
+		return nil, ErrInvalidProductSKUPrice
+	}
 	normalized, err := normalizeSKUSpecs(specs)
 	if err != nil {
 		return nil, err
@@ -44,6 +48,9 @@ type ProductSKUUpdate struct {
 }
 
 func (u ProductSKUUpdate) Normalize() (ProductSKUUpdate, error) {
+	if u.PriceCents != nil && (*u.PriceCents < 0 || *u.PriceCents > maxSKUPriceCents) {
+		return ProductSKUUpdate{}, ErrInvalidProductSKUPrice
+	}
 	if u.Specs == nil {
 		if u.PriceCents == nil && u.IsEnabled == nil {
 			return ProductSKUUpdate{}, ErrInvalidProductSKUUpdate

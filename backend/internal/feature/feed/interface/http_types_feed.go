@@ -1,8 +1,9 @@
 package interfaces
 
 type ListFeedQuery struct {
-	Page     *int `form:"page" binding:"omitempty,min=1,max=1000000" example:"1"`
-	PageSize *int `form:"page_size" binding:"omitempty,min=1,max=50" example:"20"`
+	Page           *int `form:"page" binding:"omitempty,min=1,max=1000000" example:"1"`
+	PageSize       *int `form:"page_size" binding:"omitempty,min=1,max=50" example:"20"`
+	AfterProductID *int `form:"after_product_id" binding:"omitempty,min=1"`
 }
 
 type FeedItemResponse struct {
@@ -17,11 +18,12 @@ type FeedItemResponse struct {
 }
 
 type FeedListResponse struct {
-	Items      []FeedItemResponse `json:"items"`
-	Page       int                `json:"page" example:"1"`
-	PageSize   int                `json:"page_size" example:"20"`
-	Total      int64              `json:"total" example:"42"`
-	TotalPages int                `json:"total_pages" example:"3"`
+	Items         []FeedItemResponse `json:"items"`
+	Page          int                `json:"page" example:"1"`
+	PageSize      int                `json:"page_size" example:"20"`
+	Total         int64              `json:"total" example:"42"`
+	TotalPages    int                `json:"total_pages" example:"3"`
+	NextProductID *int               `json:"next_product_id"`
 }
 
 type ProductDetailSKUResponse struct {

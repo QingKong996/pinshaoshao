@@ -1,8 +1,11 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +16,7 @@ type workerRepositoryStub struct {
 	published   []int64
 	failures    []failure
 	publishErr  error
+	markedDead  bool
 	markFailErr error
 }
 
@@ -51,7 +55,7 @@ func (s *workerRepositoryStub) MarkFailed(
 	availableAt time.Time,
 	cause string,
 	permanent bool,
-) error {
+) (bool, error) {
 	s.failures = append(s.failures, failure{
 		eventID:     eventID,
 		attempts:    attempts,
@@ -60,7 +64,7 @@ func (s *workerRepositoryStub) MarkFailed(
 		cause:       cause,
 		permanent:   permanent,
 	})
-	return s.markFailErr
+	return s.markedDead, s.markFailErr
 }
 
 func TestWorkerPublishesSuccessfulEvent(t *testing.T) {
@@ -130,6 +134,56 @@ func TestWorkerRetriesTransientFailureAndStopsOnPermanentFailure(t *testing.T) {
 	}
 	if repository.failures[0].cause != transientErr.Error() {
 		t.Fatalf("failure cause = %q", repository.failures[0].cause)
+	}
+}
+
+func TestWorkerAlertsOnlyOnPersistedDeadLetter(t *testing.T) {
+	previousLogger := slog.Default()
+	var output bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	for _, testCase := range []struct {
+		name        string
+		attempts    int
+		markedDead  bool
+		markFailErr error
+	}{
+		{name: "scheduled retry", attempts: 1},
+		{name: "retry budget exhausted", attempts: 2, markedDead: true},
+		{name: "stale claim", attempts: 2},
+		{name: "write failed", attempts: 2, markFailErr: errors.New("database unavailable")},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			output.Reset()
+			repository := &workerRepositoryStub{
+				events: []Event{{
+					ID:          42,
+					Topic:       TopicPaymentRefundDuplicate,
+					AggregateID: 17,
+					Attempts:    testCase.attempts,
+				}},
+				markedDead:  testCase.markedDead,
+				markFailErr: testCase.markFailErr,
+			}
+			worker := NewWorker(repository, map[string]Handler{
+				TopicPaymentRefundDuplicate: HandlerFunc(func(context.Context, Event) error {
+					return errors.New("provider unavailable")
+				}),
+			}, WorkerConfig{MaxAttempts: 2})
+
+			worker.process(context.Background())
+
+			alertCount := strings.Count(output.String(), `"alert":"outbox_event_dead"`)
+			if testCase.markedDead {
+				if alertCount != 1 || !strings.Contains(output.String(), `"event_id":42`) ||
+					!strings.Contains(output.String(), `"aggregate_id":17`) {
+					t.Fatalf("missing dead-letter alert or identifiers: %s", output.String())
+				}
+			} else if alertCount != 0 {
+				t.Fatalf("unexpected dead-letter alert: %s", output.String())
+			}
+		})
 	}
 }
 

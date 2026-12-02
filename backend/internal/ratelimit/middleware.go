@@ -49,6 +49,7 @@ func UnauthenticatedGuard(limiter UnauthenticatedLimiter) gin.HandlerFunc {
 		decision, err := limiter.AcquireUnauthenticated(c.Request.Context(), c.ClientIP())
 		if err != nil {
 			slog.ErrorContext(c.Request.Context(), "apply unauthenticated rate limit", "client_ip", c.ClientIP(), "error", err)
+			abortUnavailable(c)
 			return
 		}
 		c.Header("X-RateLimit-Unauthenticated-Limit", strconv.Itoa(decision.Limit))
@@ -89,12 +90,14 @@ func principalMiddleware(
 		id, ok := subjectID(c)
 		if !ok {
 			slog.ErrorContext(c.Request.Context(), "resolve rate limit principal", "role", role)
+			abortUnavailable(c)
 			return
 		}
 
 		route := c.FullPath()
 		if route == "" {
 			slog.ErrorContext(c.Request.Context(), "resolve rate limit route")
+			abortUnavailable(c)
 			return
 		}
 
@@ -106,6 +109,7 @@ func principalMiddleware(
 		})
 		if err != nil {
 			slog.ErrorContext(c.Request.Context(), "apply rate limit", "role", role, "subject_id", id, "error", err)
+			abortUnavailable(c)
 			return
 		}
 
@@ -130,6 +134,7 @@ func applyAPITotal(c *gin.Context, limiter EntryLimiter) {
 	decision, err := limiter.AcquireAPI(c.Request.Context())
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(), "apply API total rate limit", "error", err)
+		abortUnavailable(c)
 		return
 	}
 
@@ -157,6 +162,7 @@ func applyDualAccess(
 			"error",
 			err,
 		)
+		abortUnavailable(c)
 		return
 	}
 
@@ -172,6 +178,11 @@ func applyDualAccess(
 	if !decision.Allowed {
 		abortTooManyRequests(c, decision.RetryAfter, secondaryPolicy)
 	}
+}
+
+func abortUnavailable(ctx *gin.Context) {
+	ctx.Header("Retry-After", "1")
+	ctx.AbortWithStatusJSON(http.StatusServiceUnavailable, httpx.ErrorResponse{Error: "rate limiting is unavailable"})
 }
 
 func abortTooManyRequests(c *gin.Context, retryAfter time.Duration, policy string) {

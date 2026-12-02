@@ -7,11 +7,18 @@ function resolveLocale(): string {
   return i18n.resolvedLanguage ?? DEFAULT_LANGUAGE
 }
 
-export function formatPriceCents(cents: number): string {
+export function formatPriceCents(cents: number | string | bigint): string {
+  const amount = BigInt(cents)
+  const magnitude = amount < 0n ? -amount : amount
+  const whole = magnitude / 100n
+  const signedWhole = amount < 0n ? (whole === 0n ? -0 : -whole) : whole
+  const fraction = String(magnitude % 100n).padStart(2, "0")
   return new Intl.NumberFormat(resolveLocale(), {
     style: "currency",
     currency: CURRENCY,
-  }).format(cents / 100)
+  }).formatToParts(signedWhole)
+    .map((part) => part.type === "fraction" ? fraction : part.value)
+    .join("")
 }
 
 export function formatPriceRange(
