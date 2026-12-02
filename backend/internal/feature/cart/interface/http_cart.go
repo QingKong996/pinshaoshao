@@ -10,8 +10,6 @@ import (
 	"pinshaoshao/internal/http/authctx"
 	"pinshaoshao/internal/http/httpx"
 
-	"pinshaoshao/internal/money"
-
 	"github.com/gin-gonic/gin"
 )
 
@@ -194,9 +192,9 @@ func newCartItemResponse(item *domain.CartItem) CartItemResponse {
 		SKUID:          item.SKUID,
 		ProductName:    item.ProductName,
 		SKUSpecs:       item.Specs,
-		UnitPriceCents: money.FromInt64(item.UnitPriceCents),
+		UnitPriceCents: httpx.CentsFromInt64(item.UnitPriceCents),
 		Quantity:       item.Quantity,
-		LineTotalCents: money.Cents(item.LineTotalCents()),
+		LineTotalCents: httpx.Cents(item.LineTotalCents()),
 		Availability:   string(item.Availability()),
 		CreatedAt:      item.CreatedAt,
 		UpdatedAt:      item.UpdatedAt,

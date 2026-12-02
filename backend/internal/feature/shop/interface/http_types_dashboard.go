@@ -1,6 +1,6 @@
 package interfaces
 
-import "pinshaoshao/internal/money"
+import "pinshaoshao/internal/http/httpx"
 
 type DashboardResponse struct {
 	ProductCount        int64       `json:"product_count" example:"12"`
@@ -8,6 +8,6 @@ type DashboardResponse struct {
 	SKUCount            int64       `json:"sku_count" example:"34"`
 	CategoryCount       int64       `json:"category_count" example:"4"`
 	TotalStock          int64       `json:"total_stock" example:"500"`
-	InventoryValueCents money.Cents `json:"inventory_value_cents"`
+	InventoryValueCents httpx.Cents `json:"inventory_value_cents"`
 	OutOfStockSKUCount  int64       `json:"out_of_stock_sku_count" example:"1"`
 }

@@ -3,7 +3,7 @@ package interfaces
 import (
 	"time"
 
-	"pinshaoshao/internal/money"
+	"pinshaoshao/internal/http/httpx"
 )
 
 type AddCartItemRequest struct {
@@ -21,9 +21,9 @@ type CartItemResponse struct {
 	SKUID          int               `json:"sku_id" example:"5"`
 	ProductName    string            `json:"product_name" example:"纯棉T恤"`
 	SKUSpecs       map[string]string `json:"sku_specs"`
-	UnitPriceCents money.Cents       `json:"unit_price_cents"`
+	UnitPriceCents httpx.Cents       `json:"unit_price_cents"`
 	Quantity       int               `json:"quantity" example:"2"`
-	LineTotalCents money.Cents       `json:"line_total_cents"`
+	LineTotalCents httpx.Cents       `json:"line_total_cents"`
 	Availability   string            `json:"availability" example:"available"`
 	CreatedAt      time.Time         `json:"created_at" example:"2026-11-19T12:00:00Z"`
 	UpdatedAt      time.Time         `json:"updated_at" example:"2026-11-19T12:00:00Z"`
