@@ -35,7 +35,7 @@ type WorkerRepository interface {
 		availableAt time.Time,
 		cause string,
 		permanent bool,
-	) error
+	) (dead bool, err error)
 }
 
 type Worker struct {
@@ -118,7 +118,7 @@ func (w *Worker) handle(ctx context.Context, event Event) {
 
 func (w *Worker) fail(ctx context.Context, event Event, err error, permanent bool) {
 	availableAt := time.Now().Add(backoff(event.Attempts - event.RetryBase))
-	if markErr := w.repository.MarkFailed(
+	dead, markErr := w.repository.MarkFailed(
 		ctx,
 		event.ID,
 		event.Attempts,
@@ -126,23 +126,27 @@ func (w *Worker) fail(ctx context.Context, event Event, err error, permanent boo
 		availableAt,
 		err.Error(),
 		permanent,
-	); markErr != nil {
+	)
+	if markErr != nil {
 		slog.ErrorContext(ctx, "mark outbox event failed", "event_id", event.ID, "error", markErr)
 	}
-	slog.ErrorContext(
-		ctx,
-		"handle outbox event",
-		"event_id",
-		event.ID,
-		"topic",
-		event.Topic,
-		"attempts",
-		event.Attempts,
-		"permanent",
-		permanent,
-		"error",
-		err,
-	)
+
+	message := "handle outbox event"
+	attrs := []slog.Attr{
+		slog.Int64("event_id", event.ID),
+		slog.String("topic", event.Topic),
+		slog.Int("attempts", event.Attempts),
+		slog.Bool("permanent", permanent),
+		slog.Any("error", err),
+	}
+	if dead && markErr == nil {
+		message = "outbox event dead-lettered"
+		attrs = append(attrs,
+			slog.String("alert", "outbox_event_dead"),
+			slog.Int64("aggregate_id", event.AggregateID),
+		)
+	}
+	slog.LogAttrs(ctx, slog.LevelError, message, attrs...)
 }
 
 func backoff(attempts int) time.Duration {

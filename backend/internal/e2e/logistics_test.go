@@ -9,6 +9,7 @@ import (
 	logisticshttp "pinshaoshao/internal/feature/logistics/interface"
 	orderhttp "pinshaoshao/internal/feature/order/interface"
 	paymenthttp "pinshaoshao/internal/feature/payment/interface"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	buyerID := insertBuyer(t)
 	skuID, _ := insertSellableSKU(t)
 	app := startTestApp(t, buyerID)
+	shippingAddress := strings.Repeat("地址", 500)
 
 	var order orderhttp.OrderResponse
 	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
@@ -28,7 +30,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 		"quantity":         2,
 		"receiver_name":    "Logistics Buyer",
 		"receiver_phone":   "1234567890",
-		"shipping_address": "Hangzhou",
+		"shipping_address": shippingAddress,
 	}, http.StatusCreated, &order)
 
 	var payment paymenthttp.OrderPaymentResponse
@@ -84,6 +86,7 @@ func TestLogisticsHTTPFlow(t *testing.T) {
 	if shipment.Status != "pending_pickup" ||
 		shipment.Carrier != "顺丰速运" ||
 		shipment.TrackingNo == "" ||
+		shipment.Receiver.Address != shippingAddress ||
 		shipment.SubOrderID != subOrderID {
 		t.Fatalf("created shipment = %+v", shipment)
 	}
@@ -264,8 +267,8 @@ FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedA
 	if replayed.Status != "delivered" ||
 		!replayed.ShippedAt.Equal(dispatchedAt) ||
 		replayed.DeliveredAt == nil ||
-		!replayed.DeliveredAt.Equal(deliveredAt) {
-		t.Fatalf("recovered shipment = %+v, want provider status and timestamps", replayed)
+		!replayed.DeliveredAt.Equal(deliveredAt) || len(replayed.Events) != 6 {
+		t.Fatalf("recovered shipment = %+v, want provider status, timestamps and events", replayed)
 	}
 	var pending int
 	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM shipment_dispatches WHERE sub_order_id = $1`, order.SubOrders[0].ID).Scan(&pending); err != nil {
@@ -282,6 +285,76 @@ FROM mock_shipments WHERE shipment_no = $1::uuid`, providerNo).Scan(&dispatchedA
 	if completed.Status != "completed" || completed.SubOrders[0].Status != "completed" {
 		t.Fatalf("recovered order = %+v, want completed", completed)
 	}
+}
+
+func TestShipmentReconciliationRecoversUndeliveredCallbacks(t *testing.T) {
+	resetDatabase(t)
+	ctx := context.Background()
+	buyerID := insertBuyer(t)
+	skuID, _ := insertSellableSKUWithPrice(t, 0)
+	app := startTestApp(t, buyerID)
+
+	var order orderhttp.OrderResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/orders/direct", map[string]any{
+		"checkout_key":     uuid.NewString(),
+		"sku_id":           skuID,
+		"quantity":         2,
+		"receiver_name":    "Logistics Buyer",
+		"receiver_phone":   "1234567890",
+		"shipping_address": "Shanghai",
+	}, http.StatusCreated, &order)
+
+	var shipment logisticshttp.ShipmentResponse
+	app.doJSON(t, http.MethodPost, "/api/v1/merchant/shipments",
+		map[string]int{"sub_order_id": order.SubOrders[0].ID}, http.StatusCreated, &shipment)
+	if _, err := testPool.Exec(ctx, `ALTER TABLE shipment_events ADD CONSTRAINT reject_later_callbacks CHECK (sequence <= 2) NOT VALID`); err != nil {
+		t.Fatalf("reject later callbacks: %v", err)
+	}
+	const allowEvents = `ALTER TABLE shipment_events DROP CONSTRAINT IF EXISTS reject_later_callbacks`
+	t.Cleanup(func() {
+		if _, err := testPool.Exec(ctx, allowEvents); err != nil {
+			t.Errorf("restore shipment events: %v", err)
+		}
+	})
+	var providerNo string
+	if err := testPool.QueryRow(ctx, `SELECT provider_shipment_no::text FROM shipments WHERE shipment_no = $1`, shipment.ShipmentNo).Scan(&providerNo); err != nil {
+		t.Fatalf("read provider shipment: %v", err)
+	}
+	providerPath := "/mocklogistics/api/v1/shipments/" + providerNo
+	for range 4 {
+		app.doJSON(t, http.MethodPost, providerPath+"/advance", nil, http.StatusOK, nil)
+	}
+	app.doJSON(t, http.MethodPost, providerPath+"/complete", nil, http.StatusOK, nil)
+	waitFor(t, 8*time.Second, 50*time.Millisecond, func() bool {
+		var exhausted int
+		if err := testMockLogisticsPool.QueryRow(ctx, `SELECT count(*) FROM mock_logistics_notifications WHERE status = 'exhausted'`).Scan(&exhausted); err != nil {
+			t.Fatalf("check exhausted callbacks: %v", err)
+		}
+		return exhausted == 5
+	})
+	if _, err := testPool.Exec(ctx, allowEvents); err != nil {
+		t.Fatalf("restore shipment events: %v", err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE shipments SET reconciliation_next_at = now() WHERE shipment_no = $1`, shipment.ShipmentNo); err != nil {
+		t.Fatalf("make reconciliation due: %v", err)
+	}
+
+	waitFor(t, 5*time.Second, 50*time.Millisecond, func() bool {
+		var settled bool
+		if err := testPool.QueryRow(ctx, `SELECT reconciliation_next_at IS NULL FROM shipments WHERE shipment_no = $1`, shipment.ShipmentNo).Scan(&settled); err != nil {
+			t.Fatalf("check shipment reconciliation: %v", err)
+		}
+		return settled
+	})
+	app.doJSON(t, http.MethodGet, "/api/v1/shipments/"+shipment.ShipmentNo, nil, http.StatusOK, &shipment)
+	if shipment.Status != "delivered" || len(shipment.Events) != 6 {
+		t.Fatalf("reconciled shipment = %+v", shipment)
+	}
+	app.doJSON(t, http.MethodGet, fmt.Sprintf("/api/v1/orders/%d", order.ID), nil, http.StatusOK, &order)
+	if order.Status != "completed" {
+		t.Fatalf("reconciled order status = %q, want completed", order.Status)
+	}
+	requireInventoryAfterShipment(t, skuID, 8, 0)
 }
 
 func requireInventoryAfterShipment(

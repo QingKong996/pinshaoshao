@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"pinshaoshao/internal/delivery"
 	"pinshaoshao/internal/mock/logistics/model"
 	"pinshaoshao/internal/mock/webhookpolicy"
 
@@ -19,14 +20,14 @@ import (
 )
 
 const (
-	maxMerchantNoLen  = 64
-	maxItemSummaryLen = 200
-	maxCarrierLen     = 64
-	maxCityLen        = 64
-	maxPartyNameLen   = 100
-	maxPhoneLen       = 32
-	maxAddressLen     = 500
-	maxURLLen         = 2048
+	maxMerchantNoLen    = 64
+	maxItemSummaryLen   = 200
+	maxCarrierLen       = 64
+	maxCityLen          = 64
+	maxPartyNameLen     = 100
+	maxPhoneLen         = 32
+	maxSenderAddressLen = 500
+	maxURLLen           = 2048
 )
 
 type carrierOption struct {
@@ -65,6 +66,7 @@ type ShipmentRepository interface {
 		ctx context.Context,
 		shipmentNo string,
 		action model.Action,
+		expectedStatus model.Status,
 		now time.Time,
 		detailsFor func(model.Shipment, model.Status) model.EventDetails,
 	) (*model.Shipment, error)
@@ -201,7 +203,7 @@ func (s *ShipmentService) AdvanceDue(
 		if !ok {
 			continue
 		}
-		if _, err := s.transition(ctx, shipment.ShipmentNo, action); err != nil {
+		if _, err := s.repository.Transition(ctx, shipment.ShipmentNo, action, shipment.Status, now, eventDetails); err != nil {
 			if errors.Is(err, model.ErrInvalidShipmentTransition) ||
 				errors.Is(err, model.ErrShipmentNotFound) {
 				continue
@@ -226,6 +228,7 @@ func (s *ShipmentService) transition(
 		ctx,
 		shipmentNo,
 		action,
+		"",
 		s.now().UTC(),
 		eventDetails,
 	)
@@ -260,13 +263,13 @@ func normalizeCreateInput(input CreateShipmentInput) (CreateShipmentInput, strin
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	case utf8.RuneCountInString(input.SenderPhone) > maxPhoneLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
-	case utf8.RuneCountInString(input.SenderAddress) > maxAddressLen:
+	case utf8.RuneCountInString(input.SenderAddress) > maxSenderAddressLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	case utf8.RuneCountInString(input.ReceiverName) > maxPartyNameLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	case utf8.RuneCountInString(input.ReceiverPhone) > maxPhoneLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
-	case utf8.RuneCountInString(input.ReceiverAddress) > maxAddressLen:
+	case utf8.RuneCountInString(input.ReceiverAddress) > delivery.MaxAddressLength:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput
 	case utf8.RuneCountInString(input.OriginCity) > maxCityLen:
 		return CreateShipmentInput{}, "", model.ErrInvalidShipmentInput

@@ -1,7 +1,6 @@
 package payment_test
 
 import (
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -14,21 +13,22 @@ import (
 
 func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 	for _, testCase := range []struct {
-		name      string
-		token     string
-		wantPaths []string
+		name       string
+		token      string
+		wantRoutes []string
 	}{
 		{
-			name:      "disabled without token",
-			wantPaths: nil,
+			name:       "disabled without token",
+			wantRoutes: nil,
 		},
 		{
 			name:  "enabled with token",
 			token: strings.Repeat("t", 32),
-			wantPaths: []string{
-				"/internal/payments/:paymentNo/reconciliation-retry",
-				"/internal/payments/:paymentNo/refund-retry",
-				"/internal/payments/:paymentNo/duplicate-refunds/:eventID/retry",
+			wantRoutes: []string{
+				"GET /internal/payments/duplicate-refunds/dead",
+				"POST /internal/payments/:paymentNo/reconciliation-retry",
+				"POST /internal/payments/:paymentNo/refund-retry",
+				"POST /internal/payments/:paymentNo/duplicate-refunds/:eventID/retry",
 			},
 		},
 	} {
@@ -54,16 +54,16 @@ func TestOpsRoutesAreRegisteredOnlyWithToken(t *testing.T) {
 				ctx.Next()
 			})
 
-			var gotPaths []string
+			var gotRoutes []string
 			for _, route := range router.Routes() {
-				if route.Method == http.MethodPost && strings.HasPrefix(route.Path, "/internal/") {
-					gotPaths = append(gotPaths, route.Path)
+				if strings.HasPrefix(route.Path, "/internal/") {
+					gotRoutes = append(gotRoutes, route.Method+" "+route.Path)
 				}
 			}
-			slices.Sort(gotPaths)
-			slices.Sort(testCase.wantPaths)
-			if !slices.Equal(gotPaths, testCase.wantPaths) {
-				t.Fatalf("ops routes = %v, want %v", gotPaths, testCase.wantPaths)
+			slices.Sort(gotRoutes)
+			slices.Sort(testCase.wantRoutes)
+			if !slices.Equal(gotRoutes, testCase.wantRoutes) {
+				t.Fatalf("ops routes = %v, want %v", gotRoutes, testCase.wantRoutes)
 			}
 		})
 	}

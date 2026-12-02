@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next"
 import { Badge } from "@/shared/ui/badge"
+import { QueryError } from "@/shared/ui/query-error"
 import {
   Card,
   CardContent,
@@ -26,6 +27,17 @@ export function OrderRefundPanel({ orderID }: { orderID: number }) {
   const paymentQuery = useOrderPayment(orderID, { trackRefund: true })
   const refund = paymentQuery.data?.refund
 
+  if (!refund && paymentQuery.isError) {
+    return (
+      <QueryError
+        title={t("refund.title")}
+        description={t("refund.loadError")}
+        retryLabel={t("actions.retry")}
+        onRetry={paymentQuery.refetch}
+      />
+    )
+  }
+
   if (!refund) {
     return null
   }
@@ -35,7 +47,7 @@ export function OrderRefundPanel({ orderID }: { orderID: number }) {
       <CardHeader className="flex-row items-center justify-between gap-3">
         <CardTitle>{t("refund.title")}</CardTitle>
         <Badge variant={refundBadgeVariant(refund.status)}>
-          {t(`refund.status.${refund.status}`)}
+          {refund.retry_stopped ? t("refund.status.underReview") : t(`refund.status.${refund.status}`)}
         </Badge>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">

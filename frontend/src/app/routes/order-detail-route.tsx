@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useParams } from "react-router"
 import { useAuth } from "@/features/auth"
+import { feedQueryKeys } from "@/features/feed"
 import { OrderShipmentPanel } from "@/features/logistics"
 import {
   OrderDetailPage,
@@ -27,9 +28,14 @@ export function OrderDetailRoute() {
     })
   }
 
+  function invalidateCatalog() {
+    void queryClient.invalidateQueries({ queryKey: feedQueryKeys.feed() })
+  }
+
   return (
     <OrderDetailPage
       orderID={Number(orderID)}
+      onOrderCancelled={invalidateCatalog}
       renderSidebar={(order) => {
         if (order.status === "cancelled") {
           return <OrderRefundPanel orderID={order.id} />
@@ -45,7 +51,10 @@ export function OrderDetailRoute() {
             expiresAt={order.expires_at}
             paidAt={order.paid_at}
             onPaymentSettled={() => invalidateOrder(order.id)}
-            onOrderCancelled={() => invalidateOrder(order.id)}
+            onOrderCancelled={() => {
+              invalidateOrder(order.id)
+              invalidateCatalog()
+            }}
           />
         )
       }}

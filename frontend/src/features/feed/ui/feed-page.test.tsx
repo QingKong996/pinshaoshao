@@ -41,12 +41,14 @@ describe("FeedPage", () => {
 
   it("loads the next page automatically before the feed bottom", async () => {
     const requests: number[] = []
+    const cursors: Array<string | null> = []
     const authorizations: Array<string | null> = []
     server.use(
       http.get("*/api/v1/feed", ({ request }) => {
         const url = new URL(request.url)
         const page = Number(url.searchParams.get("page"))
         requests.push(page)
+        cursors.push(url.searchParams.get("after_product_id"))
         authorizations.push(request.headers.get("Authorization"))
 
         if (page === 1) {
@@ -56,6 +58,7 @@ describe("FeedPage", () => {
             page_size: 20,
             total: 3,
             total_pages: 2,
+            next_product_id: 2,
           })
         }
         return HttpResponse.json({
@@ -64,6 +67,7 @@ describe("FeedPage", () => {
           page_size: 20,
           total: 3,
           total_pages: 2,
+          next_product_id: null,
         })
       }),
     )
@@ -76,6 +80,7 @@ describe("FeedPage", () => {
       screen.getByRole("link", { name: /Product 1/ }),
     ).toHaveAttribute("href", "/products/1")
     await waitFor(() => expect(requests).toEqual([1, 2]))
+    expect(cursors).toEqual([null, "2"])
     expect(authorizations).toEqual(["Bearer token", "Bearer token"])
     expect(screen.getByText("Showing 3 of 3 products")).toBeInTheDocument()
     expect(

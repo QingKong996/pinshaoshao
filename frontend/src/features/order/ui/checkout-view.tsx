@@ -116,8 +116,8 @@ export function CheckoutView({
   }
 
   const totalCents = items.reduce(
-    (total, item) => total + item.line_total_cents,
-    0,
+    (total, item) => total + BigInt(item.line_total_cents),
+    0n,
   )
   const busy = isSubmitting || isPending
 

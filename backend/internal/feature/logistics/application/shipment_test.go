@@ -127,6 +127,10 @@ func (noopTransactor) WithinTx(ctx context.Context, fn func(context.Context) err
 	return fn(ctx)
 }
 
+func (gateway *fakeShippingGateway) GetShipment(context.Context, string) (*ProviderShipmentResult, error) {
+	return gateway.result, nil
+}
+
 func (g *fakeShippingGateway) Dispatch(
 	_ context.Context,
 	input ProviderShipmentRequest,
@@ -205,6 +209,18 @@ func (r *fakeShipmentRepository) ClaimDueDispatch(context.Context) (*Dispatch, e
 
 func (r *fakeShipmentRepository) DeleteDispatch(context.Context, int) error {
 	r.dispatch = nil
+	return nil
+}
+
+func (*fakeShipmentRepository) RecordDispatchFailure(context.Context, Dispatch, string, bool) (bool, error) {
+	return true, nil
+}
+
+func (*fakeShipmentRepository) ClaimShipmentForReconciliation(context.Context) (*ShipmentReconciliationTarget, error) {
+	return nil, nil
+}
+
+func (*fakeShipmentRepository) FinishShipmentReconciliation(context.Context, string) error {
 	return nil
 }
 

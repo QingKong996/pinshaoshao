@@ -35,6 +35,7 @@ func (s *stubFeedService) List(
 	userID int,
 	page int,
 	pageSize int,
+	_ int,
 ) (*application.FeedResult, error) {
 	s.calls++
 	s.userID = userID

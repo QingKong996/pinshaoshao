@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   useProductCategories: vi.fn(),
   useCreateProduct: vi.fn(),
   useUpdateProduct: vi.fn(),
+  useUpdateProductStatus: vi.fn(),
   useDeleteProduct: vi.fn(),
 }))
 
@@ -35,6 +36,7 @@ vi.mock("@/features/merchant-products/model/queries", () => ({
 vi.mock("@/features/merchant-products/model/mutations", () => ({
   useCreateProduct: mocks.useCreateProduct,
   useUpdateProduct: mocks.useUpdateProduct,
+  useUpdateProductStatus: mocks.useUpdateProductStatus,
   useDeleteProduct: mocks.useDeleteProduct,
 }))
 
@@ -95,6 +97,7 @@ describe("MerchantConsoleProductsPage", () => {
       reset: vi.fn(),
     })
     mocks.useUpdateProduct.mockReturnValue(updateMutation)
+    mocks.useUpdateProductStatus.mockReturnValue(updateMutation)
     mocks.useDeleteProduct.mockReturnValue(deleteMutation)
   })
 
@@ -135,13 +138,12 @@ describe("MerchantConsoleProductsPage", () => {
     expect(deleteMutation.mutate).toHaveBeenCalledWith(
       7,
       expect.objectContaining({
-        onSuccess: expect.any(Function),
         onSettled: expect.any(Function),
       }),
     )
   })
 
-  it("confirms a shelf status change with the complete product payload", async () => {
+  it("submits only the status when putting a product on shelf", async () => {
     const user = userEvent.setup()
     renderPage()
 
@@ -157,15 +159,9 @@ describe("MerchantConsoleProductsPage", () => {
     expect(updateMutation.mutate).toHaveBeenCalledWith(
       {
         productID: 7,
-        input: {
-          name: "Cotton T-shirt",
-          description: "Soft cotton",
-          category_id: 3,
-          status: "on_shelf",
-        },
+        status: "on_shelf",
       },
       expect.objectContaining({
-        onSuccess: expect.any(Function),
         onSettled: expect.any(Function),
       }),
     )

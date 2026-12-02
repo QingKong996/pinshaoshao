@@ -20,6 +20,7 @@ type ProductService interface {
 	Get(ctx context.Context, shopID int, productID int) (*application.ProductSummary, error)
 	Create(ctx context.Context, shopID int, input application.CreateProductInput) (*application.ProductSummary, error)
 	Update(ctx context.Context, shopID int, productID int, input application.UpdateProductInput) (*application.ProductSummary, error)
+	UpdateStatus(ctx context.Context, shopID int, productID int, status domain.ProductStatus) (*application.ProductSummary, error)
 	Delete(ctx context.Context, shopID int, productID int) error
 }
 
@@ -198,9 +199,9 @@ func (c *ProductController) Create(ctx *gin.Context) {
 			})
 			return
 		}
-		if errors.Is(err, domain.ErrInvalidProductDescription) {
+		if errors.Is(err, domain.ErrInvalidProductDescription) || errors.Is(err, domain.ErrInvalidProductName) || errors.Is(err, domain.ErrInvalidProductStatus) {
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
-				Error: domain.ErrInvalidProductDescription.Error(),
+				Error: productValidationError(err),
 			})
 			return
 		}
@@ -269,9 +270,9 @@ func (c *ProductController) Update(ctx *gin.Context) {
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
 				Error: domain.ErrInvalidCategoryID.Error(),
 			})
-		case errors.Is(err, domain.ErrInvalidProductDescription):
+		case errors.Is(err, domain.ErrInvalidProductDescription), errors.Is(err, domain.ErrInvalidProductName), errors.Is(err, domain.ErrInvalidProductStatus):
 			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{
-				Error: domain.ErrInvalidProductDescription.Error(),
+				Error: productValidationError(err),
 			})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update product", "product_id", productID, "error", err)
@@ -283,6 +284,41 @@ func (c *ProductController) Update(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, newProductResponse(product))
+}
+
+func (controller *ProductController) UpdateStatus(ctx *gin.Context) {
+	productID, ok := pathID(ctx, "productID")
+	if !ok {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidProductID.Error()})
+		return
+	}
+	var request UpdateProductStatusRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidJsonFormat.Error()})
+		return
+	}
+	product, err := controller.productService.UpdateStatus(ctx.Request.Context(), authctx.MustShopID(ctx), productID, domain.ProductStatus(request.Status))
+	switch {
+	case err == nil:
+		ctx.JSON(http.StatusOK, newProductResponse(product))
+	case errors.Is(err, domain.ErrProductNotFound):
+		ctx.JSON(http.StatusNotFound, httpx.ErrorResponse{Error: domain.ErrProductNotFound.Error()})
+	case errors.Is(err, domain.ErrInvalidProductStatus):
+		ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidProductStatus.Error()})
+	default:
+		slog.ErrorContext(ctx.Request.Context(), "update product status", "product_id", productID, "error", err)
+		ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{Error: domain.ErrInternalServer.Error()})
+	}
+}
+
+func productValidationError(err error) string {
+	if errors.Is(err, domain.ErrInvalidProductName) {
+		return domain.ErrInvalidProductName.Error()
+	}
+	if errors.Is(err, domain.ErrInvalidProductStatus) {
+		return domain.ErrInvalidProductStatus.Error()
+	}
+	return domain.ErrInvalidProductDescription.Error()
 }
 
 // Delete removes a product of the authenticated shop.

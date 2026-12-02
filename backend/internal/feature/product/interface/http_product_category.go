@@ -85,6 +85,10 @@ func (c *ProductCategoryController) Create(ctx *gin.Context) {
 
 	category, err := c.categoryService.Create(ctx.Request.Context(), authctx.MustShopID(ctx), req.Name)
 	if err != nil {
+		if errors.Is(err, domain.ErrInvalidCategoryName) {
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidCategoryName.Error()})
+			return
+		}
 		if errors.Is(err, domain.ErrCategoryNameTaken) {
 			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: domain.ErrCategoryNameTaken.Error(),
@@ -147,6 +151,8 @@ func (c *ProductCategoryController) Update(ctx *gin.Context) {
 			ctx.JSON(http.StatusConflict, httpx.ErrorResponse{
 				Error: domain.ErrCategoryNameTaken.Error(),
 			})
+		case errors.Is(err, domain.ErrInvalidCategoryName):
+			ctx.JSON(http.StatusBadRequest, httpx.ErrorResponse{Error: domain.ErrInvalidCategoryName.Error()})
 		default:
 			slog.ErrorContext(ctx.Request.Context(), "update product category", "category_id", categoryID, "error", err)
 			ctx.JSON(http.StatusInternalServerError, httpx.ErrorResponse{

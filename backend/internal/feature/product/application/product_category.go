@@ -3,6 +3,9 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode/utf8"
+
 	"pinshaoshao/internal/feature/product/domain"
 )
 
@@ -34,6 +37,10 @@ func (s *ProductCategoryService) List(ctx context.Context, shopID int) ([]domain
 
 // Create adds a category to the shop.
 func (s *ProductCategoryService) Create(ctx context.Context, shopID int, name string) (*domain.ProductCategory, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 50 {
+		return nil, domain.ErrInvalidCategoryName
+	}
 	category := &domain.ProductCategory{
 		ShopID: shopID,
 		Name:   name,
@@ -47,6 +54,10 @@ func (s *ProductCategoryService) Create(ctx context.Context, shopID int, name st
 
 // Update renames a category of the shop and returns it with its product count.
 func (s *ProductCategoryService) Update(ctx context.Context, shopID int, categoryID int, name string) (*domain.ProductCategory, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 50 {
+		return nil, domain.ErrInvalidCategoryName
+	}
 	category := &domain.ProductCategory{
 		ID:     categoryID,
 		ShopID: shopID,

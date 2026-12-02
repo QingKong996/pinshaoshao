@@ -29,7 +29,7 @@ export function useOrderPayment(
     refetchInterval: (query) =>
       trackRefund &&
       (query.state.data?.awaiting_provider_result ||
-        query.state.data?.refund?.status === "pending")
+        (query.state.data?.refund?.status === "pending" && !query.state.data.refund.retry_stopped))
         ? REFUND_POLL_INTERVAL_MS
         : false,
   })

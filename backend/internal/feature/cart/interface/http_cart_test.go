@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	carthttp "pinshaoshao/internal/feature/cart/interface"
@@ -90,11 +91,25 @@ func TestCartList(t *testing.T) {
 	if len(body) != 1 {
 		t.Fatalf("item count = %d, want 1", len(body))
 	}
-	if body[0].ID != 1 || body[0].LineTotalCents != 3998 || body[0].Availability != "available" {
+	if body[0].ID != 1 || body[0].LineTotalCents != "3998" || body[0].Availability != "available" {
 		t.Fatalf("item = %+v, want cart snapshot values", body[0])
 	}
 	if strings.Contains(rec.Body.String(), "available_stock") {
 		t.Fatalf("cart response exposes available stock: %s", rec.Body.String())
+	}
+}
+
+func TestCartListPreservesLargeLineTotals(t *testing.T) {
+	user := &userdomain.User{ID: 7, Username: "alice01", Status: userdomain.UserStatusActive}
+	cartController, cartService := newTestCartController(t)
+	item := newTestCartItem()
+	item.UnitPriceCents = math.MaxInt64
+	cartService.EXPECT().List(gomock.Any(), user.ID).Return([]domain.CartItem{item}, nil)
+
+	recorder := doRequest(newCartRouter(t, cartController, user), http.MethodGet, "/cart", "Bearer session-token", "")
+	requireStatus(t, recorder, http.StatusOK)
+	if !strings.Contains(recorder.Body.String(), `"line_total_cents":"18446744073709551614"`) {
+		t.Fatalf("cart response = %s", recorder.Body.String())
 	}
 }
 

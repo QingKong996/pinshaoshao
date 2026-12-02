@@ -4,6 +4,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"math"
 	inventoryinfra "pinshaoshao/internal/feature/inventory/infrastructure"
 	productinfra "pinshaoshao/internal/feature/product/infrastructure"
 	"pinshaoshao/internal/feature/shop/application"
@@ -90,11 +91,27 @@ func TestDashboardRepositoryOverview(t *testing.T) {
 		if stats.SKUCount != 4 || stats.CategoryCount != 1 {
 			t.Fatalf("catalog counters = %+v, want 4 SKUs and 1 category", stats)
 		}
-		if stats.TotalStock != 5 || stats.InventoryValueCents != 4000 {
+		if stats.TotalStock != 5 || stats.InventoryValueCents != "4000" {
 			t.Fatalf("inventory counters = %+v, want stock 5 and value 4000", stats)
 		}
 		if stats.OutOfStockSKUCount != 1 {
 			t.Fatalf("out-of-stock SKU count = %d, want 1", stats.OutOfStockSKUCount)
+		}
+	})
+
+	t.Run("preserves inventory value beyond bigint", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := &productdomain.Product{ShopID: shop.ID, Name: "Product", Status: productdomain.ProductStatusOnShelf}
+		if err := productRepository.CreateProduct(ctx, product); err != nil {
+			t.Fatalf("create product: %v", err)
+		}
+		sku := createTestSKU(t, ctx, skuRepository, product.ID, map[string]string{}, math.MaxInt64)
+		setTestInventory(t, ctx, sku.ID, 2, 0)
+
+		stats, err := dashboardRepository.GetDashboardStats(ctx, shop.ID)
+		if err != nil || stats.InventoryValueCents != "18446744073709551614" {
+			t.Fatalf("inventory value: stats = %+v, err = %v", stats, err)
 		}
 	})
 
@@ -106,7 +123,7 @@ func TestDashboardRepositoryOverview(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get dashboard stats: %v", err)
 		}
-		if *stats != (application.DashboardStats{}) {
+		if *stats != (application.DashboardStats{InventoryValueCents: "0"}) {
 			t.Fatalf("dashboard stats = %+v, want zero counters", stats)
 		}
 	})

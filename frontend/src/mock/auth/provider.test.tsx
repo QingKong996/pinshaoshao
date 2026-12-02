@@ -57,6 +57,12 @@ describe("createMockAuth", () => {
         logoutAuthorization = request.headers.get("Authorization")
         return HttpResponse.json({})
       }),
+      http.get("*/mock-auth-storage-test/protected", ({ request }) => {
+        if (request.headers.get("Authorization") === "Bearer in-memory-mock-token") {
+          return HttpResponse.json({ ok: true })
+        }
+        return new HttpResponse(null, { status: 401 })
+      }),
     )
 
     render(
@@ -71,6 +77,7 @@ describe("createMockAuth", () => {
       "operator",
     )
     expect(setItem).toHaveBeenCalled()
+    await expect(mockAuth.client.get("/protected")).resolves.toMatchObject({ status: 200 })
 
     await user.click(screen.getByRole("button", { name: "Sign out" }))
 

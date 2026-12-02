@@ -135,6 +135,7 @@ type Shipment struct {
 
 type Event struct {
 	ID          int64
+	EventID     string
 	ShipmentID  int64
 	Sequence    int
 	Status      Status

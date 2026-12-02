@@ -375,11 +375,14 @@
     },
     "errors": {
       "specKeyRequired": "请输入规格名。",
+      "specKeyTooLong": "规格名最多 20 个字符。",
       "specValueRequired": "请输入规格值。",
+      "specValueTooLong": "规格值最多 50 个字符。",
       "specDuplicate": "规格名不能重复。",
       "specLimit": "最多添加 {{max}} 个规格。",
       "priceRequired": "请输入价格。",
-      "priceInvalid": "请输入有效的价格（最多两位小数）。"
+      "priceInvalid": "请输入有效的价格（最多两位小数）。",
+      "priceTooLarge": "价格不得超过 90,071,992,547,409.91 元。"
     }
   }
 }

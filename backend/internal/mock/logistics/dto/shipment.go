@@ -15,7 +15,7 @@ type CreateShipmentRequest struct {
 	SenderAddress   string `json:"sender_address" binding:"omitempty,max=500"`
 	ReceiverName    string `json:"receiver_name" binding:"omitempty,max=100"`
 	ReceiverPhone   string `json:"receiver_phone" binding:"omitempty,max=32"`
-	ReceiverAddress string `json:"receiver_address" binding:"omitempty,max=500"`
+	ReceiverAddress string `json:"receiver_address" binding:"omitempty,max=1000"`
 	OriginCity      string `json:"origin_city" binding:"omitempty,max=64" example:"上海"`
 	DestinationCity string `json:"destination_city" binding:"omitempty,max=64" example:"杭州"`
 	NotifyURL       string `json:"notify_url" binding:"required,url,max=2048" example:"http://localhost:8080/mocklogistics/webhook"`
@@ -28,6 +28,7 @@ type PartyResponse struct {
 }
 
 type ShipmentEventResponse struct {
+	EventID     string    `json:"event_id,omitempty"`
 	Sequence    int       `json:"sequence"`
 	Status      string    `json:"status"`
 	EventType   string    `json:"event_type"`

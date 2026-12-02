@@ -116,6 +116,7 @@ var routeCases = []routeCase{
 	{method: http.MethodPost, pattern: "/api/v1/merchant/products", requestPath: "/api/v1/merchant/products", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
+	{method: http.MethodPatch, pattern: "/api/v1/merchant/products/:productID/status", requestPath: "/api/v1/merchant/products/1/status", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodDelete, pattern: "/api/v1/merchant/products/:productID", requestPath: "/api/v1/merchant/products/1", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodGet, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopdomain.ErrInvalidShopSession.Error()},
 	{method: http.MethodPost, pattern: "/api/v1/merchant/products/:productID/skus", requestPath: "/api/v1/merchant/products/1/skus", authError: shopdomain.ErrInvalidShopSession.Error()},

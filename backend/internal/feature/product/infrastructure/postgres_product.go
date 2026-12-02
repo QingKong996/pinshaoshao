@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -36,9 +37,9 @@ func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
 func (r *ProductRepository) CreateProduct(ctx context.Context, product *domain.Product) error {
 	const query = `INSERT INTO products (shop_id, name, description, status, category_id) VALUES ($1, $2, $3, $4, $5) RETURNING id`
 
-	err := r.pool.QueryRow(ctx, query, product.ShopID, product.Name, product.Description, product.Status, product.CategoryID).Scan(&product.ID)
+	err := database.Conn(ctx, r.pool).QueryRow(ctx, query, product.ShopID, product.Name, product.Description, product.Status, product.CategoryID).Scan(&product.ID)
 	if err != nil {
-		return fmt.Errorf("repository.CreateProduct: %w", err)
+		return fmt.Errorf("repository.CreateProduct: %w", mapProductWriteError(err))
 	}
 	return nil
 }
@@ -60,7 +61,7 @@ func (r *ProductRepository) GetProductByID(ctx context.Context, id int) (*domain
 func (r *ProductRepository) GetProductSummaryByID(ctx context.Context, shopID int, productID int) (*application.ProductSummary, error) {
 	query := productSummarySelect + ` WHERE p.shop_id = $1 AND p.id = $2 GROUP BY p.id, pc.name`
 
-	summary, err := scanProductSummary(r.pool.QueryRow(ctx, query, shopID, productID))
+	summary, err := scanProductSummary(database.Conn(ctx, r.pool).QueryRow(ctx, query, shopID, productID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("repository.GetProductSummaryByID: %w", domain.ErrProductNotFound)
@@ -74,11 +75,7 @@ func (r *ProductRepository) GetProductSummaryByID(ctx context.Context, shopID in
 func (r *ProductRepository) ListProductSummaries(ctx context.Context, shopID int, filter application.ProductListFilter) (*application.ProductListResult, error) {
 	where, args := productSummaryFilter(shopID, filter)
 
-	var total int64
 	countQuery := `SELECT COUNT(*)::BIGINT FROM products p ` + where
-	if err := r.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("repository.ListProductSummaries: count: %w", err)
-	}
 
 	orderBy, err := productSummaryOrderBy(filter.Sort, filter.Order)
 	if err != nil {
@@ -97,21 +94,26 @@ func (r *ProductRepository) ListProductSummaries(ctx context.Context, shopID int
 	)
 	listArgs := append(args, filter.PageSize, (filter.Page-1)*filter.PageSize)
 
-	rows, err := r.pool.Query(ctx, query, listArgs...)
-	if err != nil {
-		return nil, fmt.Errorf("repository.ListProductSummaries: %w", err)
-	}
-	defer rows.Close()
-
-	summaries := make([]application.ProductSummary, 0)
-	for rows.Next() {
-		summary, err := scanProductSummary(rows)
-		if err != nil {
-			return nil, fmt.Errorf("repository.ListProductSummaries: %w", err)
+	var total int64
+	var summaries []application.ProductSummary
+	err = pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+			return err
 		}
-		summaries = append(summaries, *summary)
-	}
-	if err := rows.Err(); err != nil {
+		rows, err := tx.Query(ctx, query, listArgs...)
+		if err != nil {
+			return err
+		}
+		summaries, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (application.ProductSummary, error) {
+			summary, err := scanProductSummary(row)
+			if err != nil {
+				return application.ProductSummary{}, err
+			}
+			return *summary, nil
+		})
+		return err
+	})
+	if err != nil {
 		return nil, fmt.Errorf("repository.ListProductSummaries: %w", err)
 	}
 	return &application.ProductListResult{Products: summaries, Total: total}, nil
@@ -181,14 +183,34 @@ func productSummaryOrderBy(sort application.ProductSort, order application.Produ
 func (r *ProductRepository) UpdateProduct(ctx context.Context, product *domain.Product) error {
 	const query = `UPDATE products SET name = $1, description = $2, status = $3, category_id = $4, updated_at = now() WHERE id = $5 AND shop_id = $6`
 
-	tag, err := r.pool.Exec(ctx, query, product.Name, product.Description, product.Status, product.CategoryID, product.ID, product.ShopID)
+	tag, err := database.Conn(ctx, r.pool).Exec(ctx, query, product.Name, product.Description, product.Status, product.CategoryID, product.ID, product.ShopID)
 	if err != nil {
-		return fmt.Errorf("repository.UpdateProduct: %w", err)
+		return fmt.Errorf("repository.UpdateProduct: %w", mapProductWriteError(err))
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("repository.UpdateProduct: %w", domain.ErrProductNotFound)
 	}
 	return nil
+}
+
+func (repository *ProductRepository) UpdateProductStatus(ctx context.Context, product *domain.Product) error {
+	const query = `UPDATE products SET status = $1, updated_at = now() WHERE id = $2 AND shop_id = $3`
+	tag, err := database.Conn(ctx, repository.pool).Exec(ctx, query, product.Status, product.ID, product.ShopID)
+	if err != nil {
+		return fmt.Errorf("repository.UpdateProductStatus: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrProductNotFound
+	}
+	return nil
+}
+
+func mapProductWriteError(err error) error {
+	var postgresErr *pgconn.PgError
+	if errors.As(err, &postgresErr) && postgresErr.Code == "23503" && postgresErr.ConstraintName == "products_category_id_fkey" {
+		return domain.ErrInvalidCategoryID
+	}
+	return err
 }
 
 // LockProduct locks a product owned by the shop for a later delete.

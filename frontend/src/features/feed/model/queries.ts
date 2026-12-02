@@ -7,12 +7,20 @@ export const feedQueryKeys = {
 }
 
 export function useFeed() {
+  const firstPage: { page: number; afterProductID?: number } = { page: 1 }
   return useInfiniteQuery({
     queryKey: feedQueryKeys.feed(),
-    queryFn: ({ pageParam }) => listFeed(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) =>
-      lastPage.page < lastPage.total_pages ? lastPage.page + 1 : undefined,
+    queryFn: ({ pageParam }) => listFeed(pageParam.page, pageParam.afterProductID),
+    initialPageParam: firstPage,
+    getNextPageParam: (lastPage) => {
+      if (lastPage.next_product_id === null) {
+        return undefined
+      }
+      if (lastPage.next_product_id !== undefined) {
+        return { page: lastPage.page + 1, afterProductID: lastPage.next_product_id }
+      }
+      return lastPage.page < lastPage.total_pages ? { page: lastPage.page + 1 } : undefined
+    },
   })
 }
 

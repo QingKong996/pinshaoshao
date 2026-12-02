@@ -27,6 +27,7 @@ type Refund struct {
 	LastError             *string
 	Attempts              int
 	NextAttemptAt         time.Time
+	RetryStoppedAt        *time.Time
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 }

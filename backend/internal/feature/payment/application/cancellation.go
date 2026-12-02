@@ -150,7 +150,7 @@ func (s *PaymentService) closeProviderTarget(
 		}
 		return cancelport.ProviderCloseAlreadyPaid, nil
 	case providerClosedStatus:
-		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil {
+		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil && !errors.Is(err, domain.ErrPaymentClosed) {
 			return cancelport.ProviderCloseNotNeeded, fmt.Errorf(
 				"record closed provider payment: %w",
 				err,
@@ -158,7 +158,7 @@ func (s *PaymentService) closeProviderTarget(
 		}
 		return cancelport.ProviderCloseConfirmed, nil
 	case providerPendingStatus:
-		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil {
+		if err := s.repository.SetProviderTransaction(ctx, target.PaymentNo, result.PaymentNo); err != nil && !errors.Is(err, domain.ErrPaymentClosed) {
 			return cancelport.ProviderCloseNotNeeded, fmt.Errorf(
 				"record pending provider payment: %w",
 				err,

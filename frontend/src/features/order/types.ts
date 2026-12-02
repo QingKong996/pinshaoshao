@@ -91,9 +91,9 @@ export type CheckoutLine = {
   id: number
   product_name: string
   sku_specs: Record<string, string>
-  unit_price_cents: number
+  unit_price_cents: number | string
   quantity: number
-  line_total_cents: number
+  line_total_cents: number | string
 }
 
 export type CheckoutSavedAddress = {

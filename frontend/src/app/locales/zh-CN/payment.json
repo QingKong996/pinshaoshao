@@ -27,9 +27,11 @@
   },
   "refund": {
     "title": "退款",
+    "loadError": "无法加载退款状态。",
     "amount": "退款金额",
     "status": {
       "pending": "退款处理中",
+      "underReview": "退款待核实",
       "succeeded": "已退款",
       "failed": "退款失败"
     },
@@ -37,7 +39,8 @@
     "failedAt": "失败于 {{date}}"
   },
   "actions": {
-    "dismiss": "关闭"
+    "dismiss": "关闭",
+    "retry": "重试"
   },
   "errors": {
     "title": "无法发起支付",

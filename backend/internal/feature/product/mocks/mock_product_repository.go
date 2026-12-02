@@ -11,8 +11,8 @@ package mocks
 
 import (
 	context "context"
-	"pinshaoshao/internal/feature/product/application"
-	"pinshaoshao/internal/feature/product/domain"
+	application "pinshaoshao/internal/feature/product/application"
+	domain "pinshaoshao/internal/feature/product/domain"
 	reflect "reflect"
 
 	gomock "go.uber.org/mock/gomock"
@@ -126,6 +126,20 @@ func (m *MockProductRepository) UpdateProduct(ctx context.Context, product *doma
 func (mr *MockProductRepositoryMockRecorder) UpdateProduct(ctx, product any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProduct", reflect.TypeOf((*MockProductRepository)(nil).UpdateProduct), ctx, product)
+}
+
+// UpdateProductStatus mocks base method.
+func (m *MockProductRepository) UpdateProductStatus(ctx context.Context, product *domain.Product) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProductStatus", ctx, product)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateProductStatus indicates an expected call of UpdateProductStatus.
+func (mr *MockProductRepositoryMockRecorder) UpdateProductStatus(ctx, product any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProductStatus", reflect.TypeOf((*MockProductRepository)(nil).UpdateProductStatus), ctx, product)
 }
 
 // MockProductCategoryReader is a mock of ProductCategoryReader interface.

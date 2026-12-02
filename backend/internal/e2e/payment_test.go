@@ -786,6 +786,10 @@ func TestLatePaymentRefundsCancelledOrder(t *testing.T) {
 		refunded.Refund.RefundedAt == nil {
 		t.Fatalf("refunded payment = %+v", refunded)
 	}
+	app.doJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/orders/%d/cancel", order.ID), nil, http.StatusOK, &order)
+	if order.Status != "cancelled" {
+		t.Fatalf("cancelled order = %+v", order)
+	}
 	requireFrozenStock(t, skuID, 0)
 }
 

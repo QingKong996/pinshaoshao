@@ -12,10 +12,11 @@ type FeedItem struct {
 }
 
 type FeedResult struct {
-	Items    []FeedItem
-	Page     int
-	PageSize int
-	Total    int64
+	Items         []FeedItem
+	Page          int
+	PageSize      int
+	Total         int64
+	NextProductID *int
 }
 
 type ProductSKU struct {

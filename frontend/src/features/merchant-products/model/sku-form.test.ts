@@ -85,6 +85,16 @@ describe("SKU form schema", () => {
     ).toBe("skuForm.errors.priceInvalid")
   })
 
+  it("preserves exact cents and rejects unsafe price amounts", () => {
+    const valid = { ...validValues, price: "90071992547409.91" }
+    expect(buildFormSchema(true).safeParse(valid).success).toBe(true)
+    expect(skuToInput(valid).price_cents).toBe(Number.MAX_SAFE_INTEGER)
+    expect(buildFormSchema(true).safeParse({
+      ...validValues,
+      price: "90071992547409.93",
+    }).error?.issues[0]?.message).toBe("skuForm.errors.priceTooLarge")
+  })
+
   it("keeps fixed spec keys read-only while still requiring values", () => {
     const result = buildFormSchema(false).safeParse({
       ...validValues,
@@ -129,7 +139,7 @@ describe("SKU form helpers", () => {
           { key: " Color ", value: " Blue " },
           { key: "Size", value: "M" },
         ],
-        price: " 12.345 ",
+        price: " 12.35 ",
         is_enabled: false,
       }),
     ).toEqual({

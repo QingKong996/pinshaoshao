@@ -49,7 +49,7 @@ func TestDashboardOverview(t *testing.T) {
 					SKUCount:            34,
 					CategoryCount:       4,
 					TotalStock:          500,
-					InventoryValueCents: 123456,
+					InventoryValueCents: "123456",
 					OutOfStockSKUCount:  1,
 				}, nil
 			},
@@ -66,7 +66,7 @@ func TestDashboardOverview(t *testing.T) {
 		if body.ProductCount != 12 || body.OnShelfProductCount != 8 || body.SKUCount != 34 || body.CategoryCount != 4 {
 			t.Fatalf("dashboard = %+v, want counters", body)
 		}
-		if body.TotalStock != 500 || body.InventoryValueCents != 123456 {
+		if body.TotalStock != 500 || body.InventoryValueCents != "123456" {
 			t.Fatalf("dashboard = %+v, want stock counters", body)
 		}
 		if body.OutOfStockSKUCount != 1 {

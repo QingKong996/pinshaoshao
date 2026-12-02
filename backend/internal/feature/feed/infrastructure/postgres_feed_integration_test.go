@@ -108,7 +108,7 @@ func TestFeedRepositoryFiltersSortsAndPaginates(t *testing.T) {
 	}
 
 	feedRepository := feedinfra.NewFeedRepository(testPool)
-	firstPage, err := feedRepository.List(ctx, 7, 1, 5)
+	firstPage, err := feedRepository.List(ctx, 7, 1, 5, 0)
 	if err != nil {
 		t.Fatalf("list first page: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestFeedRepositoryFiltersSortsAndPaginates(t *testing.T) {
 		t.Fatalf("first page item count = %d, want 5", len(firstPage.Items))
 	}
 
-	secondPage, err := feedRepository.List(ctx, 7, 2, 5)
+	secondPage, err := feedRepository.List(ctx, 7, 2, 5, 0)
 	if err != nil {
 		t.Fatalf("list second page: %v", err)
 	}
@@ -137,17 +137,31 @@ func TestFeedRepositoryFiltersSortsAndPaginates(t *testing.T) {
 		t.Fatalf("aggregated price = %d/%d, want 1000/2000", aggregated.MinPriceCents, aggregated.MaxPriceCents)
 	}
 
-	repeated, err := feedRepository.List(ctx, 7, 1, 5)
+	repeated, err := feedRepository.List(ctx, 7, 1, 5, 0)
 	if err != nil {
 		t.Fatalf("repeat first page: %v", err)
 	}
 	if !slices.Equal(feedItemIDs(firstPage.Items), feedItemIDs(repeated.Items)) {
 		t.Fatalf("first page order changed for the same seed")
 	}
+	if firstPage.NextProductID == nil {
+		t.Fatal("no cursor for the second page")
+	}
+	removedID := firstPage.Items[0].ID
+	if _, err := testPool.Exec(ctx, `UPDATE products SET status = 'off_shelf' WHERE id = $1`, removedID); err != nil {
+		t.Fatalf("take product off shelf: %v", err)
+	}
+	cursorPage, err := feedRepository.List(ctx, 7, 2, 5, *firstPage.NextProductID)
+	if err != nil || cursorPage.Total != 8 || !slices.Equal(feedItemIDs(cursorPage.Items), feedItemIDs(secondPage.Items)) {
+		t.Fatalf("cursor page after removal = %+v, err = %v", cursorPage, err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE products SET status = 'on_shelf' WHERE id = $1`, removedID); err != nil {
+		t.Fatalf("restore product: %v", err)
+	}
 
 	baseline := feedItemIDs(allItems)
 	for seed := 8; seed <= 16; seed++ {
-		other, err := feedRepository.List(ctx, seed, 1, 20)
+		other, err := feedRepository.List(ctx, seed, 1, 20, 0)
 		if err != nil {
 			t.Fatalf("list with seed %d: %v", seed, err)
 		}
@@ -234,7 +248,7 @@ func TestFeedRepositoryHidesBannedShopProducts(t *testing.T) {
 	}})
 	feedRepository := feedinfra.NewFeedRepository(testPool)
 
-	feed, err := feedRepository.List(ctx, 7, 1, 20)
+	feed, err := feedRepository.List(ctx, 7, 1, 20, 0)
 	if err != nil {
 		t.Fatalf("list feed: %v", err)
 	}

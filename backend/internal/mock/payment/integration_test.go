@@ -650,6 +650,75 @@ func TestMockPaymentManualCallbackRetry(t *testing.T) {
 	}
 }
 
+func TestNotificationIgnoresResultsFromEarlierClaims(t *testing.T) {
+	resetMockPaymentTables(t)
+	ctx := context.Background()
+	paymentService, _, repository := newTestServices()
+	payment, _, err := paymentService.Create(ctx, mockpayservice.CreatePaymentInput{
+		MerchantOrderNo: "notification-claim-test",
+		AmountCents:     300,
+		Subject:         "Claim test",
+		NotifyURL:       "http://localhost:8080/api/v1/payment/webhook",
+		ExpiresIn:       time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	if _, err := paymentService.Pay(ctx, payment.PaymentNo); err != nil {
+		t.Fatalf("pay payment: %v", err)
+	}
+	claim := func(at time.Time) *webhookdelivery.Notification {
+		t.Helper()
+		notifications, err := repository.ClaimDue(ctx, at, time.Second, 1)
+		if err != nil || len(notifications) != 1 {
+			t.Fatalf("claim notification = %+v, err = %v", notifications, err)
+		}
+		return notifications[0]
+	}
+	now := time.Now().UTC().Add(time.Second)
+	first := claim(now)
+	claim(now.Add(2 * time.Second))
+	if err := repository.MarkSucceeded(ctx, first.ID, first.ClaimVersion, now); err != nil {
+		t.Fatalf("record stale success: %v", err)
+	}
+	if status, err := repository.MarkFailed(ctx, first.ID, first.ClaimVersion, now, now, "stale failure"); err != nil || status != "" {
+		t.Fatalf("record stale failure: status = %q, err = %v", status, err)
+	}
+	notifications, err := repository.ListByParentKey(ctx, payment.PaymentNo)
+	if err != nil || len(notifications) != 1 || notifications[0].Status != webhookstore.StatusDelivering || notifications[0].AttemptCount != 2 {
+		t.Fatalf("active notification = %+v, err = %v", notifications, err)
+	}
+	third := claim(now.Add(4 * time.Second))
+	retryTime := now.Add(6 * time.Second)
+	if due, err := repository.ClaimDue(ctx, retryTime, time.Second, 1); err != nil || len(due) != 0 {
+		t.Fatalf("expire final lease: due = %+v, err = %v", due, err)
+	}
+	if _, err := repository.RetryByEventType(ctx, payment.PaymentNo, model.EventTypePaymentPaid, retryTime); err != nil {
+		t.Fatalf("retry expired final lease: %v", err)
+	}
+	current := claim(retryTime)
+	if current.AttemptCount != 1 || current.ClaimVersion <= third.ClaimVersion {
+		t.Fatalf("manual retry claim = %+v", current)
+	}
+	if err := repository.MarkSucceeded(ctx, first.ID, first.ClaimVersion, retryTime); err != nil {
+		t.Fatalf("record old success after manual retry: %v", err)
+	}
+	if status, err := repository.MarkFailed(ctx, third.ID, third.ClaimVersion, retryTime, retryTime, "stale failure"); err != nil || status != "" {
+		t.Fatalf("record old failure after manual retry: status = %q, err = %v", status, err)
+	}
+	notifications, err = repository.ListByParentKey(ctx, payment.PaymentNo)
+	if err != nil || len(notifications) != 1 || notifications[0].Status != webhookstore.StatusDelivering || notifications[0].AttemptCount != 1 {
+		t.Fatalf("reclaimed notification = %+v, err = %v", notifications, err)
+	}
+	if err := repository.MarkSucceeded(ctx, current.ID, current.ClaimVersion, retryTime); err != nil {
+		t.Fatalf("complete current notification: %v", err)
+	}
+	notifications, err = repository.ListByParentKey(ctx, payment.PaymentNo)
+	if err != nil || len(notifications) != 1 || notifications[0].Status != webhookstore.StatusSucceeded {
+		t.Fatalf("completed notification = %+v, err = %v", notifications, err)
+	}
+}
+
 func makeNotificationDue(t *testing.T, id int64) {
 	t.Helper()
 	if _, err := testPool.Exec(

@@ -181,7 +181,7 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 	if err := testPool.QueryRow(ctx, `SELECT now()`).Scan(&availableAt); err != nil {
 		t.Fatalf("read database time: %v", err)
 	}
-	if err := repository.MarkFailed(
+	if dead, err := repository.MarkFailed(
 		ctx,
 		first[0].ID,
 		first[0].Attempts,
@@ -189,8 +189,8 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 		availableAt,
 		"temporary",
 		false,
-	); err != nil {
-		t.Fatalf("requeue event: %v", err)
+	); err != nil || dead {
+		t.Fatalf("requeue event: dead = %t, error = %v", dead, err)
 	}
 
 	second, err := repository.Claim(ctx, 1, time.Minute)
@@ -200,7 +200,7 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 	if len(second) != 1 || second[0].Attempts != 2 {
 		t.Fatalf("second claim = %+v, want two attempts", second)
 	}
-	if err := repository.MarkFailed(
+	if dead, err := repository.MarkFailed(
 		ctx,
 		second[0].ID,
 		second[0].Attempts,
@@ -208,8 +208,8 @@ func TestRepositoryRetriesFailedEventThenDeadLetters(t *testing.T) {
 		availableAt,
 		"permanent",
 		false,
-	); err != nil {
-		t.Fatalf("dead-letter event: %v", err)
+	); err != nil || !dead {
+		t.Fatalf("dead-letter event: dead = %t, error = %v", dead, err)
 	}
 
 	third, err := repository.Claim(ctx, 1, time.Minute)
@@ -311,16 +311,16 @@ WHERE id = $1`,
 	if err := repository.MarkPublished(ctx, first[0].ID, first[0].Attempts); err != nil {
 		t.Fatalf("mark stale claim published: %v", err)
 	}
-	if err := repository.MarkFailed(
+	if dead, err := repository.MarkFailed(
 		ctx,
 		first[0].ID,
 		first[0].Attempts,
 		5,
 		time.Now(),
 		"stale",
-		false,
-	); err != nil {
-		t.Fatalf("mark stale claim failed: %v", err)
+		true,
+	); err != nil || dead {
+		t.Fatalf("mark stale claim failed: dead = %t, error = %v", dead, err)
 	}
 
 	var status string

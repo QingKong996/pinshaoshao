@@ -15,6 +15,7 @@ export type FeedListResponse = {
   page_size: number
   total: number
   total_pages: number
+  next_product_id?: number | null
 }
 
 export type ProductSKU = {

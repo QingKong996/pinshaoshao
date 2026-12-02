@@ -57,6 +57,19 @@ describe("OrderRefundPanel", () => {
     expect(screen.getByText("Refund amount")).toBeVisible()
   })
 
+  it("shows a refund awaiting review after automatic retries stop", async () => {
+    const pending = refundResponse("pending")
+    server.use(
+      http.get("*/api/v1/orders/7/payment", () => HttpResponse.json({
+        ...pending,
+        refund: { ...pending.refund, retry_stopped: true },
+      })),
+    )
+    renderWithProviders(<OrderRefundPanel orderID={7} />)
+    expect(await screen.findByText("Refund under review")).toBeVisible()
+    expect(screen.queryByText("Refund failed")).not.toBeInTheDocument()
+  })
+
   it("polls for a late refund and stops after it succeeds", async () => {
     vi.useFakeTimers()
     const intervalSpy = vi.spyOn(globalThis, "setInterval")

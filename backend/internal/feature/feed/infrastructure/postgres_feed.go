@@ -20,8 +20,7 @@ JOIN inventory_items ii ON ii.sku_id = ps.id
 LEFT JOIN product_categories pc ON pc.id = p.category_id
 WHERE p.status = 'on_shelf'
   AND s.status = 'active'
-  AND ii.total_stock - ii.frozen_stock > 0
-GROUP BY p.id, s.name, pc.name`
+  AND ii.total_stock - ii.frozen_stock > 0`
 
 const feedProductCount = `SELECT COUNT(*)::BIGINT
 FROM products p
@@ -45,42 +44,46 @@ func NewFeedRepository(pool *pgxpool.Pool) *FeedRepository {
 	return &FeedRepository{pool: pool}
 }
 
-func (r *FeedRepository) List(ctx context.Context, userID int, page int, pageSize int) (*application.FeedResult, error) {
-	var total int64
-	if err := r.pool.QueryRow(ctx, feedProductCount).Scan(&total); err != nil {
-		return nil, fmt.Errorf("repository.ListFeed: count: %w", err)
-	}
-
-	items := make([]application.FeedItem, 0)
-	if total > 0 {
-		// The buyer ID seeds a stable product order across paginated requests.
-		query := feedProductSelect + `
+func (r *FeedRepository) List(ctx context.Context, userID int, page int, pageSize int, afterProductID int) (*application.FeedResult, error) {
+	const query = feedProductSelect + `
+  AND ($4::BIGINT = 0 OR (hashtextextended(p.id::text, $1::BIGINT), p.id) >
+     (hashtextextended($4::BIGINT::text, $1::BIGINT), $4::BIGINT))
+GROUP BY p.id, s.name, pc.name
 ORDER BY hashtextextended(p.id::text, $1::BIGINT), p.id
 LIMIT $2 OFFSET $3`
-		rows, err := r.pool.Query(ctx, query, userID, pageSize, (page-1)*pageSize)
+	result := &application.FeedResult{Items: make([]application.FeedItem, 0), Page: page, PageSize: pageSize}
+	offset := 0
+	if afterProductID == 0 {
+		offset = (page - 1) * pageSize
+	}
+	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, feedProductCount).Scan(&result.Total); err != nil || result.Total == 0 {
+			return err
+		}
+		rows, err := tx.Query(ctx, query, userID, pageSize+1, offset, afterProductID)
 		if err != nil {
-			return nil, fmt.Errorf("repository.ListFeed: query: %w", err)
+			return err
 		}
 		defer rows.Close()
 
 		for rows.Next() {
 			item, err := scanFeedItem(rows)
 			if err != nil {
-				return nil, fmt.Errorf("repository.ListFeed: scan: %w", err)
+				return err
 			}
-			items = append(items, *item)
+			result.Items = append(result.Items, *item)
 		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("repository.ListFeed: rows: %w", err)
-		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("repository.ListFeed: %w", err)
 	}
-
-	return &application.FeedResult{
-		Items:    items,
-		Page:     page,
-		PageSize: pageSize,
-		Total:    total,
-	}, nil
+	if len(result.Items) > pageSize {
+		nextID := result.Items[pageSize-1].ID
+		result.NextProductID = &nextID
+		result.Items = result.Items[:pageSize]
+	}
+	return result, nil
 }
 
 func scanFeedItem(row pgx.Row) (*application.FeedItem, error) {

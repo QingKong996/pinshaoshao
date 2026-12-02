@@ -53,7 +53,7 @@ func (c *DashboardController) Overview(ctx *gin.Context) {
 		SKUCount:            stats.SKUCount,
 		CategoryCount:       stats.CategoryCount,
 		TotalStock:          stats.TotalStock,
-		InventoryValueCents: stats.InventoryValueCents,
+		InventoryValueCents: httpx.Cents(stats.InventoryValueCents),
 		OutOfStockSKUCount:  stats.OutOfStockSKUCount,
 	})
 }

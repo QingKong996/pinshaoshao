@@ -20,7 +20,7 @@ import type {
 } from "../types"
 import {
   useDeleteProduct,
-  useUpdateProduct,
+  useUpdateProductStatus,
 } from "../model/mutations"
 import { describeConsoleError } from "../model/errors"
 import { useProducts, useProductCategories } from "../model/queries"
@@ -88,7 +88,7 @@ export default function MerchantConsoleProductsPage({
     }),
   )
   const categories = useProductCategories()
-  const updateProductMutation = useUpdateProduct(onCatalogChanged)
+  const updateProductMutation = useUpdateProductStatus(onCatalogChanged)
   const deleteProductMutation = useDeleteProduct(onCatalogChanged)
 
   const actionError =
@@ -97,6 +97,10 @@ export default function MerchantConsoleProductsPage({
   const items = products.data?.items ?? EMPTY_PRODUCTS
   const total = products.data?.total ?? 0
   const totalPages = products.data?.total_pages ?? 0
+  const lastPage = Math.max(1, totalPages)
+  if (products.data?.page === page && page > lastPage) {
+    setPage(lastPage)
+  }
   const hasFilters =
     debouncedSearch.trim() !== "" ||
     statusFilter !== ALL ||
@@ -135,12 +139,6 @@ export default function MerchantConsoleProductsPage({
     setForm({ open: true, product })
   }, [])
 
-  function goToPreviousPageIfLastItem() {
-    if (items.length === 1 && page > 1) {
-      setPage(page - 1)
-    }
-  }
-
   function confirmShelfStatusChange() {
     if (!shelfStatusTarget) {
       return
@@ -150,19 +148,9 @@ export default function MerchantConsoleProductsPage({
     updateProductMutation.mutate(
       {
         productID: shelfStatusTarget.id,
-        input: {
-          name: shelfStatusTarget.name,
-          description: shelfStatusTarget.description,
-          category_id: shelfStatusTarget.category_id,
-          status: willBeOnShelf ? "on_shelf" : "off_shelf",
-        },
+        status: willBeOnShelf ? "on_shelf" : "off_shelf",
       },
       {
-        onSuccess: () => {
-          if (statusFilter !== ALL) {
-            goToPreviousPageIfLastItem()
-          }
-        },
         onSettled: () => setShelfStatusTarget(null),
       },
     )
@@ -177,9 +165,6 @@ export default function MerchantConsoleProductsPage({
       return
     }
     deleteProductMutation.mutate(deleteTarget.id, {
-      onSuccess: () => {
-        goToPreviousPageIfLastItem()
-      },
       onSettled: () => setDeleteTarget(null),
     })
   }

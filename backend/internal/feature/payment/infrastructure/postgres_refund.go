@@ -17,7 +17,7 @@ import (
 
 const refundColumns = `id, refund_no::text, payment_id, amount_cents, reason,
 status::text, provider_refund_no, refunded_at, failed_at, last_error,
-attempts, next_attempt_at, created_at, updated_at`
+attempts, next_attempt_at, retry_stopped_at, created_at, updated_at`
 
 type RefundRepository struct {
 	pool *pgxpool.Pool
@@ -78,7 +78,7 @@ func (r *RefundRepository) ClaimDue(
 WITH due AS (
     SELECT r.id
     FROM refunds r
-    WHERE r.status = 'pending'
+    WHERE r.status = 'pending' AND r.retry_stopped_at IS NULL
       AND r.next_attempt_at <= now()
     ORDER BY r.next_attempt_at, r.id
     LIMIT 1
@@ -93,11 +93,11 @@ claimed AS (
     WHERE r.id = due.id
     RETURNING r.id, r.refund_no, r.payment_id, r.amount_cents, r.reason,
               r.status, r.provider_refund_no, r.refunded_at, r.failed_at,
-              r.last_error, r.attempts, r.next_attempt_at, r.created_at, r.updated_at
+              r.last_error, r.attempts, r.next_attempt_at, r.retry_stopped_at, r.created_at, r.updated_at
 )
 SELECT c.id, c.refund_no::text, c.payment_id, c.amount_cents, c.reason,
        c.status::text, c.provider_refund_no, c.refunded_at, c.failed_at,
-       c.last_error, c.attempts, c.next_attempt_at, c.created_at, c.updated_at,
+       c.last_error, c.attempts, c.next_attempt_at, c.retry_stopped_at, c.created_at, c.updated_at,
        p.payment_no::text, p.provider_transaction_id
 FROM claimed c
 JOIN payments p ON p.id = c.payment_id`
@@ -117,6 +117,7 @@ JOIN payments p ON p.id = c.payment_id`
 		&refund.LastError,
 		&refund.Attempts,
 		&refund.NextAttemptAt,
+		&refund.RetryStoppedAt,
 		&refund.CreatedAt,
 		&refund.UpdatedAt,
 		&refund.PaymentNo,
@@ -134,25 +135,32 @@ JOIN payments p ON p.id = c.payment_id`
 func (r *RefundRepository) Reschedule(
 	ctx context.Context,
 	refundNo string,
+	claimedUntil time.Time,
 	nextAt time.Time,
 	lastError string,
-) error {
+	stop bool,
+) (bool, error) {
 	const query = `UPDATE refunds
-SET next_attempt_at = $2,
-    last_error = $3,
+SET next_attempt_at = $3,
+    last_error = $4,
+    retry_stopped_at = CASE WHEN $5 THEN now() ELSE NULL END,
     updated_at = now()
-WHERE refund_no = $1::uuid AND status = 'pending'`
+WHERE refund_no = $1::uuid AND status = 'pending'
+  AND retry_stopped_at IS NULL AND next_attempt_at = $2`
 
-	if _, err := r.pool.Exec(
+	tag, err := r.pool.Exec(
 		ctx,
 		query,
 		refundNo,
+		claimedUntil.UTC(),
 		nextAt.UTC(),
 		nullableRefundError(lastError),
-	); err != nil {
-		return fmt.Errorf("reschedule refund: %w", err)
+		stop,
+	)
+	if err != nil {
+		return false, fmt.Errorf("reschedule refund: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *RefundRepository) MarkSucceeded(
@@ -166,10 +174,11 @@ SET status = 'succeeded',
     provider_refund_no = $2,
     refunded_at = $3,
     failed_at = NULL,
+    retry_stopped_at = NULL,
     last_error = NULL,
     updated_at = now()
 WHERE refund_no = $1::uuid
-  AND status IN ('pending', 'succeeded')`
+  AND status = 'pending'`
 	tag, err := r.pool.Exec(ctx, query, refundNo, providerRefundNo, refundedAt.UTC())
 	if err != nil {
 		return fmt.Errorf("mark refund succeeded: %w", err)
@@ -201,38 +210,21 @@ WHERE refund_no = $1::uuid
 func (r *RefundRepository) MarkFailed(
 	ctx context.Context,
 	refundNo string,
+	claimedUntil time.Time,
 	cause string,
-) error {
+) (bool, error) {
 	const query = `UPDATE refunds
 SET status = 'failed',
     failed_at = now(),
     last_error = $2,
     updated_at = now()
-WHERE refund_no = $1::uuid AND status = 'pending'`
-	tag, err := r.pool.Exec(ctx, query, refundNo, cause)
+WHERE refund_no = $1::uuid AND status = 'pending'
+  AND retry_stopped_at IS NULL AND next_attempt_at = $3`
+	tag, err := r.pool.Exec(ctx, query, refundNo, cause, claimedUntil.UTC())
 	if err != nil {
-		return fmt.Errorf("mark refund failed: %w", err)
+		return false, fmt.Errorf("mark refund failed: %w", err)
 	}
-	if tag.RowsAffected() == 1 {
-		return nil
-	}
-
-	var status string
-	if err := r.pool.QueryRow(
-		ctx,
-		`SELECT status::text FROM refunds WHERE refund_no = $1::uuid`,
-		refundNo,
-	).Scan(&status); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrRefundNotFound
-		}
-		return fmt.Errorf("check refund after failure: %w", err)
-	}
-	if domain.RefundStatus(status) == domain.RefundStatusFailed ||
-		domain.RefundStatus(status) == domain.RefundStatusSucceeded {
-		return nil
-	}
-	return domain.ErrPaymentConflict
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *RefundRepository) RetryFailed(
@@ -243,10 +235,11 @@ func (r *RefundRepository) RetryFailed(
 SET status = 'pending',
     failed_at = NULL,
     last_error = NULL,
+    retry_stopped_at = NULL,
     attempts = 0,
     next_attempt_at = now(),
     updated_at = now()
-WHERE refund_no = $1::uuid AND status = 'failed'`
+WHERE refund_no = $1::uuid AND (status = 'failed' OR retry_stopped_at IS NOT NULL)`
 
 	tag, err := r.pool.Exec(ctx, query, refundNo)
 	if err != nil {
@@ -281,13 +274,14 @@ func (r *RefundRepository) RetryFailedForPayment(
 SET status = 'pending',
     failed_at = NULL,
     last_error = NULL,
+    retry_stopped_at = NULL,
     attempts = 0,
     next_attempt_at = now(),
     updated_at = now()
 FROM payments p
 WHERE r.payment_id = p.id
   AND p.payment_no = $1::uuid
-  AND r.status = 'failed'`
+  AND (r.status = 'failed' OR r.retry_stopped_at IS NOT NULL)`
 
 	tag, err := r.pool.Exec(ctx, query, paymentNo)
 	if err != nil {
@@ -361,6 +355,7 @@ func scanRefund(row rowScanner) (*domain.Refund, error) {
 		&refund.LastError,
 		&refund.Attempts,
 		&refund.NextAttemptAt,
+		&refund.RetryStoppedAt,
 		&refund.CreatedAt,
 		&refund.UpdatedAt,
 	); err != nil {

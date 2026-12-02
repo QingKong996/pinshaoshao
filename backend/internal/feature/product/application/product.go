@@ -37,6 +37,7 @@ type ProductRepository interface {
 	GetProductSummaryByID(ctx context.Context, shopID int, productID int) (*ProductSummary, error)
 	ListProductSummaries(ctx context.Context, shopID int, filter ProductListFilter) (*ProductListResult, error)
 	UpdateProduct(ctx context.Context, product *domain.Product) error
+	UpdateProductStatus(ctx context.Context, product *domain.Product) error
 	LockProduct(ctx context.Context, shopID int, productID int) error
 	DeleteProduct(ctx context.Context, shopID int, productID int) error
 }
@@ -101,17 +102,9 @@ func (s *ProductService) Create(ctx context.Context, shopID int, input CreatePro
 	if err != nil {
 		return nil, fmt.Errorf("service.CreateProduct: %w", err)
 	}
-	if err := s.validateCategory(ctx, shopID, input.CategoryID); err != nil {
-		return nil, fmt.Errorf("service.CreateProduct: %w", err)
-	}
-
-	if err := s.productRepository.CreateProduct(ctx, product); err != nil {
-		return nil, fmt.Errorf("service.CreateProduct: %w", err)
-	}
-
-	created, err := s.productRepository.GetProductSummaryByID(ctx, shopID, product.ID)
+	created, err := s.writeProduct(ctx, product, s.productRepository.CreateProduct)
 	if err != nil {
-		return nil, fmt.Errorf("service.CreateProduct: get created product: %w", err)
+		return nil, fmt.Errorf("service.CreateProduct: %w", err)
 	}
 	return created, nil
 }
@@ -122,19 +115,39 @@ func (s *ProductService) Update(ctx context.Context, shopID int, productID int, 
 	if err := product.Revise(input.Name, input.Description, input.CategoryID, input.Status); err != nil {
 		return nil, fmt.Errorf("service.UpdateProduct: %w", err)
 	}
-	if err := s.validateCategory(ctx, shopID, input.CategoryID); err != nil {
-		return nil, fmt.Errorf("service.UpdateProduct: %w", err)
-	}
-
-	if err := s.productRepository.UpdateProduct(ctx, product); err != nil {
-		return nil, fmt.Errorf("service.UpdateProduct: %w", err)
-	}
-
-	updated, err := s.productRepository.GetProductSummaryByID(ctx, shopID, productID)
+	updated, err := s.writeProduct(ctx, product, s.productRepository.UpdateProduct)
 	if err != nil {
-		return nil, fmt.Errorf("service.UpdateProduct: get updated product: %w", err)
+		return nil, fmt.Errorf("service.UpdateProduct: %w", err)
 	}
 	return updated, nil
+}
+
+func (service *ProductService) UpdateStatus(ctx context.Context, shopID int, productID int, status domain.ProductStatus) (*ProductSummary, error) {
+	product := &domain.Product{ID: productID, ShopID: shopID}
+	if err := product.ChangeStatus(status); err != nil {
+		return nil, err
+	}
+	updated, err := service.writeProduct(ctx, product, service.productRepository.UpdateProductStatus)
+	if err != nil {
+		return nil, fmt.Errorf("service.UpdateProductStatus: %w", err)
+	}
+	return updated, nil
+}
+
+func (service *ProductService) writeProduct(ctx context.Context, product *domain.Product, write func(context.Context, *domain.Product) error) (*ProductSummary, error) {
+	var summary *ProductSummary
+	err := service.transactor.WithinTx(ctx, func(txCtx context.Context) error {
+		if err := service.validateCategory(txCtx, product.ShopID, product.CategoryID); err != nil {
+			return err
+		}
+		if err := write(txCtx, product); err != nil {
+			return err
+		}
+		var err error
+		summary, err = service.productRepository.GetProductSummaryByID(txCtx, product.ShopID, product.ID)
+		return err
+	})
+	return summary, err
 }
 
 // Delete removes a product of the shop; its SKUs are removed with it.

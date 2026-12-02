@@ -2,9 +2,11 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -91,15 +93,17 @@ func (r *Repository) MarkFailed(
 	availableAt time.Time,
 	cause string,
 	permanent bool,
-) error {
+) (bool, error) {
 	const query = `UPDATE outbox_events
 SET status = CASE WHEN $2 OR attempts - retry_base >= $3 THEN 'dead' ELSE 'pending' END,
     available_at = $4,
     locked_until = NULL,
     last_error = $5,
     updated_at = now()
-WHERE id = $1 AND attempts = $6 AND status = 'processing'`
-	if _, err := r.pool.Exec(
+WHERE id = $1 AND attempts = $6 AND status = 'processing'
+RETURNING status = 'dead'`
+	var dead bool
+	err := r.pool.QueryRow(
 		ctx,
 		query,
 		eventID,
@@ -108,8 +112,12 @@ WHERE id = $1 AND attempts = $6 AND status = 'processing'`
 		availableAt,
 		cause,
 		attempts,
-	); err != nil {
-		return fmt.Errorf("mark outbox event failed: %w", err)
+	).Scan(&dead)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
-	return nil
+	if err != nil {
+		return false, fmt.Errorf("mark outbox event failed: %w", err)
+	}
+	return dead, nil
 }

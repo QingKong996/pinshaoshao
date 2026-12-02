@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"math/big"
+	"time"
+)
 
 type CartItemAvailability string
 
@@ -81,6 +84,6 @@ func (i CartItem) Availability() CartItemAvailability {
 	}
 }
 
-func (i CartItem) LineTotalCents() int64 {
-	return i.UnitPriceCents * int64(i.Quantity)
+func (i CartItem) LineTotalCents() string {
+	return new(big.Int).Mul(big.NewInt(i.UnitPriceCents), big.NewInt(int64(i.Quantity))).String()
 }

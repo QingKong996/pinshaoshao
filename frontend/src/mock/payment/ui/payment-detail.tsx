@@ -2,21 +2,12 @@ import { useEffect, useState } from "react"
 import {
   ArrowRight,
   ExternalLink,
-  LoaderCircle,
   RefreshCw,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/shared/ui/alert-dialog"
 import { Button } from "@/shared/ui/button"
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog"
 import { buttonVariants } from "@/shared/ui/button-variants"
 import {
   Card,
@@ -26,7 +17,6 @@ import {
   CardTitle,
 } from "@/shared/ui/card"
 import { PageHeader } from "@/shared/ui/page-header"
-import { QueryError } from "@/shared/ui/query-error"
 import { formatDateTime } from "@/shared/lib/format"
 import { cn } from "cn"
 import type { PaymentStatus, MockPayment } from "../dto/payment"
@@ -105,15 +95,6 @@ export function PaymentDetail({
         }
       />
 
-      {closePayment.error ? (
-        <QueryError
-          title={t("errors.closeTitle")}
-          description={describeClosePaymentError(closePayment.error, t)}
-          retryLabel={t("actions.dismiss")}
-          onRetry={() => closePayment.reset()}
-        />
-      ) : null}
-
       <Card className="gap-5">
         <CardContent className="grid gap-6 lg:layout-content-auto lg:items-end">
           <div className="space-y-3">
@@ -184,11 +165,19 @@ export function PaymentDetail({
         paymentStatus={payment.status}
       />
 
-      <ClosePaymentDialog
-        payment={payment}
+      <ConfirmDialog
         open={closeOpen}
+        title={t("detail.closeDialog.title")}
+        description={t("detail.closeDialog.description", { subject: payment.subject })}
+        cancelLabel={t("detail.closeDialog.cancel")}
+        confirmLabel={t("detail.closeDialog.confirm")}
+        confirmVariant="destructive"
         isPending={closePayment.isPending}
-        onOpenChange={setCloseOpen}
+        errorMessage={closePayment.error ? describeClosePaymentError(closePayment.error, t) : null}
+        onClose={() => {
+          closePayment.reset()
+          setCloseOpen(false)
+        }}
         onConfirm={() => void confirmClose()}
       />
     </div>
@@ -337,54 +326,5 @@ function StateChip({
     >
       {t(`status.${status}`)}
     </span>
-  )
-}
-
-function ClosePaymentDialog({
-  payment,
-  open,
-  isPending,
-  onOpenChange,
-  onConfirm,
-}: {
-  payment: MockPayment
-  open: boolean
-  isPending: boolean
-  onOpenChange: (open: boolean) => void
-  onConfirm: () => void
-}) {
-  const { t } = useTranslation("mockpayment")
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!isPending) {
-          onOpenChange(nextOpen)
-        }
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("detail.closeDialog.title")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("detail.closeDialog.description", {
-              subject: payment.subject,
-            })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>
-            {t("detail.closeDialog.cancel")}
-          </AlertDialogCancel>
-          <Button variant="destructive" disabled={isPending} onClick={onConfirm}>
-            {isPending ? (
-              <LoaderCircle className="animate-spin" aria-hidden />
-            ) : null}
-            {t("detail.closeDialog.confirm")}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   )
 }

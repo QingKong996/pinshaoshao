@@ -101,6 +101,7 @@ func newShipmentResponse(shipment *model.Shipment) dto.ShipmentResponse {
 	events := make([]dto.ShipmentEventResponse, 0, len(shipment.Events))
 	for _, event := range shipment.Events {
 		events = append(events, dto.ShipmentEventResponse{
+			EventID:     event.EventID,
 			Sequence:    event.Sequence,
 			Status:      string(event.Status),
 			EventType:   event.EventType,

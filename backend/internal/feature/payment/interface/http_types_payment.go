@@ -29,6 +29,7 @@ type PaymentRefundResponse struct {
 	ProviderRefundNo *string    `json:"provider_refund_no"`
 	RefundedAt       *time.Time `json:"refunded_at"`
 	FailedAt         *time.Time `json:"failed_at"`
+	RetryStopped     bool       `json:"retry_stopped,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }

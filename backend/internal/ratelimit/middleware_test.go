@@ -132,7 +132,7 @@ func TestUserMiddleware(t *testing.T) {
 	}
 }
 
-func TestUserMiddlewareFailsOpen(t *testing.T) {
+func TestUserMiddlewareReturnsServiceUnavailableOnLimiterFailure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	handlerCalled := false
@@ -147,7 +147,7 @@ func TestUserMiddlewareFailsOpen(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil))
 
-	if rec.Code != http.StatusOK || !handlerCalled {
+	if rec.Code != http.StatusServiceUnavailable || handlerCalled {
 		t.Fatalf("status = %d, handler called = %v", rec.Code, handlerCalled)
 	}
 }

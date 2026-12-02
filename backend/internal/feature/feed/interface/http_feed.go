@@ -16,7 +16,7 @@ import (
 )
 
 type FeedService interface {
-	List(ctx context.Context, userID int, page int, pageSize int) (*application.FeedResult, error)
+	List(ctx context.Context, userID int, page int, pageSize int, afterProductID int) (*application.FeedResult, error)
 	Get(ctx context.Context, productID int) (*application.ProductDetail, error)
 }
 
@@ -60,12 +60,17 @@ func (c *FeedController) List(ctx *gin.Context) {
 	if req.PageSize != nil {
 		pageSize = *req.PageSize
 	}
+	afterProductID := 0
+	if req.AfterProductID != nil {
+		afterProductID = *req.AfterProductID
+	}
 
 	result, err := c.feedService.List(
 		ctx.Request.Context(),
 		authctx.MustUserID(ctx),
 		page,
 		pageSize,
+		afterProductID,
 	)
 	if err != nil {
 		if errors.Is(err, application.ErrInvalidFeedQuery) {
@@ -91,11 +96,12 @@ func (c *FeedController) List(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, FeedListResponse{
-		Items:      items,
-		Page:       result.Page,
-		PageSize:   result.PageSize,
-		Total:      result.Total,
-		TotalPages: totalPages,
+		Items:         items,
+		Page:          result.Page,
+		PageSize:      result.PageSize,
+		Total:         result.Total,
+		TotalPages:    totalPages,
+		NextProductID: result.NextProductID,
 	})
 }
 

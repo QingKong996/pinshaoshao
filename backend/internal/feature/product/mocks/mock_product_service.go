@@ -11,7 +11,8 @@ package mocks
 
 import (
 	context "context"
-	"pinshaoshao/internal/feature/product/application"
+	application "pinshaoshao/internal/feature/product/application"
+	domain "pinshaoshao/internal/feature/product/domain"
 	reflect "reflect"
 
 	gomock "go.uber.org/mock/gomock"
@@ -113,4 +114,19 @@ func (m *MockProductService) Update(ctx context.Context, shopID, productID int, 
 func (mr *MockProductServiceMockRecorder) Update(ctx, shopID, productID, input any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockProductService)(nil).Update), ctx, shopID, productID, input)
+}
+
+// UpdateStatus mocks base method.
+func (m *MockProductService) UpdateStatus(ctx context.Context, shopID, productID int, status domain.ProductStatus) (*application.ProductSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateStatus", ctx, shopID, productID, status)
+	ret0, _ := ret[0].(*application.ProductSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateStatus indicates an expected call of UpdateStatus.
+func (mr *MockProductServiceMockRecorder) UpdateStatus(ctx, shopID, productID, status any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockProductService)(nil).UpdateStatus), ctx, shopID, productID, status)
 }

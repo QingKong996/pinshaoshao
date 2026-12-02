@@ -291,13 +291,15 @@ func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	if claimed == nil || claimed.RefundNo != refund.RefundNo || claimed.Attempts != 1 {
 		t.Fatalf("claimed refund = %+v", claimed)
 	}
-	if err := refundRepository.Reschedule(
+	if recorded, err := refundRepository.Reschedule(
 		ctx,
 		claimed.RefundNo,
+		claimed.NextAttemptAt,
 		databasePast(t),
 		"temporary error",
-	); err != nil {
-		t.Fatalf("reschedule refund: %v", err)
+		false,
+	); err != nil || !recorded {
+		t.Fatalf("reschedule refund: recorded = %t, err = %v", recorded, err)
 	}
 	claimedAgain, err := refundRepository.ClaimDue(ctx, time.Minute)
 	if err != nil {
@@ -306,8 +308,8 @@ func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	if claimedAgain == nil || claimedAgain.Attempts != 2 {
 		t.Fatalf("claimed again = %+v", claimedAgain)
 	}
-	if err := refundRepository.MarkFailed(ctx, claimedAgain.RefundNo, "provider rejected"); err != nil {
-		t.Fatalf("mark refund failed: %v", err)
+	if recorded, err := refundRepository.MarkFailed(ctx, claimedAgain.RefundNo, claimedAgain.NextAttemptAt, "provider rejected"); err != nil || !recorded {
+		t.Fatalf("mark refund failed: recorded = %t, err = %v", recorded, err)
 	}
 	if err := refundRepository.RetryFailed(ctx, claimedAgain.RefundNo); err != nil {
 		t.Fatalf("retry failed refund: %v", err)
@@ -318,6 +320,23 @@ func TestRefundRepositoryClaimsReschedulesAndRetries(t *testing.T) {
 	}
 	if retried == nil || retried.RefundNo != refund.RefundNo || retried.Attempts != 1 {
 		t.Fatalf("retried refund = %+v", retried)
+	}
+	if recorded, err := refundRepository.Reschedule(ctx, retried.RefundNo, retried.NextAttemptAt, databasePast(t), "provider result unknown", true); err != nil || !recorded {
+		t.Fatalf("stop refund retry: recorded = %t, err = %v", recorded, err)
+	}
+	stopped, err := refundRepository.GetByPayment(ctx, payment.ID)
+	if err != nil || stopped == nil || stopped.RetryStoppedAt == nil || stopped.Status != domain.RefundStatusPending {
+		t.Fatalf("refund awaiting review = %+v, err = %v", stopped, err)
+	}
+	if due, err := refundRepository.ClaimDue(ctx, time.Minute); err != nil || due != nil {
+		t.Fatalf("claim stopped refund = %+v, err = %v", due, err)
+	}
+	if err := repository.RetryRefundForPayment(ctx, payment.PaymentNo); err != nil {
+		t.Fatalf("manually retry refund after review: %v", err)
+	}
+	resumed, err := refundRepository.ClaimDue(ctx, time.Minute)
+	if err != nil || resumed == nil || resumed.RefundNo != refund.RefundNo || resumed.RetryStoppedAt != nil || resumed.Attempts != 1 {
+		t.Fatalf("resumed refund = %+v, err = %v", resumed, err)
 	}
 }
 
@@ -390,8 +409,8 @@ func TestPaymentRepositoryRetriesDeadDuplicateRefundWithOriginalPayload(t *testi
 	}
 	before := claim()
 	nextAt := databasePast(t)
-	if err := outboxRepository.MarkFailed(ctx, before.ID, before.Attempts, 1, nextAt, "retry budget exhausted", false); err != nil {
-		t.Fatalf("dead-letter event: %v", err)
+	if dead, err := outboxRepository.MarkFailed(ctx, before.ID, before.Attempts, 1, nextAt, "retry budget exhausted", false); err != nil || !dead {
+		t.Fatalf("dead-letter event: dead = %t, error = %v", dead, err)
 	}
 	if err := repository.RetryDuplicateRefund(ctx, otherPayment.PaymentNo, before.ID); !errors.Is(err, domain.ErrRefundNotFound) {
 		t.Fatalf("retry on the wrong payment = %v", err)
@@ -407,8 +426,8 @@ func TestPaymentRepositoryRetriesDeadDuplicateRefundWithOriginalPayload(t *testi
 	if err := outboxRepository.MarkPublished(ctx, before.ID, before.Attempts); err != nil {
 		t.Fatalf("complete stale claim: %v", err)
 	}
-	if err := outboxRepository.MarkFailed(ctx, firstRetry.ID, firstRetry.Attempts, 2, nextAt, "temporary", false); err != nil {
-		t.Fatalf("fail the first retry: %v", err)
+	if dead, err := outboxRepository.MarkFailed(ctx, firstRetry.ID, firstRetry.Attempts, 2, nextAt, "temporary", false); err != nil || dead {
+		t.Fatalf("fail the first retry: dead = %t, error = %v", dead, err)
 	}
 	secondRetry := claim()
 	if err := outboxRepository.MarkPublished(ctx, secondRetry.ID, secondRetry.Attempts); err != nil {
@@ -416,6 +435,75 @@ func TestPaymentRepositoryRetriesDeadDuplicateRefundWithOriginalPayload(t *testi
 	}
 	if err := repository.RetryDuplicateRefund(ctx, payment.PaymentNo, secondRetry.ID); !errors.Is(err, domain.ErrPaymentConflict) {
 		t.Fatalf("retry published refund = %v", err)
+	}
+}
+
+func TestPaymentRepositoryListsDeadDuplicateRefunds(t *testing.T) {
+	resetPaymentDatabase(t)
+	ctx := context.Background()
+	userID := insertUser(t, "buyer01")
+	repository := newPaymentRepository()
+	payment, err := repository.CreatePending(ctx, uuid.NewString(), insertOrder(t, userID, 3998), 3998)
+	if err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+
+	refunds := []domain.DuplicateRefund{
+		domain.NewDuplicateRefund(payment, uuid.NewString()),
+		domain.NewDuplicateRefund(payment, uuid.NewString()),
+	}
+	for _, refund := range refunds {
+		if err := repository.EnqueueDuplicateRefund(ctx, refund); err != nil {
+			t.Fatalf("enqueue duplicate refund: %v", err)
+		}
+	}
+	if err := outbox.NewWriter(testPool).Enqueue(ctx, outbox.Event{
+		Key:           "unrelated-provider-close",
+		Topic:         outbox.TopicPaymentCloseProvider,
+		AggregateType: "payment",
+		AggregateID:   payment.ID,
+		Payload:       []byte(`{}`),
+	}); err != nil {
+		t.Fatalf("enqueue unrelated event: %v", err)
+	}
+
+	outboxRepository := outbox.NewRepository(testPool)
+	events, err := outboxRepository.Claim(ctx, 3, time.Minute)
+	if err != nil || len(events) != 3 {
+		t.Fatalf("claimed events = %v, error = %v", events, err)
+	}
+	nextAt := databasePast(t)
+	for _, event := range events {
+		if dead, err := outboxRepository.MarkFailed(ctx, event.ID, event.Attempts, 1, nextAt, "provider unavailable", false); err != nil || !dead {
+			t.Fatalf("dead-letter event %d: dead = %t, error = %v", event.ID, dead, err)
+		}
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE outbox_events SET updated_at = $1`, nextAt); err != nil {
+		t.Fatalf("set a common dead-letter timestamp: %v", err)
+	}
+
+	var newestEventID int64
+	for index, expected := range []domain.DuplicateRefund{refunds[1], refunds[0]} {
+		items, total, err := repository.ListDeadDuplicateRefunds(ctx, index+1, 1)
+		if err != nil || total != 2 || len(items) != 1 {
+			t.Fatalf("dead refund page %d: items = %+v, total = %d, error = %v", index+1, items, total, err)
+		}
+		item := items[0]
+		if item.PaymentNo != payment.PaymentNo || item.RefundNo != expected.RefundNo ||
+			item.ProviderTransactionID != expected.ProviderTransactionID || item.Attempts != 1 ||
+			item.LastError != "provider unavailable" || !item.DeadAt.Equal(nextAt) {
+			t.Fatalf("unexpected dead refund: %+v", item)
+		}
+		if index == 0 {
+			newestEventID = item.EventID
+		}
+	}
+	if err := repository.RetryDuplicateRefund(ctx, payment.PaymentNo, newestEventID); err != nil {
+		t.Fatalf("retry listed refund: %v", err)
+	}
+	items, total, err := repository.ListDeadDuplicateRefunds(ctx, 1, 10)
+	if err != nil || total != 1 || len(items) != 1 || items[0].RefundNo != refunds[0].RefundNo {
+		t.Fatalf("dead refunds after retry: items = %+v, total = %d, error = %v", items, total, err)
 	}
 }
 

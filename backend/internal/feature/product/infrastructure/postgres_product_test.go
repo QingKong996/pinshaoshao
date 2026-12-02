@@ -84,6 +84,26 @@ func TestProductRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("updates shelf status without replacing other fields", func(t *testing.T) {
+		resetDatabase(t)
+		shop := insertShop(t)
+		product := insertProduct(t, shop.ID)
+		product.Name = "Current name"
+		product.Description = "Current description"
+		if err := productRepository.UpdateProduct(ctx, product); err != nil {
+			t.Fatalf("edit product: %v", err)
+		}
+		if err := productRepository.UpdateProductStatus(ctx, &domain.Product{
+			ID: product.ID, ShopID: shop.ID, Status: domain.ProductStatusOnShelf,
+		}); err != nil {
+			t.Fatalf("put product on shelf: %v", err)
+		}
+		stored, err := productRepository.GetProductByID(ctx, product.ID)
+		if err != nil || stored.Name != product.Name || stored.Description != product.Description || stored.Status != domain.ProductStatusOnShelf {
+			t.Fatalf("stored product = %+v, err = %v", stored, err)
+		}
+	})
+
 	t.Run("returns not found when updating an unknown product", func(t *testing.T) {
 		resetDatabase(t)
 

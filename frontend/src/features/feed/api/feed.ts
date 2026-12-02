@@ -3,9 +3,9 @@ import type { FeedListResponse, ProductDetail } from "../types"
 
 const FEED_PAGE_SIZE = 20
 
-export async function listFeed(page: number) {
+export async function listFeed(page: number, afterProductID?: number) {
   const { data } = await buyerApiClient.get<FeedListResponse>("/feed", {
-    params: { page, page_size: FEED_PAGE_SIZE },
+    params: { page, page_size: FEED_PAGE_SIZE, after_product_id: afterProductID },
   })
   return data
 }

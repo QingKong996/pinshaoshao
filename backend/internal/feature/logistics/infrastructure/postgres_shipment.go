@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"pinshaoshao/internal/feature/logistics/application"
 	"strings"
+	"time"
 
 	"pinshaoshao/internal/database"
 	"pinshaoshao/internal/feature/logistics/domain"
@@ -95,7 +96,15 @@ RETURNING ` + shipmentColumns
 		shipment.DeliveredAt,
 	))
 	if err == nil {
-		inserted.Events = make([]domain.Event, 0)
+		for _, event := range shipment.Events {
+			if err := insertShipmentEvent(ctx, db, inserted.ID, event); err != nil {
+				return nil, false, err
+			}
+		}
+		inserted.Events, err = loadEvents(ctx, db, inserted.ID)
+		if err != nil {
+			return nil, false, err
+		}
 		return inserted, true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -288,17 +297,16 @@ WHERE id = $1`, shipment.ID, shipment.ProviderTrackingNo, shipment.Status,
 		return nil, domain.ErrShipmentConflict
 	}
 
-	eventTag, err := db.Exec(ctx, `INSERT INTO shipment_events
-    (shipment_id, event_id, sequence, status, event_type, description, location, occurred_at)
-VALUES ($1, $2::uuid, $3, $4::shipment_status, $5, $6, $7, $8)
-ON CONFLICT (shipment_id, sequence) DO NOTHING`, shipment.ID, callback.EventID, callback.Sequence,
-		callback.Status, callback.EventType, callback.Description,
-		callback.Location, callback.OccurredAt)
-	if err != nil {
-		return nil, fmt.Errorf("insert shipment event: %w", err)
-	}
-	if eventTag.RowsAffected() != 1 {
-		return nil, domain.ErrShipmentConflict
+	if err := insertShipmentEvent(ctx, db, shipment.ID, domain.Event{
+		EventID:     callback.EventID,
+		Sequence:    callback.Sequence,
+		Status:      callback.Status,
+		EventType:   callback.EventType,
+		Description: callback.Description,
+		Location:    callback.Location,
+		OccurredAt:  callback.OccurredAt,
+	}); err != nil {
+		return nil, err
 	}
 
 	events, err := loadEvents(ctx, db, shipment.ID)
@@ -307,6 +315,53 @@ ON CONFLICT (shipment_id, sequence) DO NOTHING`, shipment.ID, callback.EventID, 
 	}
 	shipment.Events = events
 	return shipment, nil
+}
+
+func (repository *ShipmentRepository) ClaimShipmentForReconciliation(ctx context.Context) (*application.ShipmentReconciliationTarget, error) {
+	const query = `WITH due AS (
+    SELECT id FROM shipments
+    WHERE reconciliation_next_at <= now()
+    ORDER BY reconciliation_next_at, id
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE shipments SET reconciliation_next_at = now() + make_interval(secs => $1)
+FROM due WHERE shipments.id = due.id
+RETURNING shipment_no::text, provider_shipment_no::text`
+	var target application.ShipmentReconciliationTarget
+	err := repository.pool.QueryRow(ctx, query, int(time.Minute.Seconds())).Scan(&target.ShipmentNo, &target.ProviderShipmentNo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("claim shipment for reconciliation: %w", err)
+	}
+	return &target, nil
+}
+
+func (repository *ShipmentRepository) FinishShipmentReconciliation(ctx context.Context, shipmentNo string) error {
+	const query = `UPDATE shipments SET reconciliation_next_at = NULL
+WHERE shipment_no = $1::uuid AND status = 'delivered'`
+	if _, err := repository.pool.Exec(ctx, query, shipmentNo); err != nil {
+		return fmt.Errorf("finish shipment reconciliation: %w", err)
+	}
+	return nil
+}
+
+func insertShipmentEvent(ctx context.Context, db database.DBTX, shipmentID int64, event domain.Event) error {
+	const query = `INSERT INTO shipment_events
+    (shipment_id, event_id, sequence, status, event_type, description, location, occurred_at)
+VALUES ($1, $2::uuid, $3, $4::shipment_status, $5, $6, $7, $8)
+ON CONFLICT (shipment_id, sequence) DO NOTHING`
+	tag, err := db.Exec(ctx, query, shipmentID, event.EventID, event.Sequence,
+		event.Status, event.EventType, event.Description, event.Location, event.OccurredAt)
+	if err != nil {
+		return fmt.Errorf("insert shipment event: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return domain.ErrShipmentConflict
+	}
+	return nil
 }
 
 func getShipment(
